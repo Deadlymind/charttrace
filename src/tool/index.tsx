@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Trash2, Undo2 } from "lucide-react";
+import { Trash2, Undo2, Redo2, Pencil } from "lucide-react";
 import {
   Work,
   UploadFile,
@@ -12,7 +12,8 @@ import {
   Tabs,
   describe,
 } from "./ui";
-import { convert, trace, type Point } from "./math";
+import Stage, { colours } from "./stage";
+import { convert, trace, exportData, type Point } from "./math";
 const keys = ["X₁", "X₂", "Y₁", "Y₂"];
 const initial = [
   { x: 90, y: 460 },
@@ -70,89 +71,102 @@ function sample() {
   g.fill();
   return c;
 }
+type Series = {
+  name: string;
+  points: Point[];
+  past: Point[][];
+  future: Point[][];
+};
+function blank(id: number): Series {
+  return { name: "Series " + id, points: [], past: [], future: [] };
+}
 export default function ChartTrace() {
-  const ref = useRef<HTMLCanvasElement>(null);
+  const request = useRef(0);
   const [image, set] = useState<HTMLCanvasElement>(),
+    [revision, refresh] = useState(0),
     [name, title] = useState("Sample series"),
     [mode, change] = useState("Add points"),
-    [points, plot] = useState<Point[]>([]),
+    [series, update] = useState<Series[]>([blank(1)]),
+    [active, activate] = useState(0),
+    [editing, edit] = useState<number | null>(null),
+    [digits, precision] = useState(7),
     [marks, mark] = useState(initial),
     [labels, label] = useState(values),
     [logs, log] = useState([false, false]),
     [pick, select] = useState(0),
     [tolerance, tune] = useState(38),
     [stride, step] = useState(12),
+    [crop, limit] = useState(true),
     [error, tell] = useState("");
-  function reset() {
-    set(sample());
-    title("Sample series");
-    plot([]);
-    mark(initial);
-    label(values);
-    log([false, false]);
-    change("Add points");
-    select(0);
+  const current = series[active];
+  const { points, past, future } = current;
+  function patch(changes: Partial<Series>) {
+    update(series.map((s, i) => i === active ? { ...s, ...changes } : s));
+    edit(null);
     tell("");
+  }
+  function plot(next: Point[]) {
+    patch({ points: next, past: [...past.slice(-39), points], future: [] });
+  }
+  function load(canvas: HTMLCanvasElement, filename?: string) {
+    set(canvas);
+    refresh((v) => v + 1);
+    title(filename ?? "Sample series");
+    update([blank(1)]);
+    activate(0);
+    edit(null);
+    mark(filename ? [] : initial);
+    label(filename ? ["0", "10", "0", "10"] : values);
+    log([false, false]);
+    change(filename ? "Calibrate" : "Add points");
+    select(0);
+    precision(7);
+    limit(true);
+    tune(38);
+    step(12);
+    tell("");
+  }
+  function reset() {
+    request.current++;
+    load(sample());
   }
   useEffect(() => {
     set(sample());
   }, []);
   async function open(f: File) {
+    const id = ++request.current;
     try {
       const canvas = await imageFile(f);
-      set(canvas);
-      title(f.name);
-      plot([]);
-      mark([]);
-      label(["0", "10", "0", "10"]);
-      select(0);
-      log([false, false]);
-      change("Calibrate");
-      tell("");
+      if (canvas.width < 2 || canvas.height < 2)
+        throw Error("Use a chart at least two pixels wide and two pixels tall.");
+      if (id === request.current) load(canvas, f.name);
     } catch (e) {
-      tell(describe(e));
+      if (id === request.current) tell(describe(e));
     }
   }
+  const numeric = useMemo(() => labels.map((s) => s.trim() ? Number(s) : NaN), [labels]);
   const result = useMemo(() => {
     try {
       if (marks.length !== 4)
-        return { rows: [], message: "Select all four axis references first." };
-      const numeric = labels.map((s) => (s.trim() ? Number(s) : NaN));
-      const map = (p: Point) => convert(p, marks, numeric, logs);
-      map(marks[0]);
-      return { rows: points.map(map), message: "" };
+        throw Error("Select all four axis references first.");
+      const map = (p: Point) => convert(p, marks, numeric, logs, digits);
+      map({ x: marks[0].x, y: marks[2].y });
+      return {
+        data: series.map((s) => ({ name: s.name.trim(), rows: s.points.map(map) })),
+        message: "",
+      };
     } catch (e) {
-      return { rows: [], message: describe(e) };
+      return { data: [], message: describe(e) };
     }
-  }, [labels, marks, logs, points]);
-  useEffect(() => {
-    const c = ref.current;
-    if (!image || !c) return;
-    c.width = image.width;
-    c.height = image.height;
-    const g = c.getContext("2d")!;
-    g.drawImage(image, 0, 0);
-    const r = Math.max(1.5, image.width / 145);
-    function dot(p: Point, col: string, size: number) {
-      g.beginPath();
-      g.arc(p.x, p.y, size, 0, Math.PI * 2);
-      g.fillStyle = col;
-      g.fill();
-      g.lineWidth = r / 4;
-      g.strokeStyle = "#fff";
-      g.stroke();
-    }
-    if (mode === "Calibrate")
-      marks.forEach((m, i) => {
-        dot(m, i === pick ? "#f75a25" : "#3546c4", r * 1.3);
-        g.font = "bold " + r * 2.7 + "px Arial";
-        g.fillStyle = "#3546c4";
-        g.fillText(keys[i], m.x + r * 1.5, m.y + (i > 1 ? -2 : 3) * r);
-      });
-    points.forEach((p) =>
-      dot(p, "#f05e27", r * (points.length > 50 ? 0.68 : 1)),
-    );
-  }, [image, mode, marks, points, pick]);
+  }, [numeric, marks, logs, series, digits]);
+  const names = series.map((s) => s.name.trim().toLowerCase());
+  const invalidNames = names.includes("") || new Set(names).size !== names.length;
+  const ready = !invalidNames && result.data.some((s) => s.rows.length);
+  const rows = result.data[active]?.rows ?? [];
+  function download(format: "csv" | "json" | "tsv") {
+    const types = { csv: "text/csv", tsv: "text/tab-separated-values", json: "application/json" };
+    save(exportData(result.data, format), "charttrace." + format, types[format] + ";charset=utf-8");
+  }
   function tap(p: Point) {
     tell("");
     if (mode === "Calibrate") {
@@ -165,28 +179,31 @@ export default function ChartTrace() {
       } else select(pick + 1);
       return;
     }
+    if (marks.length !== 4) {
+      tell("Select all four axis references first.");
+      change("Calibrate");
+      select(marks.length);
+      return;
+    }
+    if (result.message && editing === null) {
+      tell(result.message);
+      return;
+    }
     if (mode === "By colour" && image) {
       const { width: w, height: h } = image;
       const found = trace(
         image.getContext("2d")!.getImageData(0, 0, w, h).data,
-        w,
-        h,
-        p,
-        tolerance,
-        stride,
+        w, h, p, tolerance, stride, crop ? marks : undefined,
       );
       if (!found.length) {
-        tell(
-          "No line found. Click a solid section of the stroke or adjust the tolerance.",
-        );
+        tell("No line found. Click a solid section of the stroke or adjust the tolerance.");
         return;
       }
       plot(found);
       return;
     }
-    plot([...points, p]);
+    plot(editing === null ? [...points, p] : points.map((v, i) => i === editing ? p : v));
   }
-  const [cursor, move] = useState({ x: 50, y: 50 });
   return (
     <Work
       title="Digitize a chart"
@@ -194,18 +211,7 @@ export default function ChartTrace() {
       actions={
         <>
           <UploadFile accept={images} label="Open chart" onFile={open} />
-          <Save
-            disabled={!result.rows.length}
-            onClick={() =>
-              save(
-                ["x,y", ...result.rows.map((r) => r.join(","))].join("\r\n"),
-                "charttrace.csv",
-                "text/csv",
-              )
-            }
-          >
-            Save CSV
-          </Save>
+          <Save disabled={!ready} onClick={() => download("csv")}>Save CSV</Save>
         </>
       }
       error={error}
@@ -219,107 +225,62 @@ export default function ChartTrace() {
               <Tabs
                 active={mode}
                 choose={(v) => {
-                  select(Math.min(marks.length, 3));
+                  select(marks.length < 4 ? marks.length : 0);
                   change(v);
+                  edit(null);
+                  tell("");
                 }}
                 items={["Calibrate", "Add points", "By colour"]}
               />
-              <button
-                type="button"
-                className="btn"
-                disabled={!points.length}
-                onClick={() => plot(points.slice(0, -1))}
-              >
-                <Undo2 size={15} />
-                Undo point
-              </button>
-            </div>
-            <p className="bench-tip">
-              {mode === "Calibrate"
-                ? "Select " +
-                  keys[pick] +
-                  " on the " +
-                  (pick < 2 ? "horizontal" : "vertical") +
-                  " axis. Enter the matching value in Axis references."
-                : mode === "Add points"
-                  ? "Click along the line to add points. The sample axes are already calibrated."
-                  : "Click the colour of one line to replace your points. Only use a colour that belongs to one series."}
-            </p>
-            {mode === "By colour" && (
-              <div className="bench-duo">
-                <Field label={"Colour tolerance · " + tolerance}>
-                  <input
-                    type="range"
-                    min="1"
-                    max="140"
-                    value={tolerance}
-                    onChange={(e) => tune(+e.target.value)}
-                  />
-                </Field>
-                <Field label={"Sample every " + stride + " px"}>
-                  <input
-                    type="range"
-                    min="1"
-                    max="100"
-                    value={stride}
-                    onChange={(e) => step(+e.target.value)}
-                  />
-                </Field>
-              </div>
-            )}
-            <canvas
-              aria-label="Click to trace or use the pixel controls below"
-              ref={ref}
-              style={{
-                width: "100%",
-                maxHeight: "66vh",
-                objectFit: "fill",
-                cursor: "crosshair",
-                borderRadius: 8,
-                border: "1px solid var(--line)",
-              }}
-              onClick={(e) => {
-                const c = e.currentTarget,
-                  r = c.getBoundingClientRect();
-                tap({
-                  x: ((e.clientX - r.left) * c.width) / r.width,
-                  y: ((e.clientY - r.top) * c.height) / r.height,
-                });
-              }}
-            />
-            <div className="row bench-space">
-              <span className="muted" style={{ overflowWrap: "anywhere" }}>
-                {name}
-              </span>
-              <code>
-                {image?.width} × {image?.height} px
-              </code>
-            </div>
-            <details>
-              <summary>Enter a pixel position</summary>
-              <div className="row" style={{ marginTop: 10 }}>
-                {(["x", "y"] as const).map((k) => (
-                  <Field key={k} label={k.toUpperCase()}>
-                    <input
-                      className="field"
-                      type="number"
-                      style={{ width: 90 }}
-                      value={cursor[k]}
-                      onChange={(e) =>
-                        move({ ...cursor, [k]: +e.target.value })
-                      }
-                    />
-                  </Field>
-                ))}
-                <button
-                  className="btn"
-                  type="button"
-                  onClick={() => tap(cursor)}
-                >
-                  Select pixel
+              <div className="row trace-history">
+                <button type="button" className="btn" disabled={!past.length}
+                  onClick={() => patch({ points: past[past.length - 1], past: past.slice(0, -1), future: [points, ...future] })}>
+                  <Undo2 size={15} /> Undo point
+                </button>
+                <button type="button" className="btn" aria-label="Redo point" disabled={!future.length}
+                  onClick={() => patch({ points: future[0], past: [...past, points], future: future.slice(1) })}>
+                  <Redo2 size={15} />
                 </button>
               </div>
-            </details>
+            </div>
+            <div className="bench-tip">
+              {mode === "Calibrate"
+                ? "Select " + keys[pick] + " on the " + (pick < 2 ? "horizontal" : "vertical") + " axis. Enter the matching value in Axis references."
+                : mode === "By colour"
+                  ? "Click the colour of one line to replace your points. Only use a colour that belongs to one series."
+                  : editing === null
+                    ? "Click along the line to add points."
+                    : <>Select a new position for point {editing + 1}. <button className="btn" type="button" onClick={() => edit(null)}>Cancel</button></>}
+            </div>
+            {mode === "Calibrate" && (
+              <div className="row">
+                {keys.map((key, index) => (
+                  <button key={key} type="button" className={pick === index ? "btn primary" : "btn"}
+                    disabled={index > marks.length} aria-pressed={pick === index}
+                    onClick={() => select(index)}>{key}</button>
+                ))}
+              </div>
+            )}
+            {mode === "By colour" && (
+              <>
+                <div className="bench-duo">
+                  <Field label={"Colour tolerance · " + tolerance}>
+                    <input type="range" min="1" max="140" value={tolerance} onChange={(e) => tune(+e.target.value)} />
+                  </Field>
+                  <Field label={"Sample every " + stride + " px"}>
+                    <input type="range" min="1" max="100" value={stride} onChange={(e) => step(+e.target.value)} />
+                  </Field>
+                </div>
+                <label><input type="checkbox" checked={crop} onChange={(e) => limit(e.target.checked)} /> Limit to axis references</label>
+              </>
+            )}
+            {image && <Stage key={revision} image={image} mode={mode} marks={marks} keys={keys} pick={pick}
+              sets={series.map((s) => s.points)} active={active} editing={editing} labels={numeric} logs={logs}
+              digits={digits} tap={tap} />}
+            <div className="row bench-space">
+              <span className="muted" translate="no" style={{ overflowWrap: "anywhere" }}>{name}</span>
+              <code>{image?.width} × {image?.height} px</code>
+            </div>
           </div>
         </div>
         <div className="stack">
@@ -341,16 +302,17 @@ export default function ChartTrace() {
                       key={n}
                     >
                       <input
-                        type="number"
+                        type="number" step="any"
                         className="field"
                         value={labels[n]}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          tell("");
                           label(
                             labels.map((v, j) =>
                               n === j ? e.target.value : v,
                             ),
-                          )
-                        }
+                          );
+                        }}
                       />
                     </Field>
                   ))}
@@ -359,62 +321,90 @@ export default function ChartTrace() {
                   <input
                     type="checkbox"
                     checked={logs[i / 2]}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      tell("");
                       log(
                         logs.map((v, j) =>
                           j === i / 2 ? e.target.checked : v,
                         ),
-                      )
-                    }
+                      );
+                    }}
                   />{" "}
-                  Logarithmic {i ? "Y" : "X"} axis
+                  {i ? "Logarithmic Y axis" : "Logarithmic X axis"}
                 </label>
               </div>
             ))}
-            {result.message && (
-              <p role="status" className="muted">
-                {result.message}
-              </p>
-            )}
+            {result.message && <p role="status" className="muted">{result.message}</p>}
           </div>
-          <div className="panel stack">
+          <div className="panel stack trace-data">
             <div className="row bench-space">
               <h2>Data · {points.length}</h2>
-              <button
-                type="button"
-                className="btn"
-                disabled={!points.length}
-                onClick={() => plot([])}
-              >
-                Clear
-              </button>
+              <button type="button" className="btn" disabled={!points.length} onClick={() => plot([])}>Clear</button>
             </div>
-            {result.rows.length ? (
-              <div style={{ maxHeight: 280, overflow: "auto" }}>
-                {result.rows.map(([x, y], i) => (
-                  <div
-                    key={i}
-                    className="row bench-space"
-                    style={{ paddingBlock: 4 }}
-                  >
-                    <code>{x}</code>
-                    <code>{y}</code>
-                    <button
-                      type="button"
-                      aria-label={"Remove point " + (i + 1)}
-                      onClick={() => plot(points.filter((_, n) => i !== n))}
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="muted">
-                Your coordinates will appear here. Review the estimates before
-                exporting.
-              </p>
+            <div className="row">
+              <select aria-label="Active series" className="field" style={{ flex: 1, borderInlineStart: "5px solid " + colours[active] }}
+                value={active} onChange={(e) => { activate(+e.target.value); edit(null); tell(""); }}>
+                {series.map((s, i) => <option key={i} value={i} translate="no">{s.name} ({s.points.length})</option>)}
+              </select>
+              <button type="button" className="btn" disabled={series.length >= colours.length}
+                onClick={() => {
+                  let id = series.length + 1;
+                  while (names.includes("series " + id)) id++;
+                  update([...series, blank(id)]);
+                  activate(series.length);
+                  edit(null);
+                  tell("");
+                }}>Add series</button>
+            </div>
+            <Field label="Series name">
+              <input className="field" value={current.name} maxLength={60} onChange={(e) => patch({ name: e.target.value })} />
+            </Field>
+            {invalidNames && <p role="alert">Give every series a unique name.</p>}
+            {series.length > 1 && !points.length && (
+              <button type="button" className="btn" onClick={() => {
+                update(series.filter((_, i) => i !== active));
+                activate(Math.max(0, active - 1));
+                edit(null);
+              }}>Remove empty series</button>
             )}
+            {points.length ? (
+              <>
+                <div className="row bench-space">
+                  <strong>{rows.length ? "X, Y" : "X, Y (px)"}</strong>
+                  <button type="button" className="btn" disabled={!rows.length || points.length < 2}
+                    onClick={() => plot([...points].sort((a, b) => (a.x - b.x) * Math.sign((numeric[1] - numeric[0]) * (marks[1].x - marks[0].x))))}>Sort by X</button>
+                </div>
+                <div className="trace-points" style={{ maxHeight: 280, overflow: "auto" }}>
+                  {points.map((p, i) => (
+                    <div key={i} className="row bench-space" style={{ paddingBlock: 4, background: editing === i ? "var(--soft)" : undefined }}>
+                      <code dir="ltr" style={{ flex: 1, overflowWrap: "anywhere" }}>
+                        {(rows[i] ?? [+p.x.toFixed(2), +p.y.toFixed(2)]).join(", ")}
+                      </code>
+                      <button type="button" aria-label={"Move point " + (i + 1)} aria-pressed={editing === i}
+                        onClick={() => {
+                          edit(editing === i ? null : i);
+                          change("Add points");
+                          document.querySelector(".trace-zoom")?.scrollIntoView({ block: "center" });
+                        }}><Pencil size={16} /></button>
+                      <button type="button" aria-label={"Remove point " + (i + 1)}
+                        onClick={() => plot(points.filter((_, n) => i !== n))}><Trash2 size={16} /></button>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="muted">Your coordinates will appear here. Review the estimates before exporting.</p>
+            )}
+            <Field label="Significant digits">
+              <select className="field" value={digits} onChange={(e) => precision(+e.target.value)}>
+                {[2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15].map((n) => <option key={n}>{n}</option>)}
+              </select>
+            </Field>
+            {series.length > 1 && <p className="muted">Exports include all series.</p>}
+            <div className="row">
+              <button className="btn" type="button" disabled={!ready} onClick={() => download("tsv")}>Save TSV</button>
+              <button className="btn" type="button" disabled={!ready} onClick={() => download("json")}>Save JSON</button>
+            </div>
           </div>
         </div>
       </div>

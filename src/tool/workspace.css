@@ -1,75 +1,47 @@
 .bench {
-  padding-block: 32px 24px;
-  gap: 24px;
+  --danger: #a03219;
+  --target: 38px;
+  gap: 20px;
+  padding-block: 26px 24px;
   font-size: 14px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.dark .bench {
+  --danger: #ffab97;
+  color-scheme: dark;
 }
 .bench-head > div:first-child {
-  margin-right: auto;
+  flex: 1 1 340px;
 }
 .bench-head p {
   margin-top: 6px;
   font-size: 15px;
 }
-.bench-error {
-  background: #fff0ec;
-  color: #9b2e11;
-  border: 1px solid #ffcfba;
-  padding: 12px;
-  border-radius: 10px;
-  overflow-wrap: anywhere;
+.bench h2 {
+  font-size: 20px;
+}
+.bench strong {
+  font-weight: 670;
+}
+.bench code {
+  font: 13px/1.35 var(--mono);
 }
 .bench-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 308px;
+  grid-template-columns: minmax(0, 1fr) clamp(306px, 25vw, 358px);
   align-items: start;
-  gap: 20px;
-}
-.bench-grid > * {
-  min-width: 0;
-}
-.bench-tools {
   gap: 18px;
 }
+.bench-grid > *,
+.bench .stack > *,
+.bench .row > *,
 .bench-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
+  min-width: 0;
 }
-.bench-field > * {
-  font-weight: 450;
-}
-.bench-field input[type="range"] {
-  width: 100%;
-}
-.bench hr {
-  border-color: var(--line);
-}
-.bench h2 {
-  font-size: 19px;
-}
-.bench .seg {
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  flex-wrap: wrap;
-}
-.bench .seg button {
-  flex: 1 0 auto;
-  padding: 6px 10px;
-  font-size: 13px;
-  color: var(--muted);
-  font-weight: 650;
-  border-radius: 7px;
-}
-.bench .seg button[aria-pressed="true"] {
-  background: var(--panel);
-  box-shadow: 0 1px 5px #1823301a;
-  color: var(--accent);
+.bench .panel {
+  padding: clamp(14px, 1.35vw, 20px);
+  gap: 13px;
 }
 .bench-space {
   justify-content: space-between;
@@ -78,70 +50,304 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+  align-items: end;
 }
-.bench-tip {
-  padding: 12px 14px;
-  border-radius: 10px;
+.bench-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 620;
+}
+.bench-field > * {
+  font-weight: 450;
+}
+.bench-field input[type="range"] {
+  width: 100%;
+  min-height: var(--target);
+}
+.bench label:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: var(--target);
+  cursor: pointer;
+}
+.bench input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.bench-duo + label {
+  margin-top: -8px;
+}
+.bench .field,
+.bench .btn {
+  min-height: var(--target);
+}
+.bench button svg {
+  flex: none;
+}
+.bench .btn[aria-label] {
+  min-width: var(--target);
+  padding-inline: 8px;
+}
+.bench button:disabled {
+  opacity: 1;
+  background: var(--bg);
+  border-color: var(--line);
+  color: var(--muted);
+  box-shadow: none;
+}
+.bench .seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+.bench .seg button {
+  min-height: var(--target);
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 650;
+  border-radius: 8px;
+  line-height: 1.35;
+}
+.bench .seg button:hover {
   color: var(--accent);
   background: var(--soft);
-  font-size: 13px;
-  line-height: 1.55;
 }
-.bench-stage {
+.bench .seg button[aria-pressed="true"] {
+  background: var(--tint);
+  color: white;
+  box-shadow: 0 1px 4px #172c3526;
+}
+.trace-history,
+.trace-zoom > .row {
+  gap: 6px;
+}
+.trace-history {
+  margin-inline-start: auto;
+}
+.bench-tip,
+.bench [role="alert"],
+.bench [role="status"] {
+  border-radius: 9px;
+  background: var(--soft);
+  color: var(--accent);
+  border-inline-start: 3px solid currentColor;
+  padding: 10px 13px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.bench [role="alert"],
+.bench [role="status"] {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 9%, var(--panel));
+}
+.bench-tip:has(.btn) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bench-tip + .row > button[aria-pressed] {
+  flex: 1;
+  max-width: 72px;
+}
+
+/* Keep the image in place when the pointer changes the coordinate readout. */
+.trace-zoom {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  min-height: 44px;
+}
+.trace-zoom .btn[title] {
+  min-width: 70px;
+}
+.trace-zoom code {
+  justify-self: end;
+  text-align: end;
+  color: var(--accent);
+  font-weight: 600;
+  line-height: 1.15;
+}
+.trace-viewport {
+  background: white;
+  overscroll-behavior-inline: contain;
+}
+.trace-viewport > div {
+  overflow: clip;
+}
+.trace-viewport canvas {
+  touch-action: manipulation;
+}
+.trace-viewport:has(canvas:focus-visible) {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.trace-viewport:has(canvas:focus-visible) canvas {
+  outline: none;
+}
+.bench summary {
+  color: var(--accent);
+  font-weight: 630;
+  min-height: var(--target);
+  padding-block: 9px;
+  border-radius: 6px;
+}
+.bench summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.bench details .row {
+  align-items: end;
+  margin-bottom: 10px;
+}
+.bench details + .row {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  font-size: 13px;
+}
+.trace-data > .row:has(select) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(46%);
+}
+.trace-data select {
+  text-overflow: ellipsis;
+}
+.trace-data > .row:last-child .btn {
+  flex: 1 1 auto;
+}
+.trace-points {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  scroll-padding-block: 6px;
+}
+.trace-points > .row {
+  gap: 4px;
+  padding-inline: 9px 4px;
+}
+.trace-points > .row + .row {
+  border-top: 1px solid var(--line);
+}
+.trace-points > .row:is(:hover, :focus-within) {
+  background: var(--bg);
+}
+.trace-points button {
   display: grid;
   place-items: center;
-  padding: 28px;
-  border-radius: 12px;
-  background-color: var(--bg);
-  background-image: radial-gradient(var(--line) 1px, transparent 1px);
-  background-size: 12px 12px;
-  min-height: 320px;
-  min-width: 0;
-  overflow: hidden;
+  width: var(--target);
+  height: var(--target);
+  color: var(--muted);
+  border-radius: 7px;
 }
-.bench-stage canvas {
-  width: 100%;
-  height: auto;
-  background: white;
-  box-shadow: 0 6px 22px #2331521a;
+.trace-points button:focus-visible {
+  outline-offset: -2px;
 }
-.bench strong {
-  font-weight: 670;
+.trace-points button:hover {
+  color: var(--accent);
+  background: var(--soft);
 }
-.bench code,
-.bench output {
-  font: 12px var(--mono);
+.trace-points button:last-child:hover {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--panel));
 }
-.bench .stack > * {
-  min-width: 0;
+.trace-points button[aria-pressed="true"] {
+  color: white;
+  background: var(--tint);
+}
+
+@media (min-width: 921px) and (min-height: 960px) {
+  /* Keep the chart in view while working through a long list of points. */
+  .bench-grid > .stack:first-child:not(:has(details[open], .bench-duo)) {
+    position: sticky;
+    top: 10px;
+  }
 }
 @media (max-width: 920px) {
-  .bench-grid {
-    grid-template-columns: minmax(0, 1fr);
+  .bench {
+    padding-top: 19px;
+    gap: 15px;
   }
   .bench-head > div:first-child {
-    width: 100%;
+    flex-basis: 100%;
   }
+  .bench-head p {
+    font-size: 14px;
+  }
+  .bench-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+}
+@media (min-width: 700px) and (max-width: 920px) {
+  .bench-grid > .stack:last-child {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+@media (pointer: coarse), (max-width: 650px) {
   .bench {
-    padding-top: 22px;
-    gap: 16px;
+    --target: 44px;
   }
-  .bench .panel {
-    padding: 14px;
+  .bench .field {
+    font-size: 16px;
   }
-  .bench-stage {
-    padding: 10px;
-    min-height: 240px;
-  }
+}
+@media (max-width: 600px) {
   .bench-head {
     gap: 7px;
   }
   .bench-head .btn {
-    flex: auto;
-    padding-inline: 8px;
+    flex: 1 1 auto;
+    padding-inline: 7px;
     font-size: 13px;
+    gap: 5px;
   }
-  .bench-head p {
-    font-size: 14px;
+  .bench .panel {
+    gap: 11px;
+    padding: 12px;
+    border-radius: 13px;
+  }
+  .bench .seg,
+  .trace-history {
+    width: 100%;
+  }
+  .bench .seg button {
+    padding-inline: 4px;
+  }
+  .trace-history button:first-child {
+    flex: 1;
+  }
+  .trace-zoom code {
+    font-size: 12px;
+  }
+}
+@media (max-width: 415px) {
+  .trace-zoom {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .trace-zoom .btn {
+    flex: 1;
+  }
+  .trace-zoom code {
+    justify-self: center;
+    text-align: center;
+    min-height: 2.3em;
+    align-content: center;
+  }
+  .bench details .btn {
+    width: 100%;
+  }
+}
+@media (forced-colors: active) {
+  .bench button[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -4px;
   }
 }
