@@ -45,7 +45,7 @@ export function Work({
         {actions}
       </div>
       {error && (
-        <p className="bench-error" role="alert">
+        <p className="bench-error" role="alert" translate="no">
           {error}
         </p>
       )}
@@ -135,16 +135,20 @@ export const images = "image/png,image/jpeg,image/webp";
 export async function imageFile(file: File, limit = 2600) {
   if (!images.split(",").includes(file.type) || file.size > 32e6)
     throw Error("Use a PNG, JPG or WebP under 32 MB.");
-  const image = await createImageBitmap(file);
+  let image: ImageBitmap | undefined;
   try {
+    image = await createImageBitmap(file);
     const scale = Math.min(1, limit / Math.max(image.width, image.height));
     const c = document.createElement("canvas");
     c.width = Math.max(1, Math.round(image.width * scale));
     c.height = Math.max(1, Math.round(image.height * scale));
     c.getContext("2d")!.drawImage(image, 0, 0, c.width, c.height);
     return c;
+  } catch (cause) {
+    // Keep decoder errors in the selected editor language.
+    throw new Error("Unable to open this file.", { cause });
   } finally {
-    image.close();
+    image?.close();
   }
 }
 export function range(x: number, min: number, max: number) {
@@ -158,7 +162,7 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <label className="bench-field">
+    <label className="bench-field" translate="no">
       {label}
       {children}
     </label>

@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Trash2, Undo2, Redo2, Pencil } from "lucide-react";
+import { t } from "@/i18n";
+import { useLocale } from "@/use-locale";
 import {
   Work,
   UploadFile,
@@ -72,19 +74,25 @@ function sample() {
   return c;
 }
 type Series = {
-  name: string;
+  id: number;
+  name?: string;
   points: Point[];
   past: Point[][];
   future: Point[][];
 };
 function blank(id: number): Series {
-  return { name: "Series " + id, points: [], past: [], future: [] };
+  return { id, points: [], past: [], future: [] };
+}
+// Only generated names follow the locale. An empty edit still belongs to the user.
+function seriesName({ id, name }: Pick<Series, "id" | "name">) {
+  return name ?? t("Series {number}", { number: id });
 }
 export default function ChartTrace() {
+  const lang = useLocale();
   const request = useRef(0);
   const [image, set] = useState<HTMLCanvasElement>(),
     [revision, refresh] = useState(0),
-    [name, title] = useState("Sample series"),
+    [filename, title] = useState<string>(),
     [mode, change] = useState("Add points"),
     [series, update] = useState<Series[]>([blank(1)]),
     [active, activate] = useState(0),
@@ -111,7 +119,7 @@ export default function ChartTrace() {
   function load(canvas: HTMLCanvasElement, filename?: string) {
     set(canvas);
     refresh((v) => v + 1);
-    title(filename ?? "Sample series");
+    title(filename);
     update([blank(1)]);
     activate(0);
     edit(null);
@@ -152,20 +160,26 @@ export default function ChartTrace() {
       const map = (p: Point) => convert(p, marks, numeric, logs, digits);
       map({ x: marks[0].x, y: marks[2].y });
       return {
-        data: series.map((s) => ({ name: s.name.trim(), rows: s.points.map(map) })),
+        data: series.map((s) => s.points.map(map)),
         message: "",
       };
     } catch (e) {
       return { data: [], message: describe(e) };
     }
   }, [numeric, marks, logs, series, digits]);
-  const names = series.map((s) => s.name.trim().toLowerCase());
-  const invalidNames = names.includes("") || new Set(names).size !== names.length;
-  const ready = !invalidNames && result.data.some((s) => s.rows.length);
-  const rows = result.data[active]?.rows ?? [];
+  const names = series.map(seriesName);
+  const normalized = new Set(names.map((name) => name.trim().toLocaleLowerCase(lang)));
+  const invalidNames = normalized.has("") || normalized.size !== names.length;
+  const ready = !invalidNames && result.data.some((rows) => rows.length);
+  const rows = result.data[active] ?? [];
   function download(format: "csv" | "json" | "tsv") {
     const types = { csv: "text/csv", tsv: "text/tab-separated-values", json: "application/json" };
-    save(exportData(result.data, format), "charttrace." + format, types[format] + ";charset=utf-8");
+    const data = result.data.map((rows, i) => ({
+      name: seriesName(series[i]).trim(),
+      rows,
+      isDefault: series[i].id === 1 && series[i].name === undefined,
+    }));
+    save(exportData(data, format), "charttrace." + format, types[format] + ";charset=utf-8");
   }
   function tap(p: Point) {
     tell("");
@@ -214,7 +228,7 @@ export default function ChartTrace() {
           <Save disabled={!ready} onClick={() => download("csv")}>Save CSV</Save>
         </>
       }
-      error={error}
+      error={error && t(error)}
       reset={reset}
       onFile={open}
     >
@@ -243,14 +257,19 @@ export default function ChartTrace() {
                 </button>
               </div>
             </div>
-            <div className="bench-tip">
+            <div className="bench-tip" translate="no">
               {mode === "Calibrate"
-                ? "Select " + keys[pick] + " on the " + (pick < 2 ? "horizontal" : "vertical") + " axis. Enter the matching value in Axis references."
+                ? t("Select " + keys[pick] + " on the " + (pick < 2 ? "horizontal" : "vertical") + " axis. Enter the matching value in Axis references.")
                 : mode === "By colour"
-                  ? "Click the colour of one line to replace your points. Only use a colour that belongs to one series."
+                  ? t("Click the colour of one line to replace your points. Only use a colour that belongs to one series.")
                   : editing === null
-                    ? "Click along the line to add points."
-                    : <>Select a new position for point {editing + 1}. <button className="btn" type="button" onClick={() => edit(null)}>Cancel</button></>}
+                    ? t("Click along the line to add points.")
+                    : (
+                      <>
+                        {t("Select a new position for point {number}.", { number: editing + 1 })}{" "}
+                        <button className="btn" type="button" onClick={() => edit(null)}>{t("Cancel")}</button>
+                      </>
+                    )}
             </div>
             {mode === "Calibrate" && (
               <div className="row">
@@ -264,10 +283,10 @@ export default function ChartTrace() {
             {mode === "By colour" && (
               <>
                 <div className="bench-duo">
-                  <Field label={"Colour tolerance · " + tolerance}>
+                  <Field label={t("Colour tolerance · {value}", { value: tolerance })}>
                     <input type="range" min="1" max="140" value={tolerance} onChange={(e) => tune(+e.target.value)} />
                   </Field>
-                  <Field label={"Sample every " + stride + " px"}>
+                  <Field label={t("Sample every {step} px", { step: stride })}>
                     <input type="range" min="1" max="100" value={stride} onChange={(e) => step(+e.target.value)} />
                   </Field>
                 </div>
@@ -278,7 +297,9 @@ export default function ChartTrace() {
               sets={series.map((s) => s.points)} active={active} editing={editing} labels={numeric} logs={logs}
               digits={digits} tap={tap} />}
             <div className="row bench-space">
-              <span className="muted" translate="no" style={{ overflowWrap: "anywhere" }}>{name}</span>
+              <span className="muted" dir="auto" translate="no" style={{ overflowWrap: "anywhere" }}>
+                {filename ?? t("Sample series")}
+              </span>
               <code>{image?.width} × {image?.height} px</code>
             </div>
           </div>
@@ -292,12 +313,9 @@ export default function ChartTrace() {
                   {[i, i + 1].map((n) => (
                     <Field
                       label={
-                        keys[n] +
-                        (mode === "Calibrate" && pick === n
-                          ? " · pick now"
-                          : marks[n]
-                            ? " ✓"
-                            : "")
+                        mode === "Calibrate" && pick === n
+                          ? t(keys[n] + " · pick now")
+                          : keys[n] + (marks[n] ? " ✓" : "")
                       }
                       key={n}
                     >
@@ -334,32 +352,32 @@ export default function ChartTrace() {
                 </label>
               </div>
             ))}
-            {result.message && <p role="status" className="muted">{result.message}</p>}
+            {result.message && <p role="status" className="muted" translate="no">{t(result.message)}</p>}
           </div>
           <div className="panel stack trace-data">
             <div className="row bench-space">
-              <h2>Data · {points.length}</h2>
+              <h2 translate="no">{t("Data · {count}", { count: points.length })}</h2>
               <button type="button" className="btn" disabled={!points.length} onClick={() => plot([])}>Clear</button>
             </div>
             <div className="row">
               <select aria-label="Active series" className="field" style={{ flex: 1, borderInlineStart: "5px solid " + colours[active] }}
                 value={active} onChange={(e) => { activate(+e.target.value); edit(null); tell(""); }}>
-                {series.map((s, i) => <option key={i} value={i} translate="no">{s.name} ({s.points.length})</option>)}
+                {series.map((s, i) => <option key={s.id} value={i} dir="auto" translate="no">{names[i]} ({s.points.length})</option>)}
               </select>
               <button type="button" className="btn" disabled={series.length >= colours.length}
                 onClick={() => {
                   let id = series.length + 1;
-                  while (names.includes("series " + id)) id++;
+                  while (series.some((s) => s.id === id) || normalized.has(seriesName({ id }).toLocaleLowerCase(lang))) id++;
                   update([...series, blank(id)]);
                   activate(series.length);
                   edit(null);
                   tell("");
                 }}>Add series</button>
             </div>
-            <Field label="Series name">
-              <input className="field" value={current.name} maxLength={60} onChange={(e) => patch({ name: e.target.value })} />
+            <Field label={t("Series name")}>
+              <input className="field" dir="auto" value={names[active]} maxLength={60} onChange={(e) => patch({ name: e.target.value })} />
             </Field>
-            {invalidNames && <p role="alert">Give every series a unique name.</p>}
+            {invalidNames && <p role="alert" translate="no">{t("Give every series a unique name.")}</p>}
             {series.length > 1 && !points.length && (
               <button type="button" className="btn" onClick={() => {
                 update(series.filter((_, i) => i !== active));
@@ -380,13 +398,13 @@ export default function ChartTrace() {
                       <code dir="ltr" style={{ flex: 1, overflowWrap: "anywhere" }}>
                         {(rows[i] ?? [+p.x.toFixed(2), +p.y.toFixed(2)]).join(", ")}
                       </code>
-                      <button type="button" aria-label={"Move point " + (i + 1)} aria-pressed={editing === i}
+                      <button type="button" translate="no" aria-label={t("Move point {number}", { number: i + 1 })} aria-pressed={editing === i}
                         onClick={() => {
                           edit(editing === i ? null : i);
                           change("Add points");
                           document.querySelector(".trace-zoom")?.scrollIntoView({ block: "center" });
                         }}><Pencil size={16} /></button>
-                      <button type="button" aria-label={"Remove point " + (i + 1)}
+                      <button type="button" translate="no" aria-label={t("Remove point {number}", { number: i + 1 })}
                         onClick={() => plot(points.filter((_, n) => i !== n))}><Trash2 size={16} /></button>
                     </div>
                   ))}
@@ -395,7 +413,7 @@ export default function ChartTrace() {
             ) : (
               <p className="muted">Your coordinates will appear here. Review the estimates before exporting.</p>
             )}
-            <Field label="Significant digits">
+            <Field label={t("Significant digits")}>
               <select className="field" value={digits} onChange={(e) => precision(+e.target.value)}>
                 {[2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15].map((n) => <option key={n}>{n}</option>)}
               </select>

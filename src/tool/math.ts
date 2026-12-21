@@ -103,7 +103,7 @@ export function trace(
   return [...follow(sx - step, -step).reverse(), ...forward];
 }
 
-export type DataSeries = { name: string; rows: number[][] };
+export type DataSeries = { name: string; rows: number[][]; isDefault?: boolean };
 
 export function exportData(series: DataSeries[], format: "csv" | "tsv" | "json") {
   if (format === "json")
@@ -112,7 +112,10 @@ export function exportData(series: DataSeries[], format: "csv" | "tsv" | "json")
       points: rows.map(([x, y]) => ({ x, y })),
     })), null, 2);
   const delimiter = format === "csv" ? "," : "\t";
-  const named = series.length > 1 || series[0]?.name !== "Series 1";
+  // A translated default label must not change the number of columns.
+  const first = series[0];
+  const defaultSeries = first?.isDefault ?? (first?.name === "Series 1");
+  const named = series.length > 1 || !defaultSeries;
   const lines = [named ? ["series", "x", "y"] : ["x", "y"]];
   for (const { name, rows } of series) {
     // Guard spreadsheet formula prefixes in user-provided series names.

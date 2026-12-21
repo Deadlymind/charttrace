@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ZoomIn, ZoomOut } from "lucide-react";
+import { t } from "@/i18n";
+import { useLocale } from "@/use-locale";
 import { convert, inImage, type Point } from "./math";
 import { Field, range } from "./ui";
 
@@ -23,6 +25,7 @@ type Props = {
 export default function Stage({
   image, mode, marks, keys, pick, sets, active, editing, labels, logs, digits, tap,
 }: Props) {
+  useLocale();
   const ref = useRef<HTMLCanvasElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const { width, height } = image;
@@ -115,8 +118,9 @@ export default function Stage({
         style={{ maxHeight: "66svh", overflow: "auto", borderRadius: 8, border: "1px solid var(--line)" }}>
         <div style={{ width: zoom * 100 + "%", position: "relative" }}>
           <canvas
-            aria-label="Click to trace or use the pixel controls below"
-            aria-description="Arrow keys move one pixel. Hold Shift to move ten pixels. Enter selects."
+            translate="no"
+            aria-label={t("Click to trace or use the pixel controls below")}
+            aria-description={t("Arrow keys move one pixel. Hold Shift to move ten pixels. Enter selects.")}
             tabIndex={0}
             ref={ref}
             width={width}
@@ -176,7 +180,14 @@ export default function Stage({
           ))}
           <button className="btn" type="button" disabled={!valid} onClick={() => tap(pixel)}>Select pixel</button>
         </div>
-        {!valid && <p role="alert">Enter X from 0 to {width - 1} and Y from 0 to {height - 1}.</p>}
+        {!valid && (
+          <p role="alert" translate="no">
+            {t("Enter X from 0 to {maxX} and Y from 0 to {maxY}.", {
+              maxX: width - 1,
+              maxY: height - 1,
+            })}
+          </p>
+        )}
       </details>
     </>
   );

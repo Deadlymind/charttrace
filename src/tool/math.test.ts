@@ -59,3 +59,17 @@ test("exports numeric points and quotes dangerous series names for spreadsheets"
   expect(exportData([first], "tsv")).toBe("x\ty\r\n1\t-2");
   expect(JSON.parse(exportData([second], "json"))).toEqual([{ name: second.name, points: [{ x: 3, y: 4 }] }]);
 });
+
+test("localizes generated names independently of the export schema", () => {
+  const sample = { name: "Série 1", rows: [[1, 2]], isDefault: true };
+  const custom = { name: "Series 1", rows: [[3, 4]], isDefault: false };
+  expect(exportData([sample], "csv")).toBe("x,y\r\n1,2");
+  expect(exportData([sample], "tsv")).toBe("x\ty\r\n1\t2");
+  expect(exportData([custom], "csv")).toBe('series,x,y\r\n"Series 1",3,4');
+  expect(exportData([sample, custom], "tsv")).toBe(
+    'series\tx\ty\r\n"Série 1"\t1\t2\r\n"Series 1"\t3\t4',
+  );
+  expect(JSON.parse(exportData([sample], "json"))).toEqual([
+    { name: "Série 1", points: [{ x: 1, y: 2 }] },
+  ]);
+});
