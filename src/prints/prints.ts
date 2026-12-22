@@ -5,6 +5,7 @@ import { chance } from "@/engine/drawing";
 import type { Kind } from "@/engine/document";
 import { type Axes, readEnds } from "@/engine/scale";
 import type { Area, Point } from "@/engine/types";
+import { locale } from "@/i18n";
 import { draw, fold, layPaper, letter, type Pen, rule, stamp } from "./paper";
 
 export type PrintId = "hats" | "umbrellas" | "biscuits" | "sermons" | "rabbits" | "cat";
@@ -30,7 +31,8 @@ export type Print = {
   logs: readonly [boolean, boolean];
   /** Distance between points along X, in units of X. Between dates these are days, and 30 stands for a month. */
   step?: number;
-  labels?: readonly string[];
+  /** What the bars stand for, from left to right, in the language of the page. */
+  labels?: () => readonly string[];
   series: readonly PrintSeries[];
   /** Draws the print. `say` puts its words into the language of the page. */
   paint: (pen: Pen, say: (text: string) => string) => void;
@@ -153,7 +155,10 @@ const umbrellas: Print = {
 };
 
 const councilData = { Plain: [46, 58, 71, 64, 52, 39, 28, 24, 61, 77, 83, 97], Chocolate: [88, 94, 121, 109, 96, 81, 57, 49, 112, 134, 151, 186] } as const;
-const months = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"];
+const months = (length: "narrow" | "short") => {
+  const { format } = new Intl.DateTimeFormat(locale(), { month: length, timeZone: "UTC" });
+  return Array.from({ length: 12 }, (_, month) => format(Date.UTC(1958, month, 1)));
+};
 const barWidth = 17;
 const barAt = (month: number, second: boolean) => 58 + month * 44.5 + 7 + (second ? barWidth : 0);
 
@@ -165,7 +170,7 @@ const biscuits: Print = {
   plot: { left: 52, right: 596, top: 92, bottom: 384 },
   ends: ["0", "12", "0", "200"],
   logs: [false, false],
-  labels: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+  labels: () => months("short"),
   series: Object.entries(councilData).map(([name, values]) => ({ name, kind: "bars" as const, seed: { x: 0, y: 0 }, truth: values.map((value, month) => [month + 1, value] as const) })),
   paint: (pen, say) => {
     const print = biscuits;
@@ -194,7 +199,7 @@ const biscuits: Print = {
       });
     });
     rule(pen, left, bottom + 0.5, right, bottom + 0.5, 1.4, "#22323a");
-    months.forEach((month, index) => {
+    months("narrow").forEach((month, index) => {
       letter(pen, month, barAt(index, true), bottom + 18, { size: 12.5, colour: "#22323a", style: "600", face: "text", align: "center" });
     });
   },

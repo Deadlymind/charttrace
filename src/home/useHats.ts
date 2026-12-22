@@ -64,35 +64,36 @@ export function useHats(): Hats {
   }, [print, language]);
 
   const xOf = useCallback((index: number) => placeOn(print, firstYear + index, 0).x, [print]);
-  const ink = useMemo<{ look: Probe; area: Area } | null>(() => {
+  const ink = useMemo<{ look: Probe; area: Area; known: Map<number, number | null> } | null>(() => {
     if (!scan || scan.canvas.width !== print.width * scan.scale) return null;
     const { left, right, top, bottom } = print.plot;
     const area = { left: left * scan.scale, top: top * scan.scale, right: right * scan.scale + 2, bottom: bottom * scan.scale - 6 };
     const seed = print.series[0].seed;
     const look = probe(scan.pixels, { x: seed.x * scan.scale, y: seed.y * scan.scale }, area);
-    return look && { look, area };
+    return look && { look, area, known: new Map() };
   }, [scan, print]);
 
   const look = useCallback<Hats["look"]>(
     (index, circle) => {
       if (!scan || !ink) return null;
-      const { scale } = scan;
       const x = xOf(index);
-      const { top, bottom } = print.plot;
-      let [near, reach] = [(top + bottom) / 2, (bottom - top) / 2];
-      if (circle) {
-        const aside = Math.abs(x - circle.centre.x);
-        if (aside >= circle.radius) return null;
-        [near, reach] = [circle.centre.y, Math.sqrt(circle.radius ** 2 - aside ** 2)];
+      // The scan stays the same, so every year has to be read only once.
+      let height = ink.known.get(index);
+      if (height === undefined) {
+        const { scale } = scan;
+        const { top, bottom } = print.plot;
+        const found = readAt(scan.pixels, x * scale, ((top + bottom) / 2) * scale, ((bottom - top) / 2) * scale, ink.look, ink.area);
+        height = found === null ? null : found / scale;
+        ink.known.set(index, height);
       }
-      const height = readAt(scan.pixels, x * scale, near * scale, reach * scale, ink.look, ink.area);
-      return height === null ? null : height / scale;
+      if (height === null || !circle) return height;
+      return Math.hypot(x - circle.centre.x, height - circle.centre.y) < circle.radius ? height : null;
     },
     [scan, ink, xOf, print],
   );
 
   const keep = useCallback<Hats["keep"]>((found) => {
-    if (found.size) setHeights((before) => before.map((one, index) => found.get(index) ?? one));
+    setHeights((before) => ([...found].some(([index, height]) => before[index] !== height) ? before.map((one, index) => found.get(index) ?? one) : before));
   }, []);
   const clear = useCallback(() => setHeights(new Array(years).fill(null)), []);
 

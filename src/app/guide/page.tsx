@@ -27,13 +27,14 @@ const steps = [
   },
 ];
 
+const arrows = ["←", "↑", "↓", "→"];
 const keys: [string, string[]][] = [
   ["Open a chart", ["Ctrl", "O"]],
   ["Save the table", ["Ctrl", "S"]],
   ["Undo", ["Ctrl", "Z"]],
   ["Redo", ["Ctrl", "Shift", "Z"]],
-  ["Move the crosshair or a chosen point by one pixel", ["Arrows"]],
-  ["Move by ten pixels", ["Shift", "Arrows"]],
+  ["Move the crosshair or a chosen point by one pixel", arrows],
+  ["Move by ten pixels", ["Shift", ...arrows]],
   ["Click at the crosshair", ["Enter"]],
   ["Enlarge, reduce or fit the picture", ["+", "−", "0"]],
   ["Delete the chosen point", ["Delete"]],

@@ -25,6 +25,8 @@ export function Hero({ hats, onOpen, onContinue }: Props) {
   const sheet = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const moving = useRef(0);
+  /** Whether the mouse has been over the print since the last move. */
+  const over = useRef(false);
   const opener = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
@@ -38,11 +40,15 @@ export function Hero({ hats, onOpen, onContinue }: Props) {
     cancelAnimationFrame(moving.current);
     moving.current = 0;
   }, []);
-  useEffect(() => stop, [stop]);
+  // On another print the line runs elsewhere, so a movement along the old one ends.
+  useEffect(() => {
+    void print;
+    return stop;
+  }, [stop, print]);
 
-  /** Moves the loupe and reads every year whose line lies under the glass. */
+  /** Moves the loupe and reads every year whose line lies under the glass, or lay under it on the straight way from `before`. */
   const carry = useCallback(
-    (place: Point) => {
+    (place: Point, before = place) => {
       const holder = loupe.current?.element();
       const width = holder?.parentElement?.clientWidth || print.width;
       const radius = (((holder?.offsetWidth ?? 160) / 2) * print.width) / width;
@@ -50,11 +56,14 @@ export function Hero({ hats, onOpen, onContinue }: Props) {
       const found = new Map<number, number>();
       let closest = 0;
       for (let index = 0; index < years; index += 1) {
-        const aside = Math.abs(xOf(index) - place.x);
+        const x = xOf(index);
+        const aside = Math.abs(x - place.x);
         if (aside < Math.abs(xOf(closest) - place.x)) closest = index;
         // Only close to the middle of the glass: a point is read when the loupe passes it.
-        if (aside > radius * 0.3) continue;
-        const height = look(index, { centre: place, radius: radius * 0.94 });
+        const passed = (x - before.x) * (x - place.x) < 0;
+        if (!passed && aside > radius * 0.3) continue;
+        const centre = passed ? { x, y: before.y + ((place.y - before.y) * (x - before.x)) / (place.x - before.x) } : place;
+        const height = look(index, { centre, radius: radius * 0.94 });
         if (height !== null) found.set(index, height);
       }
       setYear(closest);
@@ -77,34 +86,52 @@ export function Hero({ hats, onOpen, onContinue }: Props) {
     [xOf, look, carry, print],
   );
 
-  /** Lets the loupe glide along the line, from one year to another. */
-  const glide = useCallback(
-    (from: number, to: number, time: number) => {
+  /** Moves the loupe along the line itself. It reads every year on the way, however large the step is. Both places are counted in years. */
+  const slide = useCallback(
+    (from: number, to: number) => {
+      const found = new Map<number, number>();
+      for (let index = Math.ceil(Math.min(from, to)); index <= Math.max(from, to); index += 1) {
+        const height = look(index);
+        if (height !== null) found.set(index, height);
+      }
+      keep(found);
+      const low = Math.min(years - 2, Math.floor(to));
+      const [a, b] = [look(low) ?? print.height / 2, look(low + 1) ?? print.height / 2];
+      carry({ x: xOf(0) + to * (xOf(1) - xOf(0)), y: a + (b - a) * (to - low) });
+    },
+    [look, keep, carry, xOf, print],
+  );
+
+  /** Shows a movement from its beginning, 0, to its end, 1. People who prefer less motion see only the end. */
+  const run = useCallback(
+    (time: number, show: (part: number) => void) => {
       stop();
       if (calm()) {
-        const found = new Map<number, number>();
-        for (let index = Math.floor(from); index <= to; index += 1) {
-          const height = look(index);
-          if (height !== null) found.set(index, height);
-        }
-        keep(found);
-        setLatest(to);
-        goTo(to);
+        show(1);
         return;
       }
       const begun = performance.now();
       const step = (now: number) => {
-        const part = Math.min(1, (now - begun) / time);
-        const place = from + (to - from) * (part < 0.5 ? 2 * part * part : 1 - (2 - 2 * part) ** 2 / 2);
-        const low = Math.min(years - 1, Math.floor(place));
-        const high = Math.min(years - 1, low + 1);
-        const [a, b] = [look(low) ?? print.height / 2, look(high) ?? print.height / 2];
-        carry({ x: xOf(low) + (xOf(high) - xOf(low)) * (place - low), y: a + (b - a) * (place - low) });
+        const part = Math.min(1, Math.max(0, (now - begun) / time));
+        show(part < 0.5 ? 2 * part * part : 1 - (2 - 2 * part) ** 2 / 2);
         moving.current = part < 1 ? requestAnimationFrame(step) : 0;
       };
       moving.current = requestAnimationFrame(step);
     },
-    [stop, look, keep, goTo, carry, xOf, print],
+    [stop],
+  );
+
+  /** Lets the loupe glide along the line, from one year to another. */
+  const glide = useCallback(
+    (from: number, to: number, time: number) => {
+      let last = from;
+      run(time, (part) => {
+        const place = from + (to - from) * part;
+        slide(last, place);
+        last = place;
+      });
+    },
+    [run, slide],
   );
 
   // The one moving moment of the page: the loupe reads the first years by itself.
@@ -116,26 +143,37 @@ export function Hero({ hats, onOpen, onContinue }: Props) {
     opener.current = setTimeout(() => glide(0, opening - 1, 1500), 350);
   }, [scan, glide, read]);
 
+  /** The place of a point along the line, counted in years. */
+  const along = (x: number) => Math.min(years - 1, Math.max(0, (x - xOf(0)) / (xOf(1) - xOf(0))));
   const placeOf = (event: PointerEvent<HTMLDivElement>): Point => {
     const box = event.currentTarget.getBoundingClientRect();
     return { x: ((event.clientX - box.left) / box.width) * print.width, y: ((event.clientY - box.top) / box.height) * print.height };
   };
   const follow = (event: PointerEvent<HTMLDivElement>) => {
     if (!scan) return;
+    const before = loupe.current?.place();
     if (event.pointerType === "mouse") {
       stop();
-      carry(placeOf(event));
+      // A quick mouse is seen only here and there. Between two of these places the loupe has been everywhere.
+      carry(placeOf(event), over.current ? before : undefined);
+      over.current = true;
       return;
     }
     // A finger would hide the line, so it only says how far along; the loupe stays on the line by itself.
     if (event.type === "pointermove" && !event.currentTarget.hasPointerCapture(event.pointerId)) return;
     stop();
     if (event.type === "pointerdown") event.currentTarget.setPointerCapture(event.pointerId);
-    const { x } = placeOf(event);
-    const exact = Math.min(years - 1, Math.max(0, (x - xOf(0)) / (xOf(1) - xOf(0))));
-    const low = Math.min(years - 2, Math.floor(exact));
-    const [a, b] = [look(low) ?? print.height / 2, look(low + 1) ?? print.height / 2];
-    carry({ x: xOf(0) + exact * (xOf(1) - xOf(0)), y: a + (b - a) * (exact - low) });
+    const to = along(placeOf(event).x);
+    slide(before && event.type === "pointermove" ? along(before.x) : to, to);
+  };
+  /** When the mouse has left the print, the loupe goes back onto the line. At the edge it would cover the table. */
+  const leave = (event: PointerEvent<HTMLDivElement>) => {
+    const from = loupe.current?.place();
+    over.current = false;
+    if (!scan || !from || event.pointerType !== "mouse") return;
+    const nearest = Math.round(along(from.x));
+    const to = { x: xOf(nearest), y: look(nearest) ?? from.y };
+    run(220, (part) => carry({ x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part }));
   };
   const onKeyDown = (event: React.KeyboardEvent) => {
     const jumps: Record<string, number> = { ArrowRight: year + 1, ArrowUp: year + 1, ArrowLeft: year - 1, ArrowDown: year - 1, PageUp: year + 5, PageDown: year - 5, Home: 0, End: years - 1 };
@@ -174,7 +212,18 @@ export function Hero({ hats, onOpen, onContinue }: Props) {
       <div className="graph hero-graph">
         <div className="wide hero-stage">
           <div className="hero-sheets" data-ltr ref={stage} style={{ aspectRatio: `${print.width} / ${tall}` }}>
-            <div className="print" style={{ height: `${(print.height / tall) * 100}%` }} onPointerMove={follow} onPointerDown={follow}>
+            <div
+              className="print"
+              data-ready={scan ? "" : undefined}
+              style={{ height: `${(print.height / tall) * 100}%` }}
+              onPointerMove={follow}
+              onPointerDown={follow}
+              onPointerUp={(event) => {
+                // After a click the arrow keys go on from here.
+                if (event.pointerType === "mouse") loupe.current?.element()?.focus({ preventScroll: true });
+              }}
+              onPointerLeave={leave}
+            >
               <Sketch print={print} />
               <canvas ref={sheet} width={print.width * 2} height={print.height * 2} role="img" aria-label={t("An old print: {title}, {from} to {to}", { title: t(print.title), from: firstYear, to: lastYear })} />
               <i className="corner a" />

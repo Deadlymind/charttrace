@@ -409,7 +409,7 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
           <button type="button" className="icon-button" aria-label={t("Zoom in")} onClick={() => zoom(1.4)}>
             <Plus size={18} strokeWidth={2} aria-hidden="true" />
           </button>
-          <button type="button" className="icon-button" aria-label={t("Fit to the table")} disabled={!own} onClick={() => setMoved(null)}>
+          <button type="button" className="icon-button" aria-label={t("Show the whole picture")} disabled={!own} onClick={() => setMoved(null)}>
             <Maximize size={17} strokeWidth={2} aria-hidden="true" />
           </button>
         </div>

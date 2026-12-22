@@ -20,6 +20,13 @@ const near = (read: number[], truth: number[], slack: number) => {
 };
 const readings = async (page: Page) => (await page.locator(".readings tbody td:nth-child(2)").allTextContents()).map(Number);
 
+/** Opens the home page and waits until the loupe can be moved. */
+async function openHome(page: Page) {
+  await page.goto("/");
+  await expect(page.locator(".print[data-ready]")).toBeVisible();
+  await settle(page);
+}
+
 /** Opens the editor and waits until the sample has been read. */
 async function openEditor(page: Page) {
   await page.goto("/editor/");
@@ -96,8 +103,7 @@ test.describe("home", () => {
   test("the loupe reads the print and hands the points to the editor", async ({ page }) => {
     await page.setViewportSize(sizes.desktop);
     const problems = watch(page);
-    await page.goto("/");
-    await settle(page);
+    await openHome(page);
     const box = await page.locator(".print").boundingBox();
     if (!box) throw Error("no print");
     for (const [index, value] of hats.entries()) await page.mouse.move(box.x + 80 + index * 40, box.y + 392 - (value / 500) * 320, { steps: 4 });
@@ -113,9 +119,46 @@ test.describe("home", () => {
     expect(problems).toEqual([]);
   });
 
+  test("the loupe stays on the print when the mouse goes on to a button", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await openHome(page);
+    const box = await page.locator(".print").boundingBox();
+    const button = await page.getByRole("button", { name: "Read the rest" }).boundingBox();
+    if (!box || !button) throw Error("no print");
+    // In small steps, as a hand moves it.
+    await page.mouse.move(box.x + box.width - 60, box.y + 300);
+    await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2, { steps: 80 });
+    // It has gone back to the last year on the line, where it leaves the table free.
+    await expect.poll(async () => Math.round(((await page.locator(".loupe").boundingBox())?.x ?? 0) + 86 - box.x)).toBe(840);
+    // The button is not covered: a plain click reaches it.
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(page.locator(".verdict")).toContainText("hats off on average");
+  });
+
+  test("a quick mouse and a slow device leave no year out", async ({ page }) => {
+    // Four frames in a second.
+    await page.addInitScript(() => {
+      window.requestAnimationFrame = (callback) => window.setTimeout(() => callback(performance.now()), 250);
+      window.cancelAnimationFrame = (id) => window.clearTimeout(id);
+    });
+    await page.setViewportSize(sizes.desktop);
+    await openHome(page);
+    const box = await page.locator(".print").boundingBox();
+    if (!box) throw Error("no print");
+    const at = (index: number) => [box.x + 80 + index * 40, box.y + 392 - (hats[index] / 500) * 320] as const;
+    // Eight years in one step. The line between them lies under the glass.
+    await page.mouse.move(...at(11));
+    await page.mouse.move(...at(19));
+    const cells = page.locator(".readings td:nth-child(2)");
+    for (let index = 11; index < 20; index += 1) await expect(cells.nth(index)).toHaveText(/^\d+$/);
+    await page.getByRole("button", { name: "Read the rest" }).click();
+    await expect(page.locator(".verdict")).toContainText("hats off on average");
+    near(await readings(page), hats, 1);
+  });
+
   test("the loupe works with the keyboard alone", async ({ page }) => {
-    await page.goto("/");
-    await settle(page);
+    await openHome(page);
     const loupe = page.getByRole("slider", { name: "Loupe" });
     await loupe.focus();
     await page.keyboard.press("Home");
@@ -132,8 +175,7 @@ test.describe("home", () => {
 
   test("the prints in the drawer are read while one watches", async ({ page }) => {
     await page.setViewportSize(sizes.desktop);
-    await page.goto("/");
-    await settle(page);
+    await openHome(page);
     for (const [words, most] of [[/^36 points, (?:< )?([\d.]+) umbrellas/, 1], [/^3\d dots, (?:< )?([\d.]+) minutes/, 0.6], [/^24 bars, (?:< )?([\d.]+) biscuits/, 1], [/^11 points, (?:< )?([\d.]+) %/, 6]] as const) {
       const found = page.locator(".piece-result").filter({ hasText: words });
       await expect(found).toBeVisible({ timeout: 20_000 });
@@ -145,8 +187,7 @@ test.describe("home", () => {
 
   test("a poor picture is read worse, and that is said", async ({ page }) => {
     await page.setViewportSize(sizes.desktop);
-    await page.goto("/");
-    await settle(page);
+    await openHome(page);
     await page.locator(".damage").evaluate((part) => part.scrollIntoView());
     const verdict = page.locator(".damage-result");
     const blur = page.getByRole("spinbutton", { name: "Blur, pixels" });
@@ -161,8 +202,7 @@ test.describe("home", () => {
   });
 
   test("the numbers can be taken away at once", async ({ page }) => {
-    await page.goto("/");
-    await settle(page);
+    await openHome(page);
     await page.getByRole("button", { name: "Read the rest" }).click();
     await expect(page.locator(".verdict")).toContainText("hats off on average");
     const lines = (await textOf(await saved(page, "Save CSV"))).split("\r\n");
@@ -558,8 +598,7 @@ test.describe("on a phone", () => {
   });
 
   test("the loupe follows a finger along the line", async ({ page }) => {
-    await page.goto("/");
-    await settle(page);
+    await openHome(page);
     const box = await page.locator(".print").boundingBox();
     if (!box) throw Error("no print");
     // A finger moves along the lower edge, where it hides nothing. The loupe stays on the line.

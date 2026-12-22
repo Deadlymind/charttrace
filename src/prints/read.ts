@@ -20,7 +20,7 @@ export async function readPrint(print: Print, scan: Scan): Promise<Series[]> {
     if (kind === "bars") {
       const found = await ask("bars", scan.key, { seed, area });
       if (typeof found === "string") continue;
-      done.push({ ...series, ...barPoints(found, done), labels: print.labels ?? found.bars.map(() => null), ink: found.look.ink, used: found.look.tolerance });
+      done.push({ ...series, ...barPoints(found, done), labels: print.labels?.() ?? found.bars.map(() => null), ink: found.look.ink, used: found.look.tolerance });
     } else if (kind === "dots") {
       const found = await ask("dots", scan.key, { seed, area });
       if (typeof found === "string") continue;
