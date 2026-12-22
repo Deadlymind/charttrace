@@ -158,7 +158,7 @@ export function useEditor() {
       else if (open === 0 && axes.names) done(() => t("Found the axes. The names on the axis are counted from 1 to {last}. Compare the other values with the picture.", { last: axes.values[axes.names?.side === "x" ? 1 : 2] }));
       else if (open === 0) done(() => t("Found the axes and read their numbers. Compare the four values with the picture, then choose what to read."));
       else if (open === 4) done(() => t("Found the axes. Type in the values printed at the four pins."));
-      else done(() => t("Found the axes. Some numbers were not legible: type in the missing values."));
+      else doubt(() => t("Found the axes, but not all of their numbers. Drag the pins without a value onto printed numbers and type those in."));
     },
     [done, doubt],
   );

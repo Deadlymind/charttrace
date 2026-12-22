@@ -90,14 +90,17 @@ export function part(region: Region, radius: number, single: number): Point[] {
 }
 
 /** Whether a word is printed right beside a dot, as in the key of a chart. */
-function hasWord(pixels: Pixels, dot: Point, radius: number, area: Area, look: Probe): boolean {
+function hasWord(pixels: Pixels, dot: Point, dots: readonly Point[], radius: number, area: Area, look: Probe): boolean {
   const own = matcher(pixels, look.ink, clamp(look.contrast * 0.45, 14, 150));
   const [from, to] = [Math.ceil(dot.x + radius + 2), Math.min(area.right, Math.ceil(dot.x + radius + 14 + 6 * radius))];
   const [top, bottom] = [Math.max(area.top, Math.floor(dot.y - Math.max(5, radius))), Math.min(area.bottom, Math.ceil(dot.y + Math.max(5, radius)))];
+  // The soft edges of the dots that follow are no letters.
+  const next = dots.filter((one) => one !== dot && one.x > dot.x - radius && one.x < to + radius + 2 && one.y > top - radius - 2 && one.y < bottom + radius + 2);
+  const dotted = (x: number, y: number) => next.some((one) => Math.hypot(x + 0.5 - one.x, y + 0.5 - one.y) < radius + 2);
   let [letters, before] = [0, false];
   for (let x = from; x < to; x += 1) {
     let found = 0;
-    for (let y = top; y < bottom; y += 1) if (!own(x, y) && difference(colourAt(pixels, x, y), look.paper) > 110) found += 1;
+    for (let y = top; y < bottom; y += 1) if (!own(x, y) && difference(colourAt(pixels, x, y), look.paper) > 110 && !dotted(x, y)) found += 1;
     const now = found > 1;
     if (now && !before) letters += 1;
     before = now;
@@ -146,7 +149,7 @@ export function findDots(pixels: Pixels, seed: Point, { area, tolerance }: DotsO
     } else if (!solid && region.size < usual * 12) lost += 1;
   }
   // One dot with a word beside it explains the colour. Several of them have names, and are part of the chart.
-  const keys = found.length > 3 ? found.filter((dot) => hasWord(pixels, dot, radius, area, look)) : [];
+  const keys = found.length > 3 ? found.filter((dot) => hasWord(pixels, dot, found, radius, area, look)) : [];
   const points = found.filter((dot) => keys.length !== 1 || dot !== keys[0]).sort((a, b) => a.x - b.x || a.y - b.y);
   const doubts: DotsDoubt[] = [...(lost ? (["hollow"] as const) : unsure || parted > points.length * 0.25 ? (["touching"] as const) : []), ...(keys.length === 1 ? (["key"] as const) : [])];
   return points.length ? { points, radius, parted, look, doubts } : "nothing";

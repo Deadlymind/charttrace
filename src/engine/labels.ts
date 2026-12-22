@@ -213,7 +213,14 @@ export function findLaw(labels: readonly Label[]): Law | null {
             let [score, sure, cost] = [0, 0, 0];
             for (const label of usable) {
               const wanted = valueAt(label.order);
-              const fitting = label.guesses.find((guess) => Math.abs(guess.value - wanted) <= (log ? wanted * 0.09 : guess.room * 1.000001 + Math.abs(step) * 1e-6));
+              let fitting: Guess | undefined;
+              for (const guess of label.guesses) {
+                const off = Math.abs(guess.value - wanted);
+                // Printed numbers can be rounded, but never by so much that 1 could stand for 1.2 beside 1.0.
+                if (off > (log ? wanted * 0.09 : Math.min(guess.room, Math.abs(step) / 4) * 1.000001 + Math.abs(step) * 1e-6)) continue;
+                // And a number that is exactly right beats a rounded one.
+                if (!fitting || (guess.cost < fitting.cost + 0.1 && off < Math.abs(fitting.value - wanted) / 2)) fitting = guess;
+              }
               if (!fitting) continue;
               if (fitting.cost <= label.guesses[0].cost + 0.02) sure += 1;
               score += 1 - fitting.cost;

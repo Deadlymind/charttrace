@@ -234,7 +234,8 @@ const closely = 28;
 function asWhole(pixels: Pixels, seed: Point, ink: Rgb, area: Area, loose: number): boolean {
   if (loose <= closely) return false;
   const bar = regionsIn(area, matcher(pixels, ink, closely)).find((region) => containsPixel(region, Math.floor(seed.x), Math.floor(seed.y)));
-  if (!bar || widthOf(bar) < 5 || heightOf(bar) < 5 || fillOf(bar) < 0.98) return false;
+  if (!bar || widthOf(bar) < 5 || heightOf(bar) < 5) return false;
+  // Its soft edge does not count: where a grid line ends behind it, a pixel or two can match.
   let [sum, count] = [0, 0];
   for (let y = bar.top + 1; y < bar.bottom - 1; y += 1) {
     for (let x = bar.left + 1; x < bar.right - 1; x += 1) {

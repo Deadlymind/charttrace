@@ -105,6 +105,21 @@ test("a piece of the axis is no bar, and neither is a bar of a similar colour", 
   }
 });
 
+test("a grid line behind the soft edge of a bar does not let another colour in", () => {
+  const pixels = sheet(640, 340);
+  for (let y = 60; y < 300; y += 40) drawBox(pixels, 40, y, 610, y + 1, axisLine);
+  values.forEach((value, index) => {
+    // So much of the first pixel is covered that it only matches the bar where the line darkens it.
+    const left = 60.13 + index * 70;
+    drawBox(pixels, left, 300 - value, left + 7.87, 300, orange);
+    drawBox(pixels, left + 12, 330 - value, left + 19.87, 300, [255, 192, 0]);
+  });
+  const found = findBars(pixels, { x: 274.5, y: 290 }, { area: wholeArea(pixels) });
+  if (typeof found === "string") throw Error(found);
+  expect(found.bars).toHaveLength(8);
+  found.bars.forEach((bar, index) => expect(bar.end.y).toBeCloseTo(300 - values[index], 0));
+});
+
 test("a missing bar, bars on top of others, and bars from the top are said to be uncertain", () => {
   const zero = barsAt(columns([values.map((value, index) => (index === 3 ? 0 : value))], [blue]), { x: 66, y: 290 });
   expect(doubtsOf(zero, axes)).toEqual(["count"]);
@@ -152,6 +167,11 @@ test("the dot in the key is left out, and dots that hide each other are said to 
     return found;
   };
   expect(seen().doubts).toEqual([]);
+  // A row of dots beside a dot is no word.
+  for (let index = 0; index < 5; index += 1) drawDot(pixels, 90 + index * 16, 40, 5, blue);
+  expect(seen().points).toHaveLength(19);
+  expect(seen().doubts).toEqual([]);
+  drawBox(pixels, 70, 30, 170, 50, [255, 255, 255]);
   drawDot(pixels, 540, 60, 5, blue);
   for (let letter = 0; letter < 6; letter += 1) drawBox(pixels, 551 + letter * 6, 56, 554 + letter * 6, 64, [89, 89, 89]);
   expect(seen().points).toHaveLength(14);

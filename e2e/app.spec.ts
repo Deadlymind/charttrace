@@ -271,7 +271,9 @@ test.describe("home", () => {
     const average = async () => Number.parseFloat((await verdict.textContent()) ?? "");
     await blur.fill("0");
     await expect.poll(average, { timeout: 15_000 }).toBeLessThan(1.5);
-    await blur.fill("7");
+    // A blur alone no longer leads the reader astray. Blurred and small does.
+    await page.getByRole("spinbutton", { name: "Width of the picture, pixels" }).fill("200");
+    await blur.fill("8");
     await expect.poll(average, { timeout: 15_000 }).toBeGreaterThan(3);
     await expect.poll(() => page.locator(".sweep.now").getAttribute("d").then((d) => d?.match(/[ML]/g)?.length), { timeout: 20_000 }).toBe(9);
     await shoot(page, "charttrace-damage");
@@ -641,7 +643,8 @@ test.describe("editor", () => {
     await shoot(page, "charttrace-bars");
     await page.getByRole("button", { name: "Samples" }).click();
     await page.getByRole("button", { name: "Length of beard and length of sermon" }).click();
-    await expect(page.locator(".series-count")).toHaveText(/^3\d points$/);
+    // One of the 38 dots is hidden behind others. Every other one has to be found.
+    await expect(page.locator(".series-count")).toHaveText(/^3[78] points$/);
     await settle(page);
     await shoot(page, "charttrace-dots");
     await page.getByRole("button", { name: "Samples" }).click();

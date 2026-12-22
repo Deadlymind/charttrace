@@ -126,6 +126,14 @@ test("the pins stand where a number is printed, not at the edge of the box", () 
   expect([axes?.tilted, axes?.logs]).toEqual([false, [false, false]]);
 });
 
+test("a rounded number may stand for a third, but not for its neighbour", () => {
+  const guess = (text: string) => ({ text, value: Number(text), room: text.includes(".") ? 0.05 : 0.5, cost: 0.1 });
+  const labels = (texts: string[]) => texts.map((text, order) => ({ order, guesses: [guess(text)] }));
+  const law = findLaw([...labels(["0.0", "0.2", "0.4", "0.6", "0.8", "1.0"]), { order: 6, guesses: [guess("1"), guess("1.2")] }]);
+  expect(law?.fits.get(6)?.text).toBe("1.2");
+  expect(findLaw(labels(["0", "33", "67", "100"]))?.fits.size).toBe(4);
+});
+
 test("numbers that follow no scale are left to the visitor", () => {
   // The pins still stand at the first and the last of them, but nothing is typed in.
   const { x } = read(chart(["7", "2", "9", "1", "4"], ["0", "1", "2"]));
