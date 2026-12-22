@@ -5,7 +5,7 @@ import { newSeries, readingsOf, scalesOf } from "@/engine/document";
 import { followLine } from "@/engine/line";
 import type { Axes } from "@/engine/scale";
 import { type Point, wholeArea } from "@/engine/types";
-import { activeOf, addPoint, addSeries, changeSeries, mostSeries, movePoint, newWork, type Picture, removePoints, removeSeries, setPin, setValue, sortPoints, take, takeAxes, uniqueNames } from "./work";
+import { activeOf, addPoint, addSeries, changeSeries, mostSeries, movePoint, newWork, type Picture, removePoints, removeSeries, setPin, setValue, sortPoints, take, takeAxes, uniqueNames, type Work } from "./work";
 
 const picture: Picture = { id: "p", name: "test.png", width: 400, height: 300, source: { file: new Blob([]) } };
 // 1 unit of X is 30 pixels, 1 unit of Y is 2 pixels.
@@ -69,6 +69,29 @@ describe("reading into the table", () => {
     expect(work.series[0].widths).toHaveLength(4);
     const named = changeSeries(work, work.active, (one) => ({ ...one, labels: ["a", "b", "c", "d"] }));
     expect(must(take(named, found, 20)).series[0].labels).toEqual(["a", "b", "c", "d"]);
+  });
+
+  test("the parts of a stack are series of their own, and each bar keeps its foot", () => {
+    const board = sheet(400, 300);
+    const [lower, upper] = [[30, 50, 20, 45], [40, 15, 35, 25]];
+    lower.forEach((value, index) => {
+      drawBox(board, 70 + index * 70, 250 - 2 * value, 100 + index * 70, 250, [30, 120, 90]);
+      drawBox(board, 70 + index * 70, 250 - 2 * (value + upper[index]), 100 + index * 70, 250 - 2 * value, [230, 120, 40]);
+    });
+    const measure = (seed: Point) => {
+      const bars = findBars(board, seed, { area: wholeArea(board) });
+      if (typeof bars === "string") throw Error(bars);
+      return { kind: "bars" as const, seed, bars };
+    };
+    const values = (work: Work) => readingsOf(activeOf(work), scalesOf(work.axes), 2).map(({ y }) => y);
+    const one = must(take(newWork(picture, axes), measure({ x: 85, y: 240 }), null));
+    const both = must(take(one, measure({ x: 85, y: 180 }), null));
+    expect(both.series).toHaveLength(2);
+    expect(values(both)).toEqual(upper);
+    expect(values(removePoints(both, both.active, [1]))).toEqual([40, 35, 25]);
+    expect(values(movePoint(both, both.active, 0, { x: 85, y: 90 }))).toEqual([50, 15, 35, 25]);
+    // A part of zero has no ink. Set by hand, it is worth nothing until somebody types a value.
+    expect(values(addPoint(both, both.active, { x: 380, y: 200 }).work)).toEqual([...upper, 0]);
   });
 });
 

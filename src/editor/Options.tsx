@@ -2,14 +2,15 @@
 import { Crosshair, RefreshCw, ScanSearch } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { daysIn, pointSteps, stepNear } from "@/engine/dates";
-import { handyStep, type Scales, type Series, type Spacing } from "@/engine/document";
+import { areLengths, handyStep, type Scales, type Series, type Spacing } from "@/engine/document";
+import { resample } from "@/engine/found";
 import { type NoScale, otherReading, readEnds, readNumber, type Scale, tiltOf } from "@/engine/scale";
 import type { Point } from "@/engine/types";
 import { plural, t } from "@/i18n";
 import { NumberField } from "@/number-field";
 import { useLocale } from "@/use-locale";
 import type { Editor } from "./useEditor";
-import { activeOf, changeSeries, resample, setValue, type Work, withAxes } from "./work";
+import { activeOf, changeSeries, setValue, type Work, withAxes } from "./work";
 import { axisProblem, figure, pinNames } from "./words";
 
 type Props = { editor: Editor; work: Work; scales: Scales };
@@ -266,6 +267,15 @@ export function Options({ editor, work, scales, onPlace }: Props & { onPlace: (p
               <select className="input" value={own.lying ? "lying" : "upright"} onChange={(event) => void readAgain({ tolerance: own.tolerance, upright: event.target.value === "upright" })}>
                 <option value="upright">{t("Upright bars")}</option>
                 <option value="lying">{t("Lying bars")}</option>
+              </select>
+            </label>
+          )}
+          {tool === "bars" && own.feet && (own.measure || areLengths(own, scales)) && (
+            <label className="field-line">
+              <span>Value of a bar</span>
+              <select className="input" value={areLengths(own, scales) ? "length" : "end"} onChange={(event) => edit((now) => changeSeries(now, own.id, (one) => ({ ...one, measure: event.target.value === "length" ? "length" : "end" })))}>
+                <option value="length">{t("How long it is")}</option>
+                <option value="end">{t("Where it ends")}</option>
               </select>
             </label>
           )}

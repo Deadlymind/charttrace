@@ -111,7 +111,7 @@ function Piece({ id, name, title, text, words, patience }: PieceProps) {
         <h3>{title}</h3>
         <p>{text}</p>
         <p className="piece-result" role="status">
-          {result ? words(result.miss) : failed ? t("This print could not be read in your browser.") : t("Reading the print …")}
+          {result ? [words(result.miss), ...(result.miss.missing ? [t("Not found: {count}.", { count: result.miss.missing })] : [])].join(" ") : failed ? t("This print could not be read in your browser.") : t("Reading the print …")}
         </p>
         <a href={`/editor/?sample=${id}`} aria-label={t("Open in the editor: {title}", { title: t(print.title) })}>
           Open in the editor
@@ -136,15 +136,15 @@ export function Drawer() {
             patience={2600}
             title={t("Several lines at once")}
             text={t("Click a line and ChartTrace follows its colour from end to end, over the grid and through the crossings.")}
-            words={({ count, average }) => plural(count, "{count} point, {average} umbrellas off on average", "{count} points, {average} umbrellas off on average", { average: off(average) })}
+            words={({ count, average }) => plural(count, "{count} point, {average} umbrellas off on average.", "{count} points, {average} umbrellas off on average.", { average: off(average) })}
           />
           <Piece
             id="sermons"
             name="piece-dots"
             patience={3100}
             title={t("Dots")}
-            text={t("Click one dot and it finds the others. Dots that touch are told apart.")}
-            words={({ count, average }) => plural(count, "{count} dot, {average} minutes off on average", "{count} dots, {average} minutes off on average", { average: off(average) })}
+            text={t("Click one dot and it finds the others. Dots that touch are told apart. One that lies behind others may be missed, and ChartTrace says so.")}
+            words={({ count, average }) => plural(count, "{count} dot, {average} minutes off on average.", "{count} dots, {average} minutes off on average.", { average: off(average) })}
           />
           <Piece
             id="biscuits"
@@ -152,7 +152,7 @@ export function Drawer() {
             patience={3600}
             title={t("Bars")}
             text={t("Click one bar and every bar of its colour is measured, to a fraction of a pixel.")}
-            words={({ count, average }) => plural(count, "{count} bar, {average} biscuits off on average", "{count} bars, {average} biscuits off on average", { average: off(average) })}
+            words={({ count, average }) => plural(count, "{count} bar, {average} biscuits off on average.", "{count} bars, {average} biscuits off on average.", { average: off(average) })}
           />
           <Piece
             id="rabbits"
@@ -160,7 +160,7 @@ export function Drawer() {
             patience={4100}
             title={t("Logarithmic axes")}
             text={t("Every heavy line on this paper is ten times the one below it. ChartTrace counts along.")}
-            words={({ count, average }) => plural(count, "{count} point, {percent} % off on average", "{count} points, {percent} % off on average", { percent: off(average * 100) })}
+            words={({ count, average }) => plural(count, "{count} point, {percent} % off on average.", "{count} points, {percent} % off on average.", { percent: off(average * 100) })}
           />
         </div>
       </div>

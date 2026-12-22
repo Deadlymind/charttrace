@@ -93,17 +93,27 @@ function cornerAt(heights: readonly number[], column: number, { margin, unit, le
   return best;
 }
 
-/** Puts the columns at the first or the last end of a line where the columns further in are heading. */
-function mendEnd(heights: number[], { margin, unit, lengths, uneven, play, thickness }: Measure, way: 1 | -1, corner: number): void {
+/** Whether the heights are the edge of a filled area, whether a column lies on a line of the grid, and whether something else hides the line there. */
+type Kind = { area?: boolean; stuck?: (column: number, height: number) => boolean; dim?: (column: number) => boolean };
+
+/** Puts the columns at the first or the last end of a line where the columns further in are heading. The first column of an area is often covered in part only, and then its edge says nothing. */
+function mendEnd(heights: number[], { margin: least, unit, lengths, uneven, play, thickness }: Measure, way: 1 | -1, corner: number, { area, stuck, dim }: Kind): void {
   const edge = way > 0 ? 0 : heights.length - 1;
+  // The end of a steep stroke is slanted, and takes more columns until all of the stroke is there.
+  const inner = [edge + way * 2 * least, edge + way * (2 * least + 8)];
+  const { slope } = straight(heights, Math.min(...inner), Math.max(...inner));
+  let margin = area ? least : Math.max(least, Math.ceil((thickness * (1 + Math.abs(slope) / Math.hypot(1, slope))) / 2 + 1));
+  // An end that lies under another line is where the part that can be seen is heading.
+  for (let step = 0; dim && step < 24 * unit && step < margin + 2; step += 1) if (dim(edge + way * step)) margin = Math.max(margin, step + 2);
   const room = Math.floor(Math.abs(corner - edge)) - margin;
   const reach = (count: number) => {
     const [near, far] = [edge + way * margin, edge + way * (margin + count - 1)];
     return [Math.min(near, far), Math.max(near, far)] as const;
   };
   let line: { at: (column: number) => number } | null = null;
-  let least = Number.POSITIVE_INFINITY;
-  for (const long of lengths) {
+  let loosest = Number.POSITIVE_INFINITY;
+  // A steep stroke says enough in a few columns.
+  for (const long of Math.abs(slope) > 1 ? [...lengths, Math.round(4 * unit)] : lengths) {
     if (long > room) continue;
     const [from, to] = reach(long);
     const stroke = straight(heights, from, to);
@@ -111,8 +121,8 @@ function mendEnd(heights: number[], { margin, unit, lengths, uneven, play, thick
     const round = curve(heights, span(from, long), 2);
     if (round && leftBy(stroke, long) > 1.6 * round.left + 0.003 * unit ** 2 * long) continue;
     const loose = doubt(stroke.rest, long, unit);
-    if (loose >= least) continue;
-    least = loose;
+    if (loose >= loosest) continue;
+    loosest = loose;
     line = stroke;
   }
   if (!line && room >= 9 * unit) {
@@ -124,9 +134,14 @@ function mendEnd(heights: number[], { margin, unit, lengths, uneven, play, thick
   // What is missing at the end is always on the side the line is heading for.
   const heading = at(edge - way) - at(edge);
   const outward = Math.sign(heading);
-  const most = play + 0.3 * thickness * Math.hypot(1, heading);
+  const most = play + 0.55 * thickness * Math.hypot(1, heading);
   const fresh = span(0, margin).map((step) => ({ column: edge + way * step, height: at(edge + way * step) }));
-  if (fresh.some(({ column, height }) => outward * (height - heights[column]) > most || outward * (height - heights[column]) < -play)) return;
+  const wrong = ({ column, height }: { column: number; height: number }) => {
+    const off = outward * (height - heights[column]);
+    return area ? Math.abs(off) > 4 * Math.hypot(1, heading) : off > most || off < -play;
+  };
+  // Where the line begins beside a line of the grid, that one can catch the first columns.
+  if (fresh.some((one) => wrong(one) && !stuck?.(one.column, heights[one.column]) && !dim?.(one.column))) return;
   for (const { column, height } of fresh) heights[column] = height;
 }
 
@@ -135,7 +150,7 @@ function mendEnd(heights: number[], { margin, unit, lengths, uneven, play, thick
  * at both ends in place. `thickness` is that of the stroke: so far around a
  * corner its middle says nothing about the line.
  */
-export function sharpen(heights: number[], thickness: number): Bend[] {
+export function sharpen(heights: number[], thickness: number, kind: Kind = {}): Bend[] {
   const measure = measureFor(thickness);
   const { margin, unit, lengths, play } = measure;
   const reach = margin + lengths[lengths.length - 1];
@@ -168,8 +183,8 @@ export function sharpen(heights: number[], thickness: number): Bend[] {
     bends.push({ at, height: before.at(at) });
   }
   if (heights.length > 2 * reach) {
-    mendEnd(heights, measure, 1, bends[0]?.at ?? heights.length);
-    mendEnd(heights, measure, -1, bends[bends.length - 1]?.at ?? -1);
+    mendEnd(heights, measure, 1, bends[0]?.at ?? heights.length, kind);
+    mendEnd(heights, measure, -1, bends[bends.length - 1]?.at ?? -1, kind);
   }
   return bends;
 }

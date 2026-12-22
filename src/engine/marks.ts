@@ -32,10 +32,10 @@ function depthAt(own: Inked, x: number, y: number, most: number): number {
   return most;
 }
 
-const ways = Array.from({ length: 8 }, (_, index) => [Math.cos((index * Math.PI) / 8), Math.sin((index * Math.PI) / 8)]);
+const ways = [0, 4, 2, 6, 1, 5, 3, 7].map((turn) => [Math.cos((turn * Math.PI) / 8), Math.sin((turn * Math.PI) / 8)]);
 
-/** Half of the smallest width of the ink around a place, to a part of a pixel. */
-function girth(soft: Soft, { x, y }: Point, most: number): number {
+/** Half of the smallest width of the ink around a place, to a part of a pixel. Whoever only asks for more than `least` gets the answer sooner. */
+function girth(soft: Soft, { x, y }: Point, most: number, least = 0): number {
   const at = (px: number, py: number) => {
     const [left, top] = [Math.floor(px - 0.5), Math.floor(py - 0.5)];
     const [h, v] = [px - 0.5 - left, py - 0.5 - top];
@@ -50,7 +50,12 @@ function girth(soft: Soft, { x, y }: Point, most: number): number {
     }
     return stop;
   };
-  return ways.reduce((least, [dx, dy]) => Math.min(least, (reach(dx, dy, most) + reach(-dx, -dy, most)) / 2), most);
+  let found = most;
+  for (const [dx, dy] of ways) {
+    found = Math.min(found, (reach(dx, dy, most) + reach(-dx, -dy, most)) / 2);
+    if (found < least) break;
+  }
+  return found;
 }
 
 /** Climbs from a pixel to the thickest place of the ink around it, and takes the middle of that place. */
@@ -100,7 +105,7 @@ function thickPlaces(stroke: number, own: Inked, inked: Inked, soft: Soft, area:
       const short = long < 5 * thick;
       for (let at = short ? top + (long >> 1) : top + Math.floor(thick); at < y; at += short ? long : Math.max(1, Math.floor(thick / 2))) {
         const place = { x: x + 0.5, y: at + 0.5 };
-        if (marks.some((mark) => Math.hypot(mark.x - place.x, mark.y - place.y) <= mark.radius) || girth(soft, place, most) < thick * 0.9) continue;
+        if (marks.some((mark) => Math.hypot(mark.x - place.x, mark.y - place.y) <= mark.radius) || girth(soft, place, most, thick * 0.9) < thick * 0.9) continue;
         const { depth: _, ...middle } = summit(own, { x, y: at }, most);
         const radius = girth(soft, middle, most);
         if (radius >= thick && radius < most && !marks.some((mark) => Math.hypot(mark.x - middle.x, mark.y - middle.y) <= mark.radius)) marks.push({ ...middle, radius });
@@ -114,7 +119,9 @@ function thickPlaces(stroke: number, own: Inked, inked: Inked, soft: Soft, area:
 function marksLike(path: Path, stroke: number, own: Inked, inked: Inked, soft: Soft, area: Area, onGrid: Inked): Mark[] {
   // Where the line crosses a grid of its own colour is no mark.
   const marks = thickPlaces(stroke, own, inked, soft, area).filter((mark) => mark.radius > 1.8 * stroke || !onGrid(mark.x, mark.y));
-  const near = marks.filter((mark) => mark.x > path.left - mark.radius && mark.x < path.left + path.centres.length + mark.radius && Math.abs(heightOn(path, mark.x) - mark.y) <= mark.radius + stroke);
+  const along = marks.filter((mark) => mark.x > path.left - mark.radius && mark.x < path.left + path.centres.length + mark.radius && Math.abs(heightOn(path, mark.x) - mark.y) <= mark.radius + stroke);
+  // Where the line leaves a mark at a slant, the ink is a little thicker once more. That is still the same mark.
+  const near = along.filter((mark) => !along.some((other) => other.radius > mark.radius && Math.hypot(other.x - mark.x, other.y - mark.y) < other.radius + mark.radius + 1));
   // Marks stand apart. Where two lines run together, one thick place touches the next.
   const apart = near.filter((mark) => near.every((other) => other === mark || Math.hypot(other.x - mark.x, other.y - mark.y) >= 2 * mark.radius));
   if (apart.length < 3 || apart.length < near.length * 0.5) return [];
@@ -143,8 +150,13 @@ function marksLike(path: Path, stroke: number, own: Inked, inked: Inked, soft: S
     };
     const plain = same.filter((mark) => Math.abs(Math.atan(slope(mark.x, 1)) - Math.atan(slope(mark.x, -1))) < 0.4 && !others(mark, 1) && !others(mark, -1));
     if (plain.length < Math.max(2, same.length * 0.3)) return [];
+    // A line has its marks from end to end. Small ones in one short part of it are the rims of another line.
+    if (same[same.length - 1].x - same[0].x < 0.4 * path.centres.length) return [];
   }
-  return marks.filter(alike).sort((a, b) => a.x - b.x);
+  const chosen = marks.filter(alike).sort((a, b) => a.x - b.x);
+  // Marks do not stand as close as this, but the crossings with other lines do.
+  const on = chosen.filter((mark) => along.includes(mark));
+  return on.filter((mark, index) => index > 0 && mark.x - on[index - 1].x < 2 * usual + 1).length > on.length * 0.2 ? [] : chosen;
 }
 
 /** How much of the straight way between two marks is inked, not counting what the marks themselves cover. */
@@ -295,13 +307,14 @@ function evenLine(path: Path, marks: readonly Mark[], all: readonly Mark[], shif
     const slope = (heights[at + 1] - heights[at]) / step;
     return Math.abs(heights[at] + slope * (x - xs[at]) - y) / Math.hypot(1, slope);
   };
-  const placed = (by: number) => new Map([...known].map(([index, y]) => [index, y + by]));
   // First the strokes alone, which shows how far the middle of a mark is from the line.
-  let heights = heightsAt(xs, places, placed(shift), 0.02);
+  let heights = heightsAt(xs, places, new Map([...known].map(([index, y]) => [index, y + shift])), 0.02);
   const own = median([...known].map(([index, y]) => heights[index] - y));
+  // A mark that is off by more than the others is half hidden: the strokes know better.
+  const placed = new Map([...known].flatMap(([index, y]): [number, number][] => (Math.abs(heights[index] - y - own) > 0.9 ? [] : [[index, y + own]])));
   let kept = places;
   for (let round = 0; round < 3; round += 1) {
-    heights = heightsAt(xs, kept, placed(own), 1);
+    heights = heightsAt(xs, kept, placed, 1);
     const rests = places.map((place) => off(heights, place));
     if (round === 2) return median(rests) < 0.4 && rests.filter((rest) => rest < 1.2).length > places.length * 0.8 ? xs.map((x, index) => ({ x, y: heights[index] })) : null;
     const limit = Math.max(0.6, 3 * median(rests));

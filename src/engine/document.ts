@@ -4,7 +4,7 @@ import { barError } from "./check";
 import type { DotsDoubt } from "./dots";
 import { daysBetween, daysIn, pointSteps, stepNear, writeDay } from "./dates";
 import { corners, heightAt, type Path, pathEnd, pathStart, pointsAt, pointsEvery } from "./path";
-import { type Axes, multiples, readValue, roundStep, type Scale, type NoScale, scaleOf, tidyOn } from "./scale";
+import { type Axes, multiples, readValue, roundStep, type Scale, type NoScale, scaleOf, tidy, tidyOn } from "./scale";
 import { polynomial } from "./squares";
 import { clamp, median, type Point, type Rgb, type Side } from "./types";
 
@@ -38,8 +38,14 @@ export type Series = {
   /** Thickness of each bar, in the order of the points, and the line they all stand on. */
   widths?: readonly number[];
   base?: number | null;
-  /** Some of the bars stand on others, as in stacked columns. */
+  /** The bars do not start from one line. */
   floating?: boolean;
+  /** Most of the bars stand on others, or hang from them, as in stacked columns. */
+  resting?: boolean;
+  /** Where each of these bars starts, along the axis of its values, in the order of the points. */
+  feet?: readonly number[];
+  /** What such a bar is worth: its length, or the place where it ends. Left out, it is what the picture suggests. */
+  measure?: "length" | "end";
   /** Radius of the dots, in pixels. */
   radius?: number;
   /** What the reader was not sure of among the dots. */
@@ -100,9 +106,52 @@ export function namesOfBars(values: readonly number[], pixel: number): number[] 
   return [...values];
 }
 
+/** Where a bar starts, as a place in the picture. */
+function footOf(series: Series, index: number): Point {
+  const { x, y } = series.points[index];
+  const at = series.feet?.[index] ?? series.base;
+  return at === undefined || at === null ? { x, y } : series.lying ? { x: at, y } : { x, y: at };
+}
+
+/**
+ * Whether bars are worth their length and not the place where they end. So it
+ * is in stacked columns, where most of them stand on others. A series that
+ * starts from one line may be a part of such a stack as well: then other bars
+ * lie between that line and the beginning of the axis.
+ */
+export function areLengths(series: Series, scales: Scales): boolean {
+  const scale = scales[valueSide(series)];
+  if (series.kind !== "bars" || !series.feet || !series.points.length || !scale.ok || scale.log || scale.dates) return false;
+  if (series.measure) return series.measure === "length";
+  if (series.floating) return true;
+  const part = scale.part(footOf(series, 0));
+  return Math.abs(scale.valueOf(part)) > 3 * scale.worth(part) && Math.abs(part) * Math.hypot(scale.along.x, scale.along.y) > 3;
+}
+
+/** How long a bar is, in values of its axis. Below zero it counts down. */
+function lengthOf(series: Series, scale: Scale, index: number): number {
+  const [from, to] = [readValue(scale, footOf(series, index)), readValue(scale, series.points[index])];
+  return Math.abs(to - from) * (from + to < 0 ? -1 : 1);
+}
+
+/** Where on its axis a bar has to end to be worth this much. */
+export function endFor(series: Series, scales: Scales, index: number, value: number): number {
+  const scale = scales[valueSide(series)];
+  if (!scale.ok || !areLengths(series, scales)) return value;
+  const [from, to] = [readValue(scale, footOf(series, index)), readValue(scale, series.points[index])];
+  // It stays where it is and grows or shrinks at its end.
+  return from === to ? from + value : from + Math.sign(to - from) * Math.abs(value);
+}
+
 /** What the points of a series are worth. */
-export function readingsOf(series: Series, { x, y }: Scales, digits: Digits): Reading[] {
-  const readings = series.points.map((place): Reading => ({ x: valueAt(x, place, digits), y: valueAt(y, place, digits), label: null }));
+export function readingsOf(series: Series, scales: Scales, digits: Digits): Reading[] {
+  const { x, y } = scales;
+  const [valued, lengths] = [valueSide(series), areLengths(series, scales)];
+  const readings = series.points.map((place, index): Reading => {
+    const reading = { x: valueAt(x, place, digits), y: valueAt(y, place, digits), label: null };
+    const own = scales[valued];
+    return lengths && own.ok ? { ...reading, [valued]: tidy(lengthOf(series, own, index), digits, own.worth(own.part(place))) } : reading;
+  });
   if (series.kind !== "bars") return readings;
   const [scale, side] = series.lying ? ([y, "y"] as const) : ([x, "x"] as const);
   const along = readings.flatMap((reading) => reading[side] ?? []);
@@ -117,7 +166,7 @@ export const valueSide = (series: Series): Side => (series.kind === "bars" && se
 /** Whether a series can be read: bars only need the axis their values are on. */
 export const isReady = (series: Series, scales: Scales): boolean => (series.kind === "bars" ? scales[valueSide(series)].ok : scales.x.ok && scales.y.ok);
 
-/** The places on a line where X has certain values, also when the axes are tilted. Up to `slack` pixels beyond its ends the line keeps its last height. */
+/** The places on a line where X has certain values, also when the axes are tilted. Up to `slack` pixels beyond its ends the line keeps its last height, or goes straight on when it is dashed. */
 function pointsAtValues(path: Path, scale: Scale, values: readonly number[], slack = 1.5): Point[] {
   const low = pathStart(path);
   const high = pathEnd(path);
@@ -134,7 +183,8 @@ function pointsAtValues(path: Path, scale: Scale, values: readonly number[], sla
       else b = middle;
     }
     const x = (a + b) / 2;
-    return pointsAt(path, [clamp(x, low - 1.5, high + 1.5)]).map(({ y }) => ({ x, y }));
+    const beyond = Math.max(1.5, path.gap ?? 0);
+    return pointsAt(path, [clamp(x, low - beyond, high + beyond)]).map(({ y }) => ({ x, y }));
   });
 }
 
@@ -179,7 +229,7 @@ function areFloating({ bars, base, upright }: Bars): boolean {
 }
 
 /** Turns found bars into the points of a series. Bars that stand where another series has bars take over their names. */
-export function barPoints(found: Bars, others: readonly Series[]): Pick<Series, "points" | "labels" | "lying" | "error" | "widths" | "base" | "floating"> {
+export function barPoints(found: Bars, others: readonly Series[]): Pick<Series, "points" | "labels" | "lying" | "error" | "widths" | "base" | "floating" | "resting" | "feet"> {
   const points = found.bars.map((bar) => bar.end);
   const along = (point: Point) => (found.upright ? point.x : point.y);
   const gap = points.length > 1 ? Math.min(...points.slice(1).map((point, index) => Math.abs(along(point) - along(points[index])))) : 40;
@@ -191,7 +241,11 @@ export function barPoints(found: Bars, others: readonly Series[]): Pick<Series, 
     }
     return null;
   });
-  return { points, labels, lying: !found.upright, error: barError(found.softness), widths: found.bars.map((bar) => bar.width), base: found.base, ...(areFloating(found) ? { floating: true } : {}) };
+  const [floating, { resting }] = [areFloating(found), found];
+  // Both ends of a length are read, each a little off.
+  const error = barError(found.softness) * (floating ? Math.SQRT2 : 1);
+  const feet = found.bars.map(({ foot }) => (found.upright ? foot.y : foot.x));
+  return { points, labels, lying: !found.upright, error, widths: found.bars.map((bar) => bar.width), base: found.base, ...(floating && { floating }), ...(resting && { resting }), ...((floating || resting) && { feet }) };
 }
 
 /** Gives a bar a name. Bars of other series with the same place in the row follow. */

@@ -108,8 +108,9 @@ async function officeChart(page: Page, kind: "png" | "jpeg") {
 
 /** Columns as a spreadsheet draws them: three series side by side, names below, and a year in which one of them is zero. */
 const regions = { "#4472c4": [40, 25, 0, 35, 45], "#ed7d31": [22, 34, 18, 41, 12], "#a5a5a5": [31, 12, 27, 20, 38] };
-async function columnChart(page: Page) {
-  const data = await page.evaluate((regions) => {
+async function columnChart(page: Page, stacked = false) {
+  const data = await page.evaluate(({ regions, stacked }) => {
+    const [most, tall] = stacked ? [100, 2.5] : [50, 5];
     const canvas = document.createElement("canvas");
     [canvas.width, canvas.height] = [640, 340];
     const pen = canvas.getContext("2d");
@@ -118,25 +119,29 @@ async function columnChart(page: Page) {
     pen.fillRect(0, 0, 640, 340);
     pen.font = "12px Arial, sans-serif";
     pen.textBaseline = "middle";
-    for (let value = 0; value <= 50; value += 10) {
+    for (let value = 0; value <= most; value += most / 5) {
       pen.fillStyle = "#d9d9d9";
-      pen.fillRect(60, 280 - value * 5, 550, 1);
+      pen.fillRect(60, 280 - value * tall, 550, 1);
       pen.fillStyle = "#595959";
       pen.textAlign = "right";
-      pen.fillText(String(value), 50, 281 - value * 5);
+      pen.fillText(String(value), 50, 281 - value * tall);
     }
     pen.textAlign = "center";
     ["North", "South", "West", "East", "Centre"].forEach((name, index) => {
       pen.fillText(name, 115 + index * 110, 297);
     });
+    const below = [0, 0, 0, 0, 0];
     Object.entries(regions).forEach(([colour, values], series) => {
       pen.fillStyle = colour;
       values.forEach((value, index) => {
-        if (value) pen.fillRect(115 + index * 110 - 39 + series * 27, 280 - value * 5, 24, value * 5);
+        if (!value) return;
+        if (!stacked) pen.fillRect(115 + index * 110 - 39 + series * 27, 280 - value * tall, 24, value * tall);
+        else pen.fillRect(115 + index * 110 - 22, 280 - (below[index] + value) * tall, 44, value * tall);
+        below[index] += value;
       });
     });
     return canvas.toDataURL("image/png").split(",")[1];
-  }, regions);
+  }, { regions, stacked });
   return { name: "regions.png", mimeType: "image/png", buffer: Buffer.from(data, "base64") };
 }
 
@@ -174,6 +179,34 @@ async function readColumns(page: Page, press: (x: number, y: number) => Promise<
   await expect(doubt).toHaveCount(0);
   const lines = (await textOf(await saved(page, "Save CSV"))).trim().split("\r\n");
   near(lines.slice(1).map((line) => Number(line.split(",").at(-1))), [...regions["#a5a5a5"], 40, 25, 35, 45], 0.2);
+}
+
+/** Reads the two upper parts of stacked columns. What counts is how long each part is, not where it ends. */
+async function readStack(page: Page, press: (x: number, y: number) => Promise<void>, picture: string) {
+  await openEditor(page);
+  await page.locator("input[type=file]").setInputFiles(await columnChart(page, true));
+  await expect(page.getByRole("textbox", { name: "Value at Y₂" })).toHaveValue("100", { timeout: 20_000 });
+  await page.getByRole("radio", { name: "Bars" }).check();
+  const pressAt = async (x: number, y: number) => {
+    const box = await page.locator(".sheet").boundingBox();
+    if (!box) throw Error("no picture");
+    await press(box.x + (x * box.width) / 640, box.y + (y * box.height) / 340);
+  };
+  await pressAt(115, 280 - 50 * 2.5);
+  await expect(note(page)).toContainText("Measured 5 bars.");
+  await expect(note(page)).toContainText("Each value is the length of one bar.");
+  await pressAt(115, 280 - 75 * 2.5);
+  await expect(page.locator(".series li")).toHaveCount(2);
+  await expect(page.locator(".export-doubt")).toHaveCount(0);
+  await expect(page.locator(".export-stop")).toContainText("Each value is the length of one bar.");
+  await settle(page);
+  await shoot(page, picture);
+  const values = async () => (await textOf(await saved(page, "Save CSV"))).trim().split("\r\n").slice(1).map((line) => Number(line.split(",").at(-1)));
+  near(await values(), [...regions["#ed7d31"], ...regions["#a5a5a5"]], 0.45);
+  // The running total is there as well, for whoever wants it.
+  await page.getByRole("tab", { name: "Bars" }).click();
+  await page.getByRole("combobox", { name: "Value of a bar" }).selectOption("end");
+  near(await values(), [...regions["#ed7d31"], 93, 71, 45, 96, 95], 0.45);
 }
 
 test.describe("home", () => {
@@ -258,6 +291,8 @@ test.describe("home", () => {
       await expect(found).toBeVisible({ timeout: 20_000 });
       expect(Number(words.exec((await found.textContent()) ?? "")?.[1])).toBeLessThan(most);
     }
+    // One of the 38 dots lies behind another one. That is said where the result stands.
+    await expect(page.locator(".piece-result").filter({ hasText: /^37 dots/ })).toContainText("Not found: 1.");
     await page.locator(".pieces").evaluate((pieces) => pieces.scrollIntoView());
     await shoot(page, "charttrace-drawer");
   });
@@ -468,6 +503,11 @@ test.describe("editor", () => {
     await readColumns(page, (x, y) => page.mouse.click(x, y), "charttrace-doubt");
   });
 
+  test("reads stacked columns by the length of their parts", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await readStack(page, (x, y) => page.mouse.click(x, y), "charttrace-stacked");
+  });
+
   test("finds the axes of every sample and reads the numbers beside them", async ({ page }) => {
     await page.setViewportSize(sizes.desktop);
     await openEditor(page);
@@ -643,8 +683,11 @@ test.describe("editor", () => {
     await shoot(page, "charttrace-bars");
     await page.getByRole("button", { name: "Samples" }).click();
     await page.getByRole("button", { name: "Length of beard and length of sermon" }).click();
-    // One of the 38 dots is hidden behind others. Every other one has to be found.
-    await expect(page.locator(".series-count")).toHaveText(/^3[78] points$/);
+    // One of the 38 dots is hidden behind others. Every other one has to be found, and the missing one leaves a warning.
+    await expect(page.locator(".series-count")).toHaveText("37 points");
+    await expect(note(page)).toHaveAttribute("data-tone", "doubt");
+    await expect(note(page)).toContainText("Some dots touch or cover each other.");
+    await expect(page.locator(".export-doubt")).toContainText("Count them in the picture.");
     await settle(page);
     await shoot(page, "charttrace-dots");
     await page.getByRole("button", { name: "Samples" }).click();
@@ -772,6 +815,21 @@ test.describe("on a phone", () => {
 
   test("a doubt about the columns of a spreadsheet can be read and settled", async ({ page }) => {
     await readColumns(page, (x, y) => page.touchscreen.tap(x, y), "charttrace-phone-doubt");
+  });
+
+  test("stacked columns say what their values mean", async ({ page }) => {
+    await readStack(page, (x, y) => page.touchscreen.tap(x, y), "charttrace-phone-stacked");
+  });
+
+  test("a finger beside a line means the line", async ({ page }) => {
+    await openEditor(page);
+    const place = await umbrellaAt(page, 1926.5, 26.5);
+    // Ten pixels on the screen are more than thirty in the picture.
+    await page.touchscreen.tap(place.x, place.y + 10);
+    await expect(note(page)).toContainText("Read 12 points");
+    await expect(page.locator(".series li")).toHaveCount(2);
+    const lines = (await textOf(await saved(page, "Save CSV"))).split("\r\n");
+    near(lines.slice(13).map((line) => Number(line.split(",")[2])), red, 0.4);
   });
 
   test("the first screen has its size before the scripts arrive", async ({ browser, baseURL }) => {

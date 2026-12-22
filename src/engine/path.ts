@@ -3,8 +3,13 @@
 import { straight } from "./bends";
 import { clamp, type Point, type Rgb } from "./types";
 
-/** `early`: ink of its colour goes on beyond the last point. `hidden`: a longer part lies behind something else. */
-export type LineDoubt = "early" | "hidden";
+/**
+ * `early`: ink of its colour goes on beyond the last point. `hidden`: a longer
+ * part lies behind something else. `steps`: it jumps from level to level.
+ * `jagged`: it turns every few pixels.
+ */
+export const lineDoubts = ["early", "hidden", "steps", "jagged"] as const;
+export type LineDoubt = (typeof lineDoubts)[number];
 
 export type Path = {
   /** The first column. The middle of the line in column `left + i` is `centres[i]`. */
@@ -14,6 +19,10 @@ export type Path = {
   bends: readonly Point[];
   /** The middles of the marks that the line carries at its points, such as circles or squares. */
   marks?: readonly Point[];
+  /** Where a line that goes in steps jumps from one level to the next. */
+  steps?: readonly number[];
+  /** How wide the widest gap of a dashed line is. The line may end in one of them. */
+  gap?: number;
   /** Set for the edge of a filled area: whether it stands on the axis, or on another area. */
   field?: "ground" | "stacked";
   /** What the reader is not sure of. */
@@ -35,8 +44,11 @@ export function heightAt(path: Path, x: number): number | null {
   const last = centres.length - 1;
   // A line often stops a pixel short of the axis it starts from. It goes on in the direction it had.
   const over = at < 0 ? -at : at - last;
-  if (!(over <= 2)) return null;
+  if (!(over <= Math.max(1.5, path.gap ?? 0) + 0.5)) return null;
   const inner = Math.min(2, last);
+  // Right at a step the level after it counts, also where the axis is a little off.
+  const step = path.steps?.find((one) => Math.abs(one - x) < 1.6);
+  if (step !== undefined) return centres[clamp(Math.floor(step - path.left + 0.5), 0, last)];
   if (over > 0) return at < 0 ? centres[0] + ((centres[0] - centres[inner]) / (inner || 1)) * over : centres[last] + ((centres[last] - centres[last - inner]) / (inner || 1)) * over;
   const low = Math.min(Math.floor(at), Math.max(0, last - 1));
   const high = Math.min(last, low + 1);
@@ -76,6 +88,11 @@ export function corners(path: Path, tolerance = 1): Point[] {
   const { centres } = path;
   const last = centres.length - 1;
   if (last < 1) return [{ x: path.left + 0.5, y: centres[0] }];
+  if (path.steps) {
+    const inner = path.steps.map((x) => ({ x, column: clamp(Math.floor(x - path.left + 0.5), 0, last) }));
+    const jumps = inner.flatMap(({ x, column }) => [{ x, y: centres[Math.max(0, column - 1)] }, { x, y: centres[column] }]);
+    return [{ x: path.left, y: centres[0] }, ...jumps, { x: path.left + last + 1, y: centres[last] }];
+  }
   const limit = Math.max(tolerance, path.thickness * 0.16);
   const keep = new Set([0, last]);
   const stack: [number, number][] = [[0, last]];

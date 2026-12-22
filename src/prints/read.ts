@@ -1,7 +1,7 @@
 // Reads a print of the archive with the editor's own reader, one series after
 // the other, and compares the result with the numbers it was drawn from.
-import { dotError, lineError } from "@/engine/check";
-import { barPoints, newSeries, readingsOf, type Reading, samplePath, scalesOf, type Series, type Spacing } from "@/engine/document";
+import { newSeries, readingsOf, type Reading, scalesOf, type Series } from "@/engine/document";
+import { filled } from "@/engine/found";
 import { ask, openPicture } from "@/engine/reader";
 import { plotArea, readEnds } from "@/engine/scale";
 import { axesOf, type Print } from "./prints";
@@ -12,24 +12,23 @@ export async function readPrint(print: Print, scan: Scan): Promise<Series[]> {
   await openPicture(scan.key, scan.pixels);
   const axes = axesOf(print, scan.scale);
   const area = plotArea(axes, scan.pixels);
-  const { x } = scalesOf(axes);
   const done: Series[] = [];
   for (const { name, kind, seed: place } of print.series) {
     const seed = { x: place.x * scan.scale, y: place.y * scan.scale };
-    const series: Series = { ...newSeries(kind), name, seed };
+    const series: Series = { ...newSeries(kind), name, spacing: { by: "units", step: print.step ?? 1 } };
     if (kind === "bars") {
       const found = await ask("bars", scan.key, { seed, area });
       if (typeof found === "string") continue;
-      done.push({ ...series, ...barPoints(found, done), labels: print.labels?.() ?? found.bars.map(() => null), ink: found.look.ink, used: found.look.tolerance });
+      const bars = filled(series, { kind, seed, bars: found }, axes, done);
+      done.push({ ...bars, labels: print.labels?.() ?? bars.labels });
     } else if (kind === "dots") {
       const found = await ask("dots", scan.key, { seed, area });
       if (typeof found === "string") continue;
-      done.push({ ...series, points: found.points, error: dotError(found.points.length, found.parted), ink: found.look.ink, used: found.look.tolerance });
+      done.push(filled(series, { kind, seed, dots: found }, axes, done));
     } else {
       const path = await ask("line", scan.key, { seed, area });
-      if (!path || !x.ok) continue;
-      const spacing: Spacing = { by: "units", step: print.step ?? 1 };
-      done.push({ ...series, points: samplePath(path, spacing, x, seed.x), ink: path.ink, used: path.tolerance, path, error: lineError(path), spacing });
+      if (!path) continue;
+      done.push(filled(series, { kind, seed, path }, axes, done));
     }
   }
   return done;

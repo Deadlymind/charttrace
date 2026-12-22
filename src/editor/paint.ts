@@ -82,7 +82,8 @@ function drawBars(pen: Pen, view: View, series: Series, colour: string, active: 
   series.points.forEach((point, index) => {
     const end = toScreen(view, point);
     const half = ((series.widths?.[index] ?? 14) * view.scale) / 2;
-    const base = series.base === null || series.base === undefined ? null : toScreen(view, { x: series.base, y: series.base });
+    const foot = series.feet?.[index] ?? series.base ?? null;
+    const base = foot === null ? null : toScreen(view, { x: foot, y: foot });
     if (base) {
       const box: [number, number, number, number] = series.lying ? [base.x, end.y - half, end.x - base.x, half * 2] : [end.x - half, end.y, half * 2, base.y - end.y];
       pen.fillStyle = colour;

@@ -1,0 +1,78 @@
+// The field of pale colour behind many charts, on a page of another colour. Its
+// sides are where the axes run, whether or not they are drawn.
+import { averageNear, colourAt, cover, difference, matcher, pageAround } from "./colour";
+import { type Area, clamp, median, type Pixels, type Rgb, wholeArea } from "./types";
+
+/** The field, with its sides between pixels, its colour and that of the page around it. */
+export type Panel = Area & { shade: Rgb; page: Rgb };
+
+/** Finds the one large rectangle of a pale colour that the chart is drawn on. Null when there is none. */
+export function panelOf(pixels: Pixels): Panel | null {
+  const { width, height } = pixels;
+  const page = pageAround(pixels);
+  if (!page) return null;
+  const step = Math.max(1, Math.round(Math.min(width, height) / 300));
+  const counts = new Uint32Array(32768);
+  let all = 0;
+  for (let y = 0; y < height; y += step) {
+    for (let x = 0; x < width; x += step) {
+      const colour = colourAt(pixels, x, y);
+      all += 1;
+      if (difference(colour, page) >= 8) counts[((colour[0] >> 3) << 10) | ((colour[1] >> 3) << 5) | (colour[2] >> 3)] += 1;
+    }
+  }
+  const best = counts.reduce((most, count, key) => (count > counts[most] ? key : most), 0);
+  if (counts[best] < all * 0.12) return null;
+  const shade = averageNear(pixels, wholeArea(pixels), [((best >> 10) & 31) * 8 + 4, ((best >> 5) & 31) * 8 + 4, (best & 31) * 8 + 4], step, 12);
+  const away = difference(shade, page);
+  // A strong colour is an area or a bar.
+  if (away < 8 || away > (Math.max(...shade) - Math.min(...shade) > 40 ? 60 : 130)) return null;
+  const like = matcher(pixels, shade, Math.min(14, away * 0.45));
+  const [rows, columns] = [new Uint32Array(height), new Uint32Array(width)];
+  let total = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (!like(x, y)) continue;
+      rows[y] += 1;
+      columns[x] += 1;
+      total += 1;
+    }
+  }
+  /** From the first to the last row or column that holds enough of it. Bars may cover most of a row. */
+  const reach = (list: Uint32Array): [number, number] => {
+    const least = list.reduce((most, count) => Math.max(most, count), 0) * 0.15;
+    return [list.findIndex((count) => count > least), list.findLastIndex((count) => count > least) + 1];
+  };
+  const [[left, right], [top, bottom]] = [reach(columns), reach(rows)];
+  if (right - left < width * 0.35 || bottom - top < height * 0.3) return null;
+  const paper = matcher(pixels, page, Math.min(14, away * 0.45));
+  let [within, holes] = [0, 0];
+  for (let y = top; y < bottom; y += 1) {
+    for (let x = left; x < right; x += 1) {
+      if (like(x, y)) within += 1;
+      else if (paper(x, y)) holes += 1;
+    }
+  }
+  // The grid may have the colour of the page. What has more of it is an area with an uneven edge.
+  if (within < total * 0.97 || holes > (right - left) * (bottom - top) * 0.12) return null;
+  /** Where one side lies, or null when it is not straight, or something else than the page lies beyond. `way` leads out of the field. */
+  const side = (edge: number, way: 1 | -1, from: number, to: number, at: (along: number, across: number) => readonly [number, number]): number | null => {
+    const places = Array.from({ length: to - from }, (_, index) => from + index);
+    const inner = way < 0 ? edge : edge - 1;
+    const bare = places.filter((along) => like(...at(along, inner)));
+    // On a page that lies askew only a part of the outermost row belongs to it.
+    if (bare.length < places.length * 0.2 || bare.length < places.filter((along) => like(...at(along, inner - 3 * way))).length * 0.85) return null;
+    const beyond = [3, 4, 5, 6, 8].map((far) => places.filter((along) => {
+      const [x, y] = at(along, inner + way * far);
+      return x >= 0 && y >= 0 && x < width && y < height && paper(x, y);
+    }).length);
+    if (Math.max(...beyond) < places.length * 0.7) return null;
+    // The next pixel may be covered in part, unless an axis is drawn there.
+    const parts = bare.map((along) => at(along, inner + way)).filter(([x, y]) => x >= 0 && y >= 0 && x < width && y < height).map(([x, y]) => colourAt(pixels, x, y));
+    const mixed = parts.filter((colour) => difference(colour, page) + difference(colour, shade) < away * 1.15 + 6).map((colour) => cover(colour, page, shade));
+    return edge + way * (mixed.length > parts.length * 0.5 ? clamp(median(mixed), 0, 1) : 0);
+  };
+  const sides = [side(left, -1, top, bottom, (along, across) => [across, along]), side(top, -1, left, right, (along, across) => [along, across]), side(right, 1, top, bottom, (along, across) => [across, along]), side(bottom, 1, left, right, (along, across) => [along, across])];
+  const [l, t, r, b] = sides;
+  return l === null || t === null || r === null || b === null ? null : { left: l, top: t, right: r, bottom: b, shade, page };
+}

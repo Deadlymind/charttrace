@@ -1,9 +1,7 @@
 // The work on one chart and everything that can be done to it. Each step
 // returns a new value and leaves the old one alone, so that it can be undone.
-import type { Bars } from "@/engine/bars";
-import { dotError, lineError } from "@/engine/check";
-import { type Digits, emptyAxes, barPoints, newSeries, samplePath, scalesOf, type Series } from "@/engine/document";
-import type { Dots } from "@/engine/dots";
+import { type Digits, emptyAxes, newSeries, scalesOf, type Series } from "@/engine/document";
+import { filled, type Found, resample } from "@/engine/found";
 import { heightAt, type Path } from "@/engine/path";
 import { type Axes, readValue } from "@/engine/scale";
 import { clamp, type Point } from "@/engine/types";
@@ -60,17 +58,6 @@ export function removeSeries(work: Work, id: string): Work {
   return { ...work, series, active: work.active === id ? series[clamp(at, 0, series.length - 1)].id : work.active };
 }
 
-/** Sets the points of a traced line anew, wherever its settings say. */
-export function resample(series: Series, axes: Axes): Series {
-  if (!series.path) return series;
-  // An axis with names has one value for each of them, and nothing in between.
-  const { x } = scalesOf(axes);
-  const named = axes.names?.side === "x" && series.spacing.by === "units" && x.ok;
-  // The middle of a word is not exactly where its point is.
-  const points = samplePath(series.path, named ? { by: "units", step: 1 } : series.spacing, x, series.seed?.x ?? series.path.left, named ? Math.max(1.5, 0.15 / Math.abs(x.worth(0.5))) : undefined);
-  return { ...series, points, labels: undefined, edited: false };
-}
-
 /** Changes the axes. Points that stand on round values of X move along with them. */
 export function withAxes(work: Work, axes: Axes): Work {
   const series = work.series.map((one) => (one.kind === "line" && one.path && one.spacing.by === "units" && !one.edited ? resample(one, axes) : one));
@@ -96,8 +83,6 @@ export function takeAxes(work: Work, found: Axes): Work {
 
 export const setValue = (work: Work, index: number, text: string): Work => withAxes(work, { ...work.axes, values: work.axes.values.map((value, at) => (at === index ? text : value)) });
 
-type Found = { kind: "line"; seed: Point; path: Path } | { kind: "bars"; seed: Point; bars: Bars } | { kind: "dots"; seed: Point; dots: Dots };
-
 /** Whether two traced lines are the same one, clicked twice. */
 function sameLine(a: Path, b: Path): boolean {
   let [shared, close] = [0, 0];
@@ -117,8 +102,19 @@ function samePoints(old: readonly Point[], fresh: readonly Point[]): boolean {
   return near > Math.min(old.length, fresh.length) * 0.6;
 }
 
-const alreadyRead = (series: Series, found: Found): boolean =>
-  series.kind === found.kind && (found.kind === "line" ? Boolean(series.path && sameLine(series.path, found.path)) : samePoints(series.points, found.kind === "bars" ? found.bars.bars.map((bar) => bar.end) : found.dots.points));
+/** Half way between the two ends of each bar. In a stack one bar ends where the next one starts. */
+const middlesOf = ({ points, feet, base, lying }: Series): Point[] =>
+  points.map(({ x, y }, index) => {
+    const foot = feet?.[index] ?? base ?? (lying ? x : y);
+    return lying ? { x: (x + foot) / 2, y } : { x, y: (y + foot) / 2 };
+  });
+
+function alreadyRead(series: Series, found: Found): boolean {
+  if (series.kind !== found.kind) return false;
+  if (found.kind === "line") return Boolean(series.path && sameLine(series.path, found.path));
+  if (found.kind === "dots") return samePoints(series.points, found.dots.points);
+  return samePoints(middlesOf(series), found.bars.bars.map(({ end, foot }) => ({ x: (end.x + foot.x) / 2, y: (end.y + foot.y) / 2 })));
+}
 
 /**
  * Puts what the reader found into the table: into the series that already had
@@ -136,24 +132,14 @@ export function take(work: Work, found: Found, tolerance: number | null, into?: 
     target = activeOf(next);
   }
   const { id, name, spacing } = target;
-  const base: Series = { id, name, spacing, kind: found.kind, points: [], seed: found.seed, tolerance };
-  const others = next.series.filter((one) => one.id !== id);
-  let fresh: Series;
-  if (found.kind === "line") fresh = resample({ ...base, path: found.path, error: lineError(found.path), ink: found.path.ink, used: found.path.tolerance }, next.axes);
-  else if (found.kind === "dots") {
-    const { points, parted, radius, look, doubts } = found.dots;
-    fresh = { ...base, points, radius, ...(doubts.length ? { doubts } : {}), error: dotError(points.length, parted), ink: look.ink, used: look.tolerance };
-  } else {
-    const read = barPoints(found.bars, others);
-    // Names that were already typed in stay with their bars.
-    const kept = target.kind === "bars" ? target : null;
-    const labels = read.points.map((point, at) => {
-      const old = kept?.points.findIndex((other) => Math.hypot(other.x - point.x, other.y - point.y) < 3) ?? -1;
-      return (old >= 0 ? kept?.labels?.[old] : null) ?? read.labels?.[at] ?? null;
-    });
-    fresh = { ...base, ...read, labels, ink: found.bars.look.ink, used: found.bars.look.tolerance };
-  }
-  return { ...changeSeries(next, id, () => fresh), active: id };
+  // Names that were already typed in stay with their bars, and so does what the bars are worth.
+  const kept = target.kind === "bars" ? target : null;
+  const read = filled({ id, name, spacing, kind: found.kind, points: [], tolerance, ...(kept?.measure && { measure: kept.measure }) }, found, next.axes, next.series.filter((one) => one.id !== id));
+  const labels = read.labels?.map((label, at) => {
+    const old = kept?.points.findIndex((other) => Math.hypot(other.x - read.points[at].x, other.y - read.points[at].y) < 3) ?? -1;
+    return (old >= 0 ? kept?.labels?.[old] : null) ?? label;
+  });
+  return { ...changeSeries(next, id, () => ({ ...read, labels })), active: id };
 }
 
 const without = <T>(list: readonly T[] | undefined, gone: ReadonlySet<number>): T[] | undefined => list?.filter((_, index) => !gone.has(index));
@@ -161,7 +147,7 @@ const without = <T>(list: readonly T[] | undefined, gone: ReadonlySet<number>): 
 export function removePoints(work: Work, id: string, indexes: Iterable<number>): Work {
   const gone = new Set(indexes);
   if (!gone.size) return work;
-  return changeSeries(work, id, (one) => ({ ...one, points: without(one.points, gone) ?? [], labels: without(one.labels, gone), widths: without(one.widths, gone), edited: true }));
+  return changeSeries(work, id, (one) => ({ ...one, points: without(one.points, gone) ?? [], labels: without(one.labels, gone), widths: without(one.widths, gone), feet: without(one.feet, gone), edited: true }));
 }
 
 export const movePoint = (work: Work, id: string, index: number, place: Point): Work =>
@@ -182,6 +168,8 @@ export function addPoint(work: Work, id: string, place: Point): { work: Work; in
       points: put(one.points, spot),
       labels: one.labels && put<string | null>(one.labels, null),
       widths: one.widths && put(one.widths, one.widths[Math.max(0, index - 1)] ?? 12),
+      // In a stack a bar without ink is one of zero: it ends where it starts.
+      feet: one.feet && put(one.feet, one.lying ? spot.x : spot.y),
       edited: true,
       ...(kind === "hand" && one.joined === undefined ? { joined: true } : {}),
     };
@@ -199,7 +187,7 @@ export function sortPoints(work: Work, id: string): Work {
     const rank = one.points.map((point) => (one.lying ? point.y : x.ok ? readValue(x, point) : point.x));
     const order = rank.map((_, index) => index).sort((a, b) => rank[a] - rank[b] || a - b);
     const sorted = <T>(list: readonly T[]) => order.map((index) => list[index]);
-    return { ...one, points: sorted(one.points), labels: one.labels && sorted(one.labels), widths: one.widths && sorted(one.widths) };
+    return { ...one, points: sorted(one.points), labels: one.labels && sorted(one.labels), widths: one.widths && sorted(one.widths), feet: one.feet && sorted(one.feet) };
   });
 }
 

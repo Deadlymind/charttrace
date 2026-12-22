@@ -1,7 +1,7 @@
 "use client";
 import { ArrowDownUp, Eraser, Trash2 } from "lucide-react";
 import { memo, useMemo, useState } from "react";
-import { nameBar, readingsOf, type Scales, valueText } from "@/engine/document";
+import { endFor, nameBar, readingsOf, type Scales, valueText } from "@/engine/document";
 import { movedTo, readOn } from "@/engine/scale";
 import type { Point } from "@/engine/types";
 import { plural, t } from "@/i18n";
@@ -88,7 +88,7 @@ export function Numbers({ editor, work, scales, onReveal }: Props) {
       problem(() => (scale.ok ? t("{text} is not a value on this axis.", { text }) : t("Set the axes first. Then points can be moved by their values.")));
       return;
     }
-    const place = movedTo(scale, point, value);
+    const place = movedTo(scale, point, bars ? endFor(series, scales, selected, value) : value);
     edit((now) => movePoint(now, series.id, selected, place));
     onReveal(place);
   };

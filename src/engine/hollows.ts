@@ -1,12 +1,27 @@
 // The insides of small closed outlines. A hollow mark on a line, a circle with
 // a white middle, then counts as if it were filled.
-import { type Area, type Pixels, type Rgb } from "./types";
+import { type Grid, isGrid } from "./ground";
+import { type Area, inArea, type Pixels, type Rgb } from "./types";
 
 /** Whether a pixel belongs to something that is looked for. */
 export type Inked = (x: number, y: number) => boolean;
 
-/** Whether a pixel holds some of an ink, down to a thin outline that never reaches its full colour, and little of any other. */
-export function tinted({ data, width }: Pixels, ink: Rgb, paper: Rgb, least = 0.3): Inked {
+/** Asks only once for each pixel of an area. A line and its marks are looked at from many sides. */
+export function remembered(area: Area, ask: Inked): Inked {
+  const rows: (Uint8Array | undefined)[] = [];
+  const wide = area.right - area.left;
+  return (x, y) => {
+    if (!inArea(area, x, y)) return ask(x, y);
+    const [line, at] = [y - area.top, x - area.left];
+    const row = rows[line] ?? new Uint8Array(wide);
+    rows[line] = row;
+    if (!row[at]) row[at] = ask(x, y) ? 2 : 1;
+    return row[at] === 2;
+  };
+}
+
+/** Whether a pixel holds some of an ink, down to a thin outline that never reaches its full colour, and little of any other. Where a thin line lies between two rows of pixels it looks paler than it is, so its ink may be darker elsewhere. The grid behind it does not count. */
+export function tinted({ data, width }: Pixels, ink: Rgb, paper: Rgb, grid: Grid, least: number): Inked {
   const [r, g, b] = [ink[0] - paper[0], ink[1] - paper[1], ink[2] - paper[2]];
   const length = r * r + g * g + b * b;
   return (x, y) => {
@@ -14,7 +29,8 @@ export function tinted({ data, width }: Pixels, ink: Rgb, paper: Rgb, least = 0.
     const [dr, dg, db] = [data[at] - paper[0], data[at + 1] - paper[1], data[at + 2] - paper[2]];
     const part = (dr * r + dg * g + db * b) / length;
     if (part < least) return false;
-    const whole = Math.min(1, part);
+    if (isGrid(grid, x, y, [data[at], data[at + 1], data[at + 2]])) return false;
+    const whole = Math.min(1.5, part);
     return (dr - whole * r) ** 2 + (dg - whole * g) ** 2 + (db - whole * b) ** 2 < 0.07 * length;
   };
 }

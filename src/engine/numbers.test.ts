@@ -123,7 +123,7 @@ test("points between dates stand on the first of each month, or wherever the cal
 });
 
 test("bars need only their own axis, and share their names", () => {
-  const found = { bars: [10, 20, 30].map((x) => ({ end: { x: x * 10, y: 100 }, foot: { x: x * 10, y: 250 }, width: 20 })), upright: true, base: 250, softness: 1, look: { ink: [0, 0, 0] as const, paper: [255, 255, 255] as const, tolerance: 60 } };
+  const found = { bars: [10, 20, 30].map((x) => ({ end: { x: x * 10, y: 100 }, foot: { x: x * 10, y: 250 }, width: 20 })), upright: true, base: 250, resting: false, softness: 1, look: { ink: [0, 0, 0] as const, paper: [255, 255, 255] as const, tolerance: 60 } };
   const a: Series = { ...newSeries("bars"), ...barPoints(found, []) };
   const scales = scalesOf({ ...axes, values: ["", "", "0", "100"] });
   expect(isReady(a, scales)).toBe(true);

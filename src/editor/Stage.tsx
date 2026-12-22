@@ -216,7 +216,7 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
       }
       return;
     }
-    void read(place, { kind: tool, reach: clamp(reach / view.scale, 8, 40) });
+    void read(place, { kind: tool, reach: clamp(reach / view.scale, 8, 120) });
   };
 
   const spotOf = (event: PointerEvent): Point => {

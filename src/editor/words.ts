@@ -1,5 +1,5 @@
 // Words that several parts of the editor share.
-import type { Kind, Series } from "@/engine/document";
+import { areLengths, type Kind, type Scales, scalesOf, type Series } from "@/engine/document";
 import { type Doubt, doubtsOf, namesAlong } from "@/engine/doubts";
 import { writeDay } from "@/engine/dates";
 import type { NoScale, Scale, ScaleProblem } from "@/engine/scale";
@@ -36,13 +36,15 @@ export function doubtText(doubt: Doubt, series: Series, { axes }: Work): string 
   return {
     early: t("The line may go on beyond the last point. Compare its ends with the picture."),
     hidden: t("A part of this line lies behind something else. Compare that part with the picture."),
+    steps: t("This line goes in steps. Where it jumps, the table holds the value after the jump."),
+    jagged: t("This line has bends only a few pixels apart. Its tips may be a little off."),
     upper: t("This area lies on top of another one. Its upper edge was read, which is the sum of both."),
-    floating: t("Some of these bars stand on others. The values say where each bar ends, not how long it is."),
+    floating: areLengths(series, scalesOf(axes)) ? t("These bars do not start from one line. The values say how long each bar is, not where it ends.") : t("These bars do not start from one line. The values say where each bar ends, not how long it is."),
     count: t("Names on the axis: {names}. Bars found: {bars}. A bar of zero has no ink, and a key can look like a bar.", { names: namesAlong(axes, series.lying ? "y" : "x"), bars: series.points.length }),
     gap: t("There is a gap in the row of bars. A bar of zero has no ink: add it by hand."),
     ground: t("These bars do not start at zero. Compare their ends with the picture."),
     touching: t("Some dots touch or cover each other. Count them in the picture."),
-    hollow: t("Rings that touch each other cannot be told apart. Count them in the picture."),
+    hollow: t("Some rings are partly hidden or run into each other. Count them in the picture."),
     key: t("A dot with a word beside it was left out, because it looks like the key of the chart."),
   }[doubt];
 }
@@ -55,6 +57,9 @@ export function firstDoubt(work: Work): { id: string; name: string; text: string
   }
   return null;
 }
+
+/** What the values of stacked bars mean. Null when every bar starts at the axis, where its end says it all. */
+export const measureText = (series: Series, scales: Scales): string | null => (series.resting && areLengths(series, scales) ? t("These bars stand on others. Each value is the length of one bar.") : null);
 
 /** A value for people: no more digits than it has, and a real minus sign. */
 export function figure(value: number | null): string {

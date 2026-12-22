@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { newSeries, scalesOf, type Series } from "@/engine/document";
 import { probe } from "@/engine/colour";
+import { roomForDots } from "@/engine/dots";
 import { ask, newestOnly } from "@/engine/reader";
 import { doubtsOf } from "@/engine/doubts";
 import { type Axes, otherReading, plotArea, readNumber } from "@/engine/scale";
@@ -20,7 +21,7 @@ import { draftName, type Handover, handoverKey, largestPicture } from "./handove
 import { fromBase64, type Loaded, load, PictureError, pictureFromPrint, pictureOf } from "./pictures";
 import { type Project, projectEnding, readProject } from "./project";
 import { activeOf, addPoint, mostSeries, newWork, type Picture, take, takeAxes, type Work } from "./work";
-import { doubtText, figure, type Tool } from "./words";
+import { doubtText, figure, firstDoubt, measureText, type Tool } from "./words";
 
 export type Look = { format: Format; layout: Layout };
 /** The four sheets of the panel. The first one belongs to the tool in hand. */
@@ -260,13 +261,16 @@ export function useEditor() {
         const scan = await scanOf(print, 2);
         const series = (await readPrint(all ? print : { ...print, series: print.series.slice(0, 1) }, scan)).map((one) => ({ ...one, name: t(one.name) }));
         if (!show(newWork(next, axesOf(print, 2), series), { turn, tool: series[0]?.kind ?? "line" })) return;
-        if (all || print.series.length === 1) done(() => t("All of this print has been read. Move a point, or open a chart of your own."));
+        const work = latest.current;
+        const unsure = work && firstDoubt(work);
+        if (unsure) doubt(() => `${t("This print has been read.")} ${firstDoubt(work)?.text ?? ""}`);
+        else if (all || print.series.length === 1) done(() => t("All of this print has been read. Move a point, or open a chart of your own."));
         else done(() => t("One series has been read. Click another one to add it."));
       } catch {
         if (show(newWork(next, axesOf(print, 2)), { turn, tool: print.series[0].kind, tab: "tool" })) problem(() => t("This print could not be read in your browser."));
       }
     },
-    [begin, busy, done, problem, show],
+    [begin, busy, done, doubt, problem, show],
   );
 
   /** Takes over what was read with the loupe on the home page. */
@@ -341,7 +345,7 @@ export function useEditor() {
         const { key, pixels } = await load(before.picture);
         const area = plotArea(before.axes, pixels);
         // A finger hits less exactly than a mouse, so the click is first moved onto the mark next to it.
-        const near = kind === "bars" ? null : probe(pixels, place, area, options.reach ?? 8);
+        const near = kind === "bars" ? null : probe(pixels, place, kind === "dots" ? roomForDots(area, pixels) : area, options.reach ?? 8);
         const seed = near ? { x: near.x + 0.5, y: near.y + 0.5 } : place;
         const input = { seed, area, tolerance: tolerance ?? undefined };
         if (!into) busy(() => (kind === "line" ? t("Following the line …") : kind === "bars" ? t("Measuring the bars …") : t("Looking for the dots …")));
@@ -382,7 +386,7 @@ export function useEditor() {
         const [unsure] = doubtsOf(activeOf(next), next.axes);
         if (unsure) doubt(() => `${plural(count, "Read {count} point.", "Read {count} points.")} ${doubtText(unsure, activeOf(next), next)}`);
         else if (kind === "line") done(() => plural(count, "Read {count} point along the line. Click another line to add it.", "Read {count} points along the line. Click another line to add it."));
-        else if (kind === "bars") done(() => plural(count, "Measured {count} bar. Click a bar of another colour to add it.", "Measured {count} bars. Click a bar of another colour to add them."));
+        else if (kind === "bars") done(() => `${plural(count, "Measured {count} bar. Click a bar of another colour to add it.", "Measured {count} bars. Click a bar of another colour to add them.")} ${measureText(activeOf(next), scalesOf(next.axes)) ?? ""}`.trim());
         else done(() => plural(count, "Found {count} dot. Click a dot of another colour to add it.", "Found {count} dots. Click a dot of another colour to add them."));
       } catch {
         problem(() => t("The picture could not be read. Reload the page and try again."));

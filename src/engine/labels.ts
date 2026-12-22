@@ -298,7 +298,9 @@ function readList(words: readonly Word[], marks: readonly number[], side: Side, 
     return Math.abs(nearest - one.at) <= reach ? [[one.order, nearest] as const] : [];
   });
   const onMarks = marks.length > 2 && marked.length >= 2 && marked.length >= steps.length * 0.6 && !(leaning && between && farOff(middles) < farOff(lineThrough(marked)));
-  const exact = onMarks ? lineThrough(marked) : between && (leaning || farOff(middles) <= Math.max(2.5, row.step * 0.06)) ? middles : row;
+  // Under an area the first word stands at one edge of the chart and the last one at the other. The edges are known better than the middles of the words.
+  const toTheEdges = count > 2 && farOff(ends) <= Math.max(1.5, row.step * 0.02);
+  const exact = onMarks ? lineThrough(marked) : between && (leaning || farOff(middles) <= Math.max(2.5, row.step * 0.06)) ? middles : toTheEdges ? ends : row;
   const wide = !onMarks && (between || beyond) ? exact.step / 2 : 0;
   const placed = (order: number) => (onMarks ? marked.find(([one]) => one === order)?.[1] : undefined) ?? exact.start + exact.step * order;
   const turned = side === "y";

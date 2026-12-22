@@ -3,7 +3,7 @@
 // old, or something else altogether.
 import type { Digits, Kind, Series, Spacing } from "@/engine/document";
 import type { DotsDoubt } from "@/engine/dots";
-import type { LineDoubt, Path } from "@/engine/path";
+import { type LineDoubt, lineDoubts, type Path } from "@/engine/path";
 import type { Axes } from "@/engine/scale";
 import type { Point, Rgb } from "@/engine/types";
 import type { Format, Layout } from "@/engine/table";
@@ -87,8 +87,10 @@ function pathOf(value: unknown): Path {
   const bends = list(one.bends, centres.length).map(point);
   const marks = maybe(one.marks, (value) => list(value, centres.length + 2).map(point));
   const field = maybe(one.field, (value) => oneOf(value, ["ground", "stacked"] as const));
-  const doubts = maybe(one.doubts, (value) => list(value, 9).map((part) => oneOf<LineDoubt>(part, ["early", "hidden"])));
-  return { left: number(one.left), centres, bends, thickness: number(one.thickness, 0), ink: rgb(one.ink), paper: rgb(one.paper), tolerance: number(one.tolerance, 0, 500), ...(marks && { marks }), ...(field && { field }), ...(doubts && { doubts }) };
+  const doubts = maybe(one.doubts, (value) => list(value, 9).map((part) => oneOf<LineDoubt>(part, lineDoubts)));
+  const gap = maybe(one.gap, (value) => number(value, 0, 1000));
+  const steps = maybe(one.steps, (value) => list(value, centres.length).map((part) => number(part)));
+  return { left: number(one.left), centres, bends, thickness: number(one.thickness, 0), ink: rgb(one.ink), paper: rgb(one.paper), tolerance: number(one.tolerance, 0, 500), ...(marks && { marks }), ...(field && { field }), ...(steps && { steps }), ...(gap && { gap }), ...(doubts && { doubts }) };
 }
 
 function spacingOf(value: unknown): Spacing {
@@ -133,6 +135,12 @@ function seriesOf(value: unknown): Series {
     edited: maybe(one.edited, flag),
     joined: maybe(one.joined, flag),
     floating: maybe(one.floating, flag),
+    resting: maybe(one.resting, flag),
+    feet: maybe(
+      one.feet,
+      same((foot) => number(foot)),
+    ),
+    measure: maybe(one.measure, (part) => oneOf(part, ["length", "end"] as const)),
     checked: maybe(one.checked, flag),
     doubts: maybe(one.doubts, (value) => list(value, 9).map((part) => oneOf<DotsDoubt>(part, ["touching", "hollow", "key"]))),
   };

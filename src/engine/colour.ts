@@ -1,12 +1,13 @@
 // What lies under a click: the ink that was meant, and the paper around it.
-import { type Area, clamp, inArea, type Pixels, type Point, type Rgb } from "./types";
+import { type Area, clamp, inArea, median, type Pixels, type Point, type Rgb, wholeArea } from "./types";
 
 export function colourAt(pixels: Pixels, x: number, y: number): Rgb {
   const at = (y * pixels.width + x) * 4;
   return [pixels.data[at], pixels.data[at + 1], pixels.data[at + 2]];
 }
 
-export const difference = (a: Rgb, b: Rgb): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+/** How far two colours are apart. Asked millions of times, so without the slow Math.hypot. */
+export const difference = (a: Rgb, b: Rgb): number => Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2);
 
 /** Whether a pixel is close enough to a colour. The hot path of every reader. */
 export function matcher(pixels: Pixels, ink: Rgb, tolerance: number): (x: number, y: number) => boolean {
@@ -53,8 +54,40 @@ export function commonColour(pixels: Pixels, area: Area, step = 1, except?: Rgb)
   return averageNear(pixels, area, [((best >> 8) & 15) * 16 + 8, ((best >> 4) & 15) * 16 + 8, (best & 15) * 16 + 8], step);
 }
 
+/** The colour that lies all around a chart, along the four sides of the picture. Null when they differ, or when the chart reaches to the edge. */
+export function pageAround(pixels: Pixels): Rgb | null {
+  const { width, height } = pixels;
+  const step = Math.max(1, Math.round(Math.min(width, height) / 300));
+  const wide = Math.max(2, Math.round(Math.min(width, height) * 0.03));
+  const bands = [
+    { left: 0, top: 0, right: width, bottom: wide },
+    { left: 0, top: height - wide, right: width, bottom: height },
+    { left: 0, top: wide, right: wide, bottom: height - wide },
+    { left: width - wide, top: wide, right: width, bottom: height - wide },
+  ];
+  const shades = bands.map((band) => commonColour(pixels, band, step));
+  const [first] = shades;
+  if (shades.some((one) => difference(one, first) > 12) || bands.some((band) => share(pixels, band, first, step) < 0.75)) return null;
+  return share(pixels, wholeArea(pixels), first, step * 2) < 0.12 ? null : first;
+}
+
+/**
+ * The paper, when it is not the commonest colour: a filled area can cover more
+ * than half of a chart. Around the chart there is nothing but paper. A dark
+ * band around a white page is the lid of a scanner, or a table. Null when the
+ * commonest colour will do.
+ */
+export function paperAround(pixels: Pixels): Rgb | null {
+  const step = Math.max(1, Math.round(Math.min(pixels.width, pixels.height) / 300));
+  const common = commonColour(pixels, wholeArea(pixels), step);
+  const first = pageAround(pixels);
+  if (!first || difference(first, common) <= shade) return null;
+  const lightness = ([red, green, blue]: Rgb) => red + green + blue;
+  return Math.min(...common) > 200 && lightness(first) < lightness(common) ? null : first;
+}
+
 /** The average of all pixels in an area that are close to a colour. */
-function averageNear(pixels: Pixels, area: Area, colour: Rgb, step = 1, reach = 24): Rgb {
+export function averageNear(pixels: Pixels, area: Area, colour: Rgb, step = 1, reach = 24): Rgb {
   const close = matcher(pixels, colour, reach);
   let [red, green, blue, total] = [0, 0, 0, 0];
   for (let y = area.top; y < area.bottom; y += step) {
@@ -104,6 +137,45 @@ function share(pixels: Pixels, area: Area, colour: Rgb, step: number): number {
   return count ? alike / count : 1;
 }
 
+/**
+ * Tells the pixels of lines that run from one end of the area to the other, in
+ * one shade of grey or in a pale colour: the grid and the axes. A hand that
+ * lands on one of them mostly meant what is drawn right beside it.
+ */
+export function rulesIn(pixels: Pixels, area: Area, paper: Rgb): (x: number, y: number) => boolean {
+  const known = new Map<string, Rgb | null>();
+  const look = (from: number, to: number, colourOf: (along: number) => Rgb): Rgb | null => {
+    const seen: Rgb[] = [];
+    const step = Math.max(1, (to - from) / 120);
+    let all = 0;
+    for (let along = from; along < to; along += step) {
+      all += 1;
+      const colour = colourOf(Math.floor(along));
+      if (difference(colour, paper) >= 24) seen.push(colour);
+    }
+    if (seen.length < all * 0.6) return null;
+    const usual = [0, 1, 2].map((index) => median(seen.map((colour) => colour[index]))) as unknown as Rgb;
+    if (Math.max(...usual) - Math.min(...usual) > 40 && difference(usual, paper) > 110) return null;
+    return seen.filter((colour) => difference(colour, usual) < 40).length < all * 0.6 ? null : usual;
+  };
+  const at = (key: string, find: () => Rgb | null) => {
+    if (!known.has(key)) known.set(key, find());
+    return known.get(key) ?? null;
+  };
+  const row = (y: number) => (y < area.top || y >= area.bottom ? null : at(`y${y}`, () => look(area.left, area.right, (along) => colourAt(pixels, along, y))));
+  const column = (x: number) => (x < area.left || x >= area.right ? null : at(`x${x}`, () => look(area.top, area.bottom, (along) => colourAt(pixels, x, along))));
+  /** An area with a fill is as long, but not thin. */
+  const thin = (line: (at: number) => Rgb | null, place: number) => {
+    const shade = line(place);
+    const same = (other: Rgb | null) => other !== null && shade !== null && difference(other, shade) < 40;
+    return shade && !(same(line(place - 5)) && same(line(place - 6))) && !(same(line(place + 5)) && same(line(place + 6))) ? shade : null;
+  };
+  return (x, y) => {
+    const colour = colourAt(pixels, x, y);
+    return [thin(row, y), thin(column, x)].some((shade) => shade !== null && difference(shade, colour) < 40);
+  };
+}
+
 /** Marks cover a small part of their surroundings. What covers more than this is paper, or a filled area. */
 const paperShare = 0.33;
 
@@ -128,7 +200,9 @@ export function probe(pixels: Pixels, seed: Point, area: Area, reach = 8): Probe
     }
   }
   const paper = onPaper ? averageNear(pixels, window, clicked, 1, shade) : commonColour(pixels, window, 1, clicked);
-  if (onPaper) {
+  const ruled = rulesIn(pixels, area, paper);
+  const onRule = !onPaper && ruled(x, y);
+  if (onPaper || onRule) {
     let best = 0;
     const near = around(area, x, y, reach);
     const from = { x, y };
@@ -139,14 +213,14 @@ export function probe(pixels: Pixels, seed: Point, area: Area, reach = 8): Probe
         if (far > reach + 0.5 || away < 36) continue;
         // A strong line a little further off beats a pale grid line right here.
         const score = Math.min(away, 160) * (1 - far / (reach * 1.6));
-        if (score > best) {
-          best = score;
+        if (score > best && (score * 0.3 > best || !ruled(nx, ny))) {
+          best = ruled(nx, ny) ? score * 0.3 : score;
           from.x = nx;
           from.y = ny;
         }
       }
     }
-    if (!best) return null;
+    if (!best && onPaper) return null;
     ({ x, y } = from);
   }
   // From the soft edge into the core: always on to the neighbour that differs most from the paper.

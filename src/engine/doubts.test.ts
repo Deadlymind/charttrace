@@ -120,19 +120,20 @@ test("a grid line behind the soft edge of a bar does not let another colour in",
   found.bars.forEach((bar, index) => expect(bar.end.y).toBeCloseTo(300 - values[index], 0));
 });
 
-test("a missing bar, bars on top of others, and bars from the top are said to be uncertain", () => {
+test("a missing bar, bars that stand on nothing, and bars from the top are said to be uncertain", () => {
   const zero = barsAt(columns([values.map((value, index) => (index === 3 ? 0 : value))], [blue]), { x: 66, y: 290 });
   expect(doubtsOf(zero, axes)).toEqual(["count"]);
   const { names: _, ...numbers } = axes;
   expect(doubtsOf(zero, numbers)).toEqual(["gap"]);
   expect(doubtsOf({ ...zero, checked: true }, axes)).toEqual([]);
 
-  const pixels = columns([values], [blue]);
+  // What counts may be how long they are, or where they end. Only the visitor knows.
+  const pixels = sheet(640, 340);
   values.forEach((value, index) => drawBox(pixels, 60 + index * 70, 300 - value - 40 - index, 72 + index * 70, 300 - value, orange));
-  const upper = barsAt(pixels, { x: 66, y: 255 });
-  expect(upper.points).toHaveLength(8);
-  expect(doubtsOf(upper, axes)).toEqual(["floating"]);
-  expect(doubtsOf(barsAt(pixels, { x: 66, y: 290 }), axes)).toEqual([]);
+  const free = barsAt(pixels, { x: 66, y: 255 });
+  expect(free.points).toHaveLength(8);
+  expect(doubtsOf(free, axes)).toEqual(["floating"]);
+  expect(doubtsOf({ ...free, measure: "end" }, axes)).toEqual([]);
 
   // The last part of columns that all reach 100 % has its foot at the top.
   const full = sheet(640, 340);

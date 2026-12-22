@@ -1,5 +1,6 @@
 // Finds the bars of one colour and measures where each one ends.
-import { colourAt, commonColour, cover, difference, matcher } from "./colour";
+import { colourAt, commonColour, cover, difference, matcher, pageAround } from "./colour";
+import { panelOf } from "./panel";
 import { containsPixel, fillOf, heightOf, type Region, regionsIn, widthOf } from "./regions";
 import { type Area, clamp, inArea, median, type Pixels, type Point, type Rgb } from "./types";
 
@@ -7,7 +8,7 @@ export type BarsOptions = { area: Area; tolerance?: number; /** Leave it out to 
 export type Bar = {
   /** The middle of the end that shows the value. */
   end: Point;
-  /** The middle of the end that stands on the base line. */
+  /** The middle of the other end, which stands on the base line or on another bar. */
   foot: Point;
   /** Thickness across the bar, in pixels. */
   width: number;
@@ -17,6 +18,8 @@ export type Bars = {
   upright: boolean;
   /** The line all bars start from: a height for upright bars, a horizontal position for lying ones. Null when they float. */
   base: number | null;
+  /** Most of them stand on other bars, or hang from them, as in stacked columns. */
+  resting: boolean;
   /** How many pixels the ends need to go from ink to paper. 1 is as sharp as it gets. */
   softness: number;
   look: { ink: Rgb; paper: Rgb; tolerance: number };
@@ -189,7 +192,7 @@ type Look = { ink: Rgb; paper: Rgb; tolerance: number };
 function endOf(pixels: Pixels, bar: Area, upright: boolean, way: 1 | -1, look: Look, area: Area): { at: number; soft: number } {
   const [low, high] = upright ? [bar.left, bar.right] : [bar.top, bar.bottom];
   const inset = Math.floor((high - low) * 0.2);
-  const lanes: { at: number; soft: number }[] = [];
+  const lanes: { at: number; outline: number; soft: number }[] = [];
   const last = upright ? (way < 0 ? bar.top : bar.bottom - 1) : way < 0 ? bar.left : bar.right - 1;
   const length = upright ? heightOf(bar) : widthOf(bar);
   const look2 = Math.min(3, length - 1);
@@ -219,9 +222,30 @@ function endOf(pixels: Pixels, bar: Area, upright: boolean, way: 1 | -1, look: L
       covered += part;
     }
     const inner = way < 0 ? last + look2 + 1 : last - look2;
-    lanes.push({ at: inner + way * (covered + (outline <= 5 ? outline / 2 : 0)), soft: Math.max(1, soft) });
+    lanes.push({ at: inner + way * covered, outline: outline <= 5 ? outline : 0, soft: Math.max(1, soft) });
   }
-  return { at: median(lanes.map((lane) => lane.at)), soft: median(lanes.map((lane) => lane.soft)) };
+  // An outline runs along the whole end. What covers only some of it is a number that stands there.
+  const plain = lanes.filter((lane) => !lane.outline);
+  const outlined = plain.length <= lanes.length * 0.1;
+  const seen = outlined || plain.length < 3 ? lanes : plain;
+  return { at: median(seen.map((lane) => lane.at + (outlined ? (way * lane.outline) / 2 : 0))), soft: median(seen.map((lane) => lane.soft)) };
+}
+
+/** Whether another bar begins where this one ends on one side: a field of another colour, as wide as the bar. */
+function touches(pixels: Pixels, bar: Area, upright: boolean, way: 1 | -1, look: Look, area: Area, papers: readonly Rgb[]): boolean {
+  const [low, high] = upright ? [bar.left, bar.right] : [bar.top, bar.bottom];
+  const inset = Math.floor((high - low) * 0.2);
+  const last = upright ? (way < 0 ? bar.top : bar.bottom - 1) : way < 0 ? bar.left : bar.right - 1;
+  let [filled, all] = [0, 0];
+  for (let lane = low + inset; lane < high - inset; lane += 1) {
+    const [near, far] = [3, 6].map((step): Rgb | null => {
+      const [x, y] = upright ? [lane, last + way * step] : [last + way * step, lane];
+      return inArea(area, x, y) ? colourAt(pixels, x, y) : null;
+    });
+    all += 1;
+    if (near && far && difference(near, far) < 24 && difference(near, look.ink) > look.tolerance * 0.8 && papers.every((paper) => difference(near, paper) > 24)) filled += 1;
+  }
+  return filled > all * 0.7;
 }
 
 /** As far from the ink as a pixel of the same bar is in a clean picture. */
@@ -277,7 +301,8 @@ export function findBars(pixels: Pixels, seed: Point, { area, tolerance, upright
 
   const away = (x: number, y: number) => difference(colourAt(pixels, x, y), ink);
   const lookAt = (upright: boolean) => {
-    const thickness = (region: Region) => (upright ? widthOf(region) : heightOf(region));
+    // On a page that is a little askew a tall bar takes more room than it is thick.
+    const thickness = (region: Region) => Math.min(upright ? widthOf(region) : heightOf(region), region.size / (upright ? heightOf(region) : widthOf(region)) + 1);
     /** How thick the bar under the click is, or 0. */
     const clicked = (all: readonly Region[]) => {
       const under = all.filter((piece) => sx >= piece.left - 4 && sx < piece.right + 4 && sy >= piece.top - 4 && sy < piece.bottom + 4);
@@ -289,40 +314,54 @@ export function findBars(pixels: Pixels, seed: Point, { area, tolerance, upright
       .filter((region) => widthOf(region) >= 2 && region.size >= 6 && fillOf(region) > 0.55);
     const pieces = mend(whole, upright, clamp(Math.round(clicked(whole) * 0.6), 3, 40));
     const wide = clicked(pieces);
-    if (!wide) return { bars: [], base: { at: 0, votes: 0 }, upright };
+    if (!wide) return { bars: [], base: { at: 0, votes: 0 }, upright, pieces: 0 };
     // Bars of one chart are equally thick. A key next to the chart is not.
     const bars = pieces.filter((piece) => Math.abs(thickness(piece) - wide) <= Math.max(2.5, wide * 0.2));
     const base = agreed(bars.flatMap((bar) => (upright ? [bar.top, bar.bottom] : [bar.left, bar.right])));
-    return { bars, base, upright };
+    // Numbers that cut into the side of one tall bar can make it look like a flight of many small stairs.
+    const found = new Set(bars.map((bar) => regions.findIndex((one) => one.left < bar.right && one.right > bar.left && one.top < bar.bottom && one.bottom > bar.top)));
+    return { bars, base, upright, pieces: found.size };
   };
   const both = [lookAt(true), lookAt(false)];
   // Upright bars stand on one height, lying bars start from one side. Without that, the direction in which more bars are equally thick is right.
-  const most = Math.max(both[0].bars.length, both[1].bars.length);
-  const standing = (one: (typeof both)[number]) => (one.bars.length > 1 && one.base.votes >= Math.max(2, one.bars.length * 0.6) ? 2 : 0) + one.bars.length / Math.max(1, most);
+  const [most, parts] = [Math.max(both[0].bars.length, both[1].bars.length), Math.max(both[0].pieces, both[1].pieces)];
+  const standing = (one: (typeof both)[number]) => (one.bars.length > 1 && one.base.votes >= Math.max(2, one.bars.length * 0.6) ? 2 : 0) + one.bars.length / Math.max(1, most) + (2 * one.pieces) / Math.max(1, parts);
   const tall = heightOf(model) >= widthOf(model);
   const upright = wanted ?? (Math.abs(standing(both[0]) - standing(both[1])) < 0.05 ? tall : standing(both[0]) > standing(both[1]));
   const { bars: found, base: line } = both[upright ? 0 : 1];
   if (!found.length) return "nothing";
   // Bars that float, such as the upper parts of stacked bars, have no line in common.
-  const base = found.length === 1 ? (upright ? found[0].bottom : found[0].left) : line.votes >= Math.max(2, found.length * 0.5) ? line.at : null;
+  const near = found.length === 1 ? (upright ? found[0].bottom : found[0].left) : line.votes >= Math.max(2, found.length * 0.6) ? line.at : null;
   const softness: number[] = [];
-  const bars = found.map((bar): Bar => {
+  const papers = [pageAround(pixels) ?? look.paper, panelOf(pixels)?.shade].filter((one) => one !== undefined);
+  let resting = 0;
+  const measured = found.map((bar) => {
     const [start, end] = upright ? [bar.top, bar.bottom] : [bar.left, bar.right];
     // The end that is not on the base line shows the value. It points up or to the right unless the other end is the free one.
     const usual: 1 | -1 = upright ? -1 : 1;
-    const footAtStart = base !== null && Math.abs(start - base) <= 2.5;
-    const footAtEnd = base !== null && Math.abs(end - base) <= 2.5;
-    const way: 1 | -1 = upright ? (footAtStart && !footAtEnd ? 1 : usual) : footAtEnd && !footAtStart ? -1 : usual;
+    const footAtStart = near !== null && Math.abs(start - near) <= 2.5;
+    const footAtEnd = near !== null && Math.abs(end - near) <= 2.5;
+    // A very low bar has both ends close to the line. The one further off shows the value.
+    const further = near === null ? 0 : Math.abs(end - near) - Math.abs(start - near);
+    const way: 1 | -1 = upright ? (footAtStart && (!footAtEnd || further > 0.5) ? 1 : usual) : footAtEnd && (!footAtStart || further < -0.5) ? -1 : usual;
     const value = endOf(pixels, bar, upright, way, look, area);
     softness.push(value.soft);
+    if (([-1, 1] as const).some((side) => touches(pixels, bar, upright, side, look, area, papers))) resting += 1;
+    return { bar, end: value.at, foot: endOf(pixels, bar, upright, way > 0 ? -1 : 1, look, area).at };
+  });
+  // In a stack the length counts. The feet that stand on one line tell together where in its pixels that line runs.
+  const stacked = resting >= found.length * 0.6;
+  const level = near === null || !stacked ? Number.NaN : median(measured.flatMap(({ foot }) => (Math.abs(foot - near) <= 1.5 ? [foot] : [])));
+  const base = Number.isNaN(level) ? near : level;
+  const bars = measured.map(({ bar, end, foot }): Bar => {
     const middle = upright ? (bar.left + bar.right) / 2 : (bar.top + bar.bottom) / 2;
-    const foot = base !== null && (footAtStart || footAtEnd) ? base : way > 0 ? start : end;
+    const from = base !== null && Math.abs(foot - base) <= (stacked ? 0.8 : 2.5) ? base : foot;
     return {
-      end: upright ? { x: middle, y: value.at } : { x: value.at, y: middle },
-      foot: upright ? { x: middle, y: foot } : { x: foot, y: middle },
+      end: upright ? { x: middle, y: end } : { x: end, y: middle },
+      foot: upright ? { x: middle, y: from } : { x: from, y: middle },
       width: upright ? widthOf(bar) : heightOf(bar),
     };
   });
   bars.sort((a, b) => (upright ? a.end.x - b.end.x : a.end.y - b.end.y));
-  return { bars, upright, base, softness: median(softness), look };
+  return { bars, upright, base, resting: stacked, softness: median(softness), look };
 }

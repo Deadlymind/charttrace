@@ -1,5 +1,6 @@
 "use client";
 import { ChevronDown, Copy, Download } from "lucide-react";
+import { scalesOf } from "@/engine/document";
 import type { Format, Layout } from "@/engine/table";
 import { t } from "@/i18n";
 import { fileName, SendMenu } from "@/kit";
@@ -7,7 +8,7 @@ import { useLocale } from "@/use-locale";
 import { mimeTypes, obstacle, tableOf } from "./exporting";
 import type { Look } from "./useEditor";
 import type { Work } from "./work";
-import { firstDoubt, titleOf } from "./words";
+import { firstDoubt, measureText, titleOf } from "./words";
 
 const formats: readonly Format[] = ["csv", "tsv", "json"];
 const layouts: readonly Layout[] = ["rows", "columns"];
@@ -31,6 +32,8 @@ export function Export({ work, look, compact, onLook, onSave, onCopy, onCheck }:
   const { format, layout } = look;
   const stop = obstacle(work);
   const doubt = stop ? null : firstDoubt(work);
+  // What the values of stacked bars mean, unless there is something more urgent to say.
+  const meaning = stop || doubt ? null : work.series.reduce<string | null>((words, series) => words ?? measureText(series, scalesOf(work.axes)), null);
   const several = work.series.filter((one) => one.points.length).length > 1;
   const layoutName = (one: Layout) => (one === "rows" ? t("One row for each point") : t("One column for each series"));
   return (
@@ -78,7 +81,7 @@ export function Export({ work, look, compact, onLook, onSave, onCopy, onCheck }:
           </div>
         </>
       )}
-      <button type="button" className="button save" disabled={stop !== null} aria-describedby={stop || doubt ? "export-stop" : undefined} aria-label={compact ? t(saveWords[format]) : undefined} onClick={onSave}>
+      <button type="button" className="button save" disabled={stop !== null} aria-describedby={stop || doubt || meaning ? "export-stop" : undefined} aria-label={compact ? t(saveWords[format]) : undefined} onClick={onSave}>
         <Download size={19} strokeWidth={2} aria-hidden="true" />
         {/* Three symbols and a long word do not fit next to each other on a phone. */}
         {compact ? "Save" : saveWords[format]}
@@ -105,9 +108,9 @@ export function Export({ work, look, compact, onLook, onSave, onCopy, onCheck }:
           </button>
         </p>
       )}
-      {stop && (
+      {(stop || meaning) && (
         <p id="export-stop" className="export-stop">
-          {stop === "points" ? t("There are no points to save yet.") : t("The points have no values yet. Set the axes first.")}
+          {stop === "points" ? t("There are no points to save yet.") : stop ? t("The points have no values yet. Set the axes first.") : meaning}
         </p>
       )}
     </section>
