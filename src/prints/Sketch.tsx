@@ -1,11 +1,11 @@
 import { placeOn, type Print } from "./prints";
 
 /** A pencil sketch of a print. It is part of the page itself and stands in until the print has been drawn. */
-export function Sketch({ print }: { print: Print }) {
+export function Sketch({ print, className }: { print: Print; className?: string }) {
   const { plot, series, width, height } = print;
   const flat = (value: number) => Math.round(value * 10) / 10;
   return (
-    <svg className="sketch" viewBox={`0 0 ${width} ${height}`} aria-hidden="true" fill="none" stroke="#7b6847" strokeWidth="2" strokeLinejoin="round">
+    <svg className={className ? `sketch ${className}` : "sketch"} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" fill="none" stroke="#7b6847" strokeWidth="2" strokeLinejoin="round">
       <path d={`M${plot.left} ${plot.top}V${plot.bottom}H${plot.right}`} />
       {series.map(({ name, kind, truth }, index) => {
         if (kind === "line") {

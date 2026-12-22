@@ -5,6 +5,7 @@ import { ask, newestOnly, openPicture } from "@/engine/reader";
 import { readValue, scaleOf } from "@/engine/scale";
 import type { Pixels, Point } from "@/engine/types";
 import { t } from "@/i18n";
+import { NumberField } from "@/number-field";
 import { axesOf, hats, hatsLost, placeOn } from "@/prints/prints";
 import { scanOf } from "@/prints/render";
 import { Sketch } from "@/prints/Sketch";
@@ -109,7 +110,7 @@ export function Damage() {
     <div className="damage-field">
       <label htmlFor={ids[name]}>{label}</label>
       <input id={ids[name]} type="range" min={low} max={high} step={step} value={poor[name]} onChange={(event) => setPoor({ ...poor, [name]: Number(event.target.value) })} />
-      <input type="number" className="input" aria-label={label} min={low} max={high} step={step} value={poor[name]} onChange={(event) => setPoor({ ...poor, [name]: Math.min(high, Math.max(low, Number(event.target.value) || low)) })} />
+      <NumberField label={label} min={low} max={high} step={step} value={poor[name]} onChange={(value) => setPoor({ ...poor, [name]: value })} />
     </div>
   );
 

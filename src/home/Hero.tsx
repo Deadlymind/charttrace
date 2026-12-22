@@ -1,9 +1,9 @@
 "use client";
 import { ImageUp } from "lucide-react";
-import { type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { Point } from "@/engine/types";
 import { t } from "@/i18n";
-import { firstYear, hatsLost } from "@/prints/prints";
+import { firstYear, hats as printOfHats, hatsLost, placeOn, type Print } from "@/prints/prints";
 import { Sketch } from "@/prints/Sketch";
 import { useLocale } from "@/use-locale";
 import { Loupe, type LoupeHandle } from "./Loupe";
@@ -14,16 +14,65 @@ const under = { gap: 40, tall: 200, foot: 40 };
 const lastYear = firstYear + years - 1;
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/** Where the clean chart stands, and how tall print and chart are together. */
+const measures = (print: Print) => {
+  const base = print.height + under.gap + under.tall;
+  return { base, tall: base + under.foot };
+};
+/** The page comes with both formats of the print, and the style sheet shows the one that fits. So nothing moves when the scripts arrive. */
+const formats = [printOfHats(false), printOfHats(true)];
+const fitOf = (print: Print) => (print.width > 500 ? "wide" : "slim");
+const sizes = Object.fromEntries(
+  formats.flatMap((print) => {
+    const { tall } = measures(print);
+    return [
+      [`--${fitOf(print)}`, `${print.width} / ${tall}`],
+      [`--${fitOf(print)}-print`, `${(print.height / tall) * 100}%`],
+    ];
+  }),
+) as CSSProperties;
+
+/** The clean chart, drawn from the points that have been read. */
+function Redrawn({ print, heights, values, latest }: Pick<Hats, "print" | "heights" | "values"> & { latest: number | null }) {
+  const { base, tall } = measures(print);
+  const xOf = (index: number) => placeOn(print, firstYear + index, 0).x;
+  const heightOf = (value: number) => base - (value / 500) * under.tall;
+  const latestHeight = latest === null ? null : heights[latest];
+  const latestValue = latest === null ? null : values[latest];
+  const pieces: string[] = [];
+  values.forEach((value, index) => {
+    if (value === null) return;
+    pieces.push(`${index && values[index - 1] !== null ? "L" : "M"}${xOf(index).toFixed(1)} ${heightOf(value).toFixed(1)}`);
+  });
+  return (
+    <svg className={`redrawn if-${fitOf(print)}`} viewBox={`0 0 ${print.width} ${tall}`} aria-hidden="true">
+      {latestHeight !== null && latestValue !== null && latest !== null && <path className="plumb" d={`M${xOf(latest)} ${latestHeight}V${heightOf(latestValue)}`} />}
+      <path className="axis" d={`M${print.plot.left} ${base - under.tall}V${base}H${print.plot.right}`} />
+      {[0, 250, 500].map((value) => (
+        <text key={value} x={print.plot.left - 8} y={heightOf(value) + 5} textAnchor="end">
+          {value}
+        </text>
+      ))}
+      {[0, 1, 2, 3].map((index) => (
+        <text key={index} x={xOf(1 + index * 5)} y={base + 20} textAnchor="middle">
+          {firstYear + 1 + index * 5}
+        </text>
+      ))}
+      <path className="curve" d={pieces.join("")} />
+      {values.map((value, index) => value !== null && <circle key={firstYear + index} cx={xOf(index)} cy={heightOf(value)} r={fitOf(print) === "wide" ? 4 : 2.6} />)}
+    </svg>
+  );
+}
+
 type Props = { hats: Hats; onOpen: () => void; onContinue: () => void };
 
 export function Hero({ hats, onOpen, onContinue }: Props) {
   useLocale();
-  const { print, scan, heights, values, read, done, miss, xOf, look, keep, clear } = hats;
+  const { print, known, scan, heights, values, read, done, miss, xOf, look, keep, clear } = hats;
   const [year, setYear] = useState(0);
   const [latest, setLatest] = useState<number | null>(null);
   const loupe = useRef<LoupeHandle>(null);
   const sheet = useRef<HTMLCanvasElement>(null);
-  const stage = useRef<HTMLDivElement>(null);
   const moving = useRef(0);
   /** Whether the mouse has been over the print since the last move. */
   const over = useRef(false);
@@ -184,17 +233,8 @@ export function Hero({ hats, onOpen, onContinue }: Props) {
     goTo(Math.min(years - 1, Math.max(0, next)));
   };
 
-  const base = print.height + under.gap + under.tall;
-  const heightOf = (value: number) => base - (value / 500) * under.tall;
-  const tall = base + under.foot;
   const here = values[year];
-  const latestHeight = latest === null ? null : heights[latest];
-  const latestValue = latest === null ? null : values[latest];
-  const pieces: string[] = [];
-  values.forEach((value, index) => {
-    if (value === null) return;
-    pieces.push(`${index && values[index - 1] !== null ? "L" : "M"}${xOf(index).toFixed(1)} ${heightOf(value).toFixed(1)}`);
-  });
+  const shown = known ? [print] : formats;
 
   return (
     <section className="hero">
@@ -211,11 +251,10 @@ export function Hero({ hats, onOpen, onContinue }: Props) {
       </div>
       <div className="graph hero-graph">
         <div className="wide hero-stage">
-          <div className="hero-sheets" data-ltr ref={stage} style={{ aspectRatio: `${print.width} / ${tall}` }}>
+          <div className="hero-sheets" data-ltr style={sizes}>
             <div
               className="print"
               data-ready={scan ? "" : undefined}
-              style={{ height: `${(print.height / tall) * 100}%` }}
               onPointerMove={follow}
               onPointerDown={follow}
               onPointerUp={(event) => {
@@ -224,7 +263,9 @@ export function Hero({ hats, onOpen, onContinue }: Props) {
               }}
               onPointerLeave={leave}
             >
-              <Sketch print={print} />
+              {shown.map((one) => (
+                <Sketch key={one.width} print={one} className={`if-${fitOf(one)}`} />
+              ))}
               <canvas ref={sheet} width={print.width * 2} height={print.height * 2} role="img" aria-label={t("An old print: {title}, {from} to {to}", { title: t(print.title), from: firstYear, to: lastYear })} />
               <i className="corner a" />
               <i className="corner b" />
@@ -240,22 +281,9 @@ export function Hero({ hats, onOpen, onContinue }: Props) {
                 onKeyDown={onKeyDown}
               />
             </div>
-            <svg className="redrawn" viewBox={`0 0 ${print.width} ${tall}`} aria-hidden="true">
-              {latestHeight !== null && latestValue !== null && latest !== null && <path className="plumb" d={`M${xOf(latest)} ${latestHeight}V${heightOf(latestValue)}`} />}
-              <path className="axis" d={`M${print.plot.left} ${base - under.tall}V${base}H${print.plot.right}`} />
-              {[0, 250, 500].map((value) => (
-                <text key={value} x={print.plot.left - 8} y={heightOf(value) + 5} textAnchor="end">
-                  {value}
-                </text>
-              ))}
-              {[0, 1, 2, 3].map((index) => (
-                <text key={index} x={xOf(1 + index * 5)} y={base + 20} textAnchor="middle">
-                  {firstYear + 1 + index * 5}
-                </text>
-              ))}
-              <path className="curve" d={pieces.join("")} />
-              {values.map((value, index) => value !== null && <circle key={firstYear + index} cx={xOf(index)} cy={heightOf(value)} r={print.width > 500 ? 4 : 2.6} />)}
-            </svg>
+            {shown.map((one) => (
+              <Redrawn key={one.width} print={one} heights={heights} values={values} latest={latest} />
+            ))}
           </div>
           <div className="hero-side">
             <table className={done ? "readings done" : "readings"}>

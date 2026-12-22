@@ -6,8 +6,9 @@ import { LanguageRuntime } from "./language";
 import { product } from "./product";
 import "./globals.css";
 
-const display = Brygada_1918({ subsets: ["latin", "latin-ext", "cyrillic", "vietnamese"], style: ["normal", "italic"], variable: "--font-display", display: "swap" });
-const text = Public_Sans({ subsets: ["latin", "latin-ext", "vietnamese"], variable: "--font-text", display: "swap" });
+// Only these letters are loaded in advance. The others, for example Cyrillic ones, come with the first page that needs them.
+const display = Brygada_1918({ subsets: ["latin"], style: ["normal", "italic"], variable: "--font-display", display: "swap" });
+const text = Public_Sans({ subsets: ["latin"], variable: "--font-text", display: "swap" });
 
 const card = { url: "/social/en.png", width: 1200, height: 630, alt: product.headline };
 

@@ -22,9 +22,13 @@ const listen = (tell: () => void) => {
   return () => query.removeEventListener("change", tell);
 };
 const useNarrow = (): boolean => useSyncExternalStore(listen, () => window.matchMedia(small).matches, () => false);
+const never = () => () => undefined;
+const useKnown = (): boolean => useSyncExternalStore(never, () => true, () => false);
 
 export type Hats = {
   print: Print;
+  /** False on the server: whether the window is narrow is only known in the browser. */
+  known: boolean;
   scan: Scan | null;
   /** The middle of the line above each year, on the print. Null: not read yet. */
   heights: readonly (number | null)[];
@@ -44,6 +48,7 @@ export type Hats = {
 
 export function useHats(): Hats {
   const narrow = useNarrow();
+  const known = useKnown();
   const language = useLocale();
   const print = useMemo(() => hats(narrow), [narrow]);
   const [scan, setScan] = useState<Scan | null>(null);
@@ -110,5 +115,5 @@ export function useHats(): Hats {
   }, [heights, print, xOf]);
   const read = heights.filter((one) => one !== null).length;
   const miss = useMemo(() => missesAgainst(hatsLost, values), [values]);
-  return useMemo(() => ({ print, scan: ink && scan, heights, values, read, done: read === years, miss, xOf, look, keep, clear }), [print, ink, scan, heights, values, read, miss, xOf, look, keep, clear]);
+  return useMemo(() => ({ print, known, scan: ink && scan, heights, values, read, done: read === years, miss, xOf, look, keep, clear }), [print, known, ink, scan, heights, values, read, miss, xOf, look, keep, clear]);
 }

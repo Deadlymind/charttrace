@@ -16,11 +16,25 @@ export type Scan = {
 
 const kept = new Map<string, Promise<Scan>>();
 
-/** The fonts of the page have to be there before anything is written on a canvas. */
-async function loadFonts(): Promise<void> {
+/** Everything a print says, in the language of the page. */
+function wordsOn(print: Print): string {
+  const pen = document.createElement("canvas").getContext("2d");
+  let words = "";
+  if (!pen) return words;
+  pen.canvas.width = 1;
+  pen.canvas.height = 1;
+  pen.fillText = (text) => {
+    words += text;
+  };
+  print.paint(pen, (text) => t(text));
+  return words;
+}
+
+/** The fonts of the page have to be there before anything is written on a canvas. They come in pieces for groups of letters, and the words say which ones it takes. */
+async function loadFonts(words: string): Promise<void> {
   if (!document.fonts?.load) return;
   const faces = [fontOf("display", 20, "italic 600"), fontOf("display", 20, "500"), fontOf("display", 20, "700"), fontOf("text", 20, "500"), fontOf("text", 20, "700")];
-  await Promise.race([Promise.all(faces.map((face) => document.fonts.load(face).catch(() => []))), new Promise((resolve) => setTimeout(resolve, 2500))]);
+  await Promise.race([Promise.all(faces.map((face) => document.fonts.load(face, words).catch(() => []))), new Promise((resolve) => setTimeout(resolve, 2500))]);
 }
 
 /** The print as a scanner would deliver it: twice as fine as on screen, with a little noise. */
@@ -28,7 +42,7 @@ export function scanOf(print: Print, scale = 2): Promise<Scan> {
   const key = `${print.id}-${print.width}-${scale}-${locale()}`;
   const known = kept.get(key);
   if (known) return known;
-  const made = loadFonts().then(() => {
+  const made = loadFonts(wordsOn(print)).then(() => {
     const canvas = document.createElement("canvas");
     canvas.width = print.width * scale;
     canvas.height = print.height * scale;

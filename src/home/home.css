@@ -50,12 +50,18 @@
   gap: 40px;
   align-items: start;
 }
+/* The print has a wide and a slim format, for phones. Hero.tsx knows their sizes. */
 .hero-sheets {
   position: relative;
+  aspect-ratio: var(--wide);
+}
+.if-slim {
+  display: none;
 }
 
 .print {
   position: relative;
+  height: var(--wide-print);
   background: var(--old);
   box-shadow: 1px 2px 0 rgb(42 41 50 / 0.24);
   touch-action: pan-y;
@@ -325,6 +331,18 @@
 @media (max-width: 739px) {
   .hero-graph {
     padding-block: 31px 48px;
+  }
+  .hero-sheets {
+    aspect-ratio: var(--slim);
+  }
+  .print {
+    height: var(--slim-print);
+  }
+  .if-wide {
+    display: none;
+  }
+  .if-slim {
+    display: block;
   }
   .hero-open .button {
     width: 100%;

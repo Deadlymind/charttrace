@@ -6,6 +6,7 @@ import { handyStep, type Scales, type Series, type Spacing } from "@/engine/docu
 import { type NoScale, readEnds, type Scale, tiltOf } from "@/engine/scale";
 import type { Point } from "@/engine/types";
 import { plural, t } from "@/i18n";
+import { NumberField } from "@/number-field";
 import { useLocale } from "@/use-locale";
 import type { Editor } from "./useEditor";
 import { activeOf, changeSeries, resample, setValue, type Work, withAxes } from "./work";
@@ -16,16 +17,15 @@ type Props = { editor: Editor; work: Work; scales: Scales };
 /** A slider with a field for the exact number beside it. */
 export function Slider({ label, value, min, max, step = 1, unit, onChange, children }: { label: string; value: number; min: number; max: number; step?: number; unit?: string; onChange: (value: number) => void; children?: ReactNode }) {
   const id = useId();
-  const hold = (text: string) => onChange(Math.min(max, Math.max(min, Number(text) || min)));
   return (
     <div className="slider">
       <div className="slider-head">
         <label htmlFor={id}>{label}</label>
         {children}
       </div>
-      <input id={id} type="range" min={min} max={max} step={step} value={value} onChange={(event) => hold(event.target.value)} />
+      <input id={id} type="range" min={min} max={max} step={step} value={value} onChange={(event) => onChange(Number(event.target.value))} />
       <span className="slider-number" data-ltr>
-        <input type="number" className="input" aria-label={label} min={min} max={max} step={step} value={value} onChange={(event) => hold(event.target.value)} />
+        <NumberField label={label} min={min} max={max} step={step} value={value} onChange={onChange} />
         {unit}
       </span>
     </div>
@@ -179,15 +179,7 @@ function Points({ editor, series, scales }: { editor: Editor; series: Series; sc
       {spacing.by === "units" && !logarithmic && !dates && (
         <label className="field-line">
           <span>Distance between points</span>
-          <input
-            type="number"
-            className="input"
-            min={0}
-            step="any"
-            placeholder={handy === null ? "" : String(handy)}
-            value={step || ""}
-            onChange={(event) => set({ by: "units", step: Math.max(0, Number(event.target.value) || 0) })}
-          />
+          <NumberField min={0} step="any" placeholder={handy === null ? "" : String(handy)} value={step || null} onChange={(next) => set({ by: "units", step: next })} onEmpty={() => set({ by: "units", step: 0 })} />
         </label>
       )}
       {spacing.by === "pixels" && <Slider label={t("Distance in pixels")} value={step} min={1} max={100} onChange={(value) => set({ by: "pixels", step: value })} />}

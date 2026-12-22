@@ -208,6 +208,26 @@ test.describe("home", () => {
     await shoot(page, "charttrace-home-full", true);
   });
 
+  test("a number can be typed in peace", async ({ page }) => {
+    await openHome(page);
+    await page.locator(".damage").evaluate((part) => part.scrollIntoView());
+    const width = page.getByRole("spinbutton", { name: "Width of the picture, pixels" });
+    const pixels = () => page.locator(".damage-picture canvas").evaluate((canvas: HTMLCanvasElement) => canvas.width);
+    await width.press("ControlOrMeta+a");
+    // The first digit alone lies below the limit, and must not be turned into it.
+    await width.pressSequentially("240", { delay: 40 });
+    await expect(width).toHaveValue("240");
+    await expect.poll(pixels, { timeout: 15_000 }).toBe(240);
+    await width.press("ControlOrMeta+a");
+    await width.press("Delete");
+    await expect(width).toHaveValue("");
+    await width.pressSequentially("5000");
+    await expect(width).toHaveValue("5000");
+    await width.blur();
+    await expect(width).toHaveValue("880");
+    await expect.poll(pixels, { timeout: 15_000 }).toBe(880);
+  });
+
   test("the numbers can be taken away at once", async ({ page }) => {
     await openHome(page);
     await page.getByRole("button", { name: "Read the rest" }).click();
@@ -265,6 +285,31 @@ test.describe("editor", () => {
     await page.getByRole("button", { name: "Copy", exact: true }).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('x\t"Black"\t"Red"');
     expect(problems).toEqual([]);
+  });
+
+  test("the distance between points can be typed", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await openEditor(page);
+    await page.getByRole("tab", { name: "Line" }).click();
+    const step = page.getByRole("spinbutton", { name: "Distance between points" });
+    const count = page.locator(".series-count");
+    await expect(step).toHaveValue("1");
+    await step.press("ControlOrMeta+a");
+    await step.pressSequentially("0.5", { delay: 60 });
+    await expect(step).toHaveValue("0.5");
+    await expect(count).toHaveText("23 points");
+    // Undo changes the field too, although it still has the focus.
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(step).toHaveValue("1");
+    await expect(count).toHaveText("12 points");
+    await step.press("ControlOrMeta+a");
+    await step.pressSequentially("3");
+    await expect(count).toHaveText("4 points");
+    // Left empty, ChartTrace chooses the distance itself, and says which one.
+    await step.press("Backspace");
+    await expect(step).toHaveValue("");
+    await expect(step).toHaveAttribute("placeholder", "0.5");
+    await expect(count).toHaveText("23 points");
   });
 
   test("points can be dragged, nudged, typed and removed", async ({ page }) => {
@@ -645,6 +690,23 @@ test.describe("on a phone", () => {
     expect(await covers(page, ".k-toast", ".export")).toBe(false);
     await shoot(page, "charttrace-phone-saved");
     expect(problems).toEqual([]);
+  });
+
+  test("the first screen has its size before the scripts arrive", async ({ browser, baseURL }) => {
+    const places: number[] = [];
+    for (const javaScriptEnabled of [false, true]) {
+      const context = await browser.newContext({ baseURL, viewport: sizes.phone, javaScriptEnabled, serviceWorkers: "block" });
+      const page = await context.newPage();
+      if (javaScriptEnabled) await openHome(page);
+      else await page.goto("/");
+      await expect(page.locator(".redrawn").filter({ visible: true })).toHaveCount(1);
+      await expect(page.locator(".print .sketch").filter({ visible: true })).toHaveCount(1);
+      places.push(...(await Promise.all([".print", ".hero-side", ".drawer"].map(async (part) => Math.round((await page.locator(part).boundingBox())?.y ?? 0)))));
+      if (!javaScriptEnabled) await shoot(page, "charttrace-phone-no-scripts");
+      await context.close();
+    }
+    const [before, after] = [places.slice(0, 3), places.slice(3)];
+    for (const [index, place] of before.entries()) expect(Math.abs(place - after[index]), `${before} and ${after}`).toBeLessThan(3);
   });
 
   test("the loupe follows a finger along the line", async ({ page }) => {
