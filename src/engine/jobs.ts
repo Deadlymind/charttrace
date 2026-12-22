@@ -28,7 +28,7 @@ export type Job<Name extends TaskName = TaskName> = { name: Name; picture: strin
 
 const pictures = new Map<string, Pixels>();
 /** Pictures take a lot of memory. The last few are enough to go back and forth. */
-const most = 12;
+const most = 8;
 
 const kinds: { [Name in TaskName]: (pixels: Pixels, job: Job<Name>) => Tasks[Name]["out"] } = {
   open: () => true,

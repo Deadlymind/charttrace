@@ -74,7 +74,7 @@ export async function ask<Name extends TaskName>(name: Name, picture: string, in
 export async function openPicture(picture: string, pixels: Pixels): Promise<void> {
   opened.delete(picture);
   opened.set(picture, pixels);
-  for (const old of [...opened.keys()].slice(0, -12)) opened.delete(old);
+  for (const old of [...opened.keys()].slice(0, -8)) opened.delete(old);
   await ask("open", picture, { pixels });
 }
 

@@ -1,0 +1,374 @@
+"use client";
+// The state of the editor: the work with its history and draft, and the jobs
+// that read the picture.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { newSeries, scalesOf, type Series } from "@/engine/document";
+import type { FoundAxes } from "@/engine/frame";
+import type { AxisNumbers } from "@/engine/labels";
+import { probe } from "@/engine/colour";
+import { ask, newestOnly } from "@/engine/reader";
+import { type Axes, plotArea } from "@/engine/scale";
+import type { Format, Layout } from "@/engine/table";
+import type { Point } from "@/engine/types";
+import { plural, t } from "@/i18n";
+import { readableSize, readKey, removeKey, toast, useDraft, useHistory } from "@/kit";
+import { digits } from "@/prints/glyphs";
+import { axesOf, hatsLost, isPrintId, placeOn, type PrintId, printOf } from "@/prints/prints";
+import { readPrint } from "@/prints/read";
+import { scanOf } from "@/prints/render";
+import { useLocale } from "@/use-locale";
+import { draftName, type Handover, handoverKey, largestPicture } from "./handover";
+import { fromBase64, type Loaded, load, PictureError, pictureFromPrint, pictureOf } from "./pictures";
+import { type Project, projectEnding, readProject } from "./project";
+import { activeOf, addPoint, mostSeries, newWork, type Picture, take, type Work, withAxes } from "./work";
+import type { Tool } from "./words";
+
+export type Look = { format: Format; layout: Layout };
+type Saved = { work: Work; look: Look };
+/** One line above the picture: what to do next, or what has just happened. */
+export type Note = { tone: "done" | "problem" | "busy"; words: () => string };
+
+const version = 1;
+
+function axesFrom(answer: { found: FoundAxes; x: AxisNumbers | null; y: AxisNumbers | null }): Axes {
+  const { found, x, y } = answer;
+  return { pins: found.pins, values: [x?.from ?? "", x?.to ?? "", y?.from ?? "", y?.to ?? ""], logs: [x?.log ?? false, y?.log ?? false], tilted: Math.abs(found.tilt) > 0.12, frame: found.frame };
+}
+
+export type Editor = ReturnType<typeof useEditor>;
+
+export function useEditor() {
+  const language = useLocale();
+  const history = useHistory<Work | null>(null);
+  const { value: work, set, reset, undo } = history;
+  const [look, setLook] = useState<Look>({ format: "csv", layout: "rows" });
+  const [tool, setTool] = useState<Tool>("line");
+  const [chosen, setChosen] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
+  const [pixels, setPixels] = useState<{ of: string; loaded: Loaded } | null>(null);
+  const [lost, setLost] = useState(false);
+
+  const latest = useRef(work);
+  useEffect(() => {
+    latest.current = work;
+  });
+
+  const done = useCallback((words: () => string) => setNote({ tone: "done", words }), []);
+  const problem = useCallback((words: () => string) => setNote({ tone: "problem", words }), []);
+  const busy = useCallback((words: () => string) => setNote({ tone: "busy", words }), []);
+
+  /** A change by the visitor. The message about the step before is then out of date. */
+  const edit = useCallback(
+    (change: (work: Work) => Work, label?: string) => {
+      set((now) => now && change(now), label);
+      setNote((now) => (now?.tone === "busy" ? now : null));
+    },
+    [set],
+  );
+
+  const pickTool = useCallback((next: Tool) => {
+    setTool(next);
+    setChosen(null);
+    setNote(null);
+    if (next === "axes") setSelected(null);
+  }, []);
+  const activate = useCallback(
+    (id: string) => {
+      setSelected(null);
+      set((now) => (now && now.active !== id ? { ...now, active: id } : now), "series");
+      const kind = latest.current?.series.find((one) => one.id === id);
+      if (kind?.points.length) setTool(kind.kind);
+    },
+    [set],
+  );
+
+  // The pixels belong to the picture. They are loaded again after undo, or in another language.
+  const picture = work?.picture;
+  useEffect(() => {
+    if (!picture) return;
+    let gone = false;
+    void language;
+    load(picture).then(
+      (made) => {
+        if (gone) return;
+        setPixels({ of: picture.id, loaded: made });
+        setLost(false);
+      },
+      () => {
+        if (!gone) setLost(true);
+      },
+    );
+    return () => {
+      gone = true;
+    };
+  }, [picture, language]);
+
+  /** Shows other work. The work before stays in the history, one step back. */
+  const show = useCallback(
+    (next: Work, view: { tool: Tool; look?: Look }) => {
+      if (latest.current) set(next);
+      else reset(next);
+      latest.current = next;
+      setSelected(null);
+      setChosen(null);
+      setTool(view.tool);
+      if (view.look) setLook(view.look);
+    },
+    [set, reset],
+  );
+
+  const refuse = useCallback(
+    (file: File, reason: unknown) => {
+      setNote(null);
+      if (reason instanceof PictureError && reason.problem === "small") toast.error(t("This picture is too small."), { description: t("Use a chart at least two pixels wide and two pixels tall.") });
+      else toast.error(t("Unable to open this file."), { description: t("{name} may be damaged, or in a format this browser does not know. Save the chart as PNG and try again.", { name: file.name }) });
+    },
+    [],
+  );
+
+  /** Looks for the axes and the numbers beside them. */
+  const findAxes = useCallback(
+    async (of: Picture, quiet = false): Promise<Axes | null> => {
+      busy(() => t("Looking for the axes …"));
+      const { key } = await load(of);
+      const answer = await ask("axes", key, { glyphs: digits() });
+      if (!answer) {
+        if (!quiet) problem(() => t("No axes found. Put the four pins on them yourself."));
+        return null;
+      }
+      const axes = axesFrom(answer);
+      const open = axes.values.filter((value) => !value).length;
+      if (open === 0) done(() => t("Found the axes and read their numbers. Compare the four values with the picture."));
+      else if (open === 4) done(() => t("Found the axes. Type in the values printed at the four pins."));
+      else done(() => t("Found the axes. Some numbers were not legible: type in the missing values."));
+      return axes;
+    },
+    [busy, done, problem],
+  );
+
+  const openPicture = useCallback(
+    async (file: File) => {
+      busy(() => t("Opening {name} …", { name: file.name }));
+      try {
+        const next = await pictureOf(file, file.name || "chart.png");
+        const first = !latest.current;
+        const plain = newWork(next);
+        show(plain, { tool: "axes" });
+        const axes = await findAxes(next, true).catch(() => null);
+        if (!axes) {
+          setChosen(0);
+          done(() => t("Put the four pins on the axes: click where X₁ belongs."));
+          return;
+        }
+        const ready = withAxes(latest.current ?? plain, axes);
+        // Finding the axes belongs to opening: one step back leads to the chart before.
+        if (first && latest.current === plain) reset(ready);
+        else {
+          if (latest.current === plain) undo();
+          set(ready);
+        }
+        latest.current = ready;
+        if (axes.values.every(Boolean)) setTool("line");
+      } catch (reason) {
+        refuse(file, reason);
+      }
+    },
+    [busy, done, findAxes, refuse, reset, set, show, undo],
+  );
+
+  const openProject = useCallback(
+    async (file: File) => {
+      const project: Project | null = await file.text().then(readProject, () => null);
+      if (!project) {
+        toast.error(t("This is not a ChartTrace project."), { description: t("The file is damaged, or comes from another program. Choose a file that was saved here, or open a picture.") });
+        return;
+      }
+      const { picture: saved, axes, series, active, digits: exact, format, layout, title } = project;
+      try {
+        let next: Picture;
+        if ("print" in saved) next = pictureFromPrint(saved.print);
+        else next = await pictureOf(await fromBase64(saved.bytes, saved.type), saved.name);
+        if (next.width !== saved.width || next.height !== saved.height) throw new PictureError("broken");
+        show({ title, picture: next, axes, series, active, digits: exact }, { tool: series.find((one) => one.id === active)?.kind ?? "line", look: { format, layout } });
+        done(() => t("Opened {name}.", { name: file.name }));
+      } catch (reason) {
+        refuse(file, reason);
+      }
+    },
+    [done, refuse, show],
+  );
+
+  /** Opens whatever a visitor drops here. */
+  const openFile = useCallback(
+    async (file: File) => {
+      if (file.size > largestPicture * 1.4) {
+        toast.error(t("This file is too large."), { description: t("It has {size}. ChartTrace takes pictures of up to 32 MB.", { size: readableSize(file.size) }) });
+        return;
+      }
+      if (file.name.toLowerCase().endsWith(`.${projectEnding}`)) await openProject(file);
+      else await openPicture(file);
+    },
+    [openPicture, openProject],
+  );
+
+  /** Opens a print of the archive and lets the reader read it: all of it, or only the first series. */
+  const openPrint = useCallback(
+    async (id: PrintId, all: boolean) => {
+      const print = printOf(id);
+      busy(() => t("Reading {title} …", { title: t(print.title) }));
+      const next = pictureFromPrint(id);
+      try {
+        const scan = await scanOf(print, 2);
+        const series = (await readPrint(all ? print : { ...print, series: print.series.slice(0, 1) }, scan)).map((one) => ({ ...one, name: t(one.name) }));
+        show(newWork(next, axesOf(print, 2), series), { tool: series[0]?.kind ?? "line" });
+        if (all || print.series.length === 1) done(() => t("All of this print has been read. Move a point, or open a chart of your own."));
+        else done(() => t("One series has been read. Click another one to add it."));
+      } catch {
+        show(newWork(next, axesOf(print, 2)), { tool: print.series[0].kind });
+        problem(() => t("This print could not be read in your browser."));
+      }
+    },
+    [busy, done, problem, show],
+  );
+
+  /** Takes over what was read with the loupe on the home page. */
+  const openHats = useCallback(
+    (values: readonly (number | null)[]) => {
+      const print = printOf("hats");
+      const [{ name }] = print.series;
+      const points = values.flatMap((value, index) => {
+        if (value === null || index >= hatsLost.length) return [];
+        const { x, y } = placeOn(print, 1894 + index, value);
+        return [{ x: x * 2, y: y * 2 }];
+      });
+      show(newWork(pictureFromPrint("hats"), axesOf(print, 2), [{ ...newSeries("hand"), name: t(name), points, joined: true }]), { tool: "line" });
+      done(() => t("Here are the points you read with the loupe. Click the line to read it anew."));
+    },
+    [done, show],
+  );
+
+  // First what another page handed over, then the draft, then something to try.
+  const [restored, setRestored] = useState(false);
+  const draft = useDraft<Saved>(
+    draftName,
+    useMemo(() => (work ? { work, look } : null), [work, look]),
+    (saved) => {
+      if (!saved?.work?.picture || latest.current) return;
+      reset(saved.work);
+      latest.current = saved.work;
+      if (saved.look) setLook(saved.look);
+      setTool(activeOf(saved.work).points.length ? activeOf(saved.work).kind : "axes");
+      setRestored(true);
+    },
+    version,
+  );
+  const begun = useRef(false);
+  useEffect(() => {
+    if (!draft.ready || begun.current) return;
+    begun.current = true;
+    const start = async () => {
+      const address = new URL(location.href);
+      const sample = address.searchParams.get("sample");
+      if (sample !== null) {
+        address.searchParams.delete("sample");
+        window.history.replaceState(window.history.state, "", address);
+      }
+      const handed = await readKey<Handover>(handoverKey).catch(() => undefined);
+      if (handed) await removeKey(handoverKey).catch(() => undefined);
+      if (handed && "file" in handed) await openFile(handed.file);
+      else if (handed && "values" in handed) openHats(handed.values);
+      else if (isPrintId(sample)) await openPrint(sample, true);
+      // A file from another app may have arrived while this was looked up.
+      else if (!latest.current) await openPrint("umbrellas", false);
+    };
+    void start();
+  }, [draft.ready, openFile, openHats, openPrint]);
+
+  /** Reads the line, the bars or the dots at a place. With `into`, that series is read anew. */
+  const read = useCallback(
+    async (place: Point, options: { kind: "line" | "bars" | "dots"; reach?: number; tolerance?: number | null; upright?: boolean; into?: Series; label?: string }): Promise<void> => {
+      const before = latest.current;
+      if (!before) return;
+      const { kind, into, upright, label } = options;
+      const tolerance = options.tolerance === undefined ? null : options.tolerance;
+      try {
+        const { key, pixels } = await load(before.picture);
+        const area = plotArea(before.axes, pixels);
+        // A finger hits less exactly than a mouse, so the click is first moved onto the mark next to it.
+        const near = kind === "bars" ? null : probe(pixels, place, area, options.reach ?? 8);
+        const seed = near ? { x: near.x + 0.5, y: near.y + 0.5 } : place;
+        const input = { seed, area, tolerance: tolerance ?? undefined };
+        if (!into) busy(() => (kind === "line" ? t("Following the line …") : kind === "bars" ? t("Measuring the bars …") : t("Looking for the dots …")));
+        let found: Parameters<typeof take>[1] | null = null;
+        if (kind === "line") {
+          const path = await ask("line", key, input);
+          found = path && { kind, seed, path };
+        } else if (kind === "bars") {
+          const bars = await ask("bars", key, { ...input, upright });
+          found = typeof bars === "string" ? null : { kind, seed, bars };
+        } else {
+          const dots = await ask("dots", key, input);
+          if (dots === "not-a-dot") {
+            problem(() => t("This mark is too large for a dot. Click a single dot, or choose Bars or Line."));
+            return;
+          }
+          found = typeof dots === "string" ? null : { kind, seed, dots };
+        }
+        if (latest.current?.picture.id !== before.picture.id) return;
+        if (!found) {
+          problem(() => (kind === "line" ? t("No line found here. Click the middle of a stroke, or enlarge the picture first.") : kind === "bars" ? t("No bar found here. Click the coloured area of a bar.") : t("No dot found here. Click the middle of a dot.")));
+          return;
+        }
+        const now = latest.current;
+        const next = take(now, found, tolerance, into?.id);
+        if (!next) {
+          problem(() => t("There is room for {count} series. Remove one before you add another.", { count: mostSeries }));
+          return;
+        }
+        set(next, label);
+        latest.current = next;
+        setSelected(null);
+        if (into) return;
+        const count = activeOf(next).points.length;
+        if (kind === "line") done(() => plural(count, "Read {count} point along the line. Click another line to add it.", "Read {count} points along the line. Click another line to add it."));
+        else if (kind === "bars") done(() => plural(count, "Measured {count} bar. Click a bar of another colour to add it.", "Measured {count} bars. Click a bar of another colour to add them."));
+        else done(() => plural(count, "Found {count} dot. Click a dot of another colour to add it.", "Found {count} dots. Click a dot of another colour to add them."));
+      } catch {
+        problem(() => t("The picture could not be read. Reload the page and try again."));
+      }
+    },
+    [busy, done, problem, set],
+  );
+
+  /** For sliders: reads the active series again, always with the newest setting only. */
+  const readAgain = useMemo(
+    () =>
+      newestOnly(async ({ tolerance, upright }: { tolerance: number | null; upright?: boolean }) => {
+        const now = latest.current;
+        const series = now && activeOf(now);
+        if (!series?.seed || series.kind === "hand") return;
+        await read(series.seed, { kind: series.kind, tolerance, upright, into: series, label: "tolerance" });
+      }),
+    [read],
+  );
+
+  const addAt = useCallback(
+    (place: Point) => {
+      const now = latest.current;
+      if (!now) return;
+      const { work: next, index } = addPoint(now, activeOf(now).id, place);
+      set(next);
+      latest.current = next;
+      setSelected(index);
+      setNote(null);
+    },
+    [set],
+  );
+
+  const scales = useMemo(() => work && scalesOf(work.axes), [work]);
+  // Undo can take away the point that was selected.
+  const point = work && selected !== null && selected < activeOf(work).points.length ? selected : null;
+  const loaded = work && pixels?.of === work.picture.id ? pixels.loaded : null;
+  return { history, work, scales, look, setLook, tool, pickTool, chosen, setChosen, selected: point, setSelected, note, setNote, done, problem, loaded, lost, restored, draft, edit, activate, openFile, openPrint, findAxes, read, readAgain, addAt };
+}

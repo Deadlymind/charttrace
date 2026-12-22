@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type Axes, placeOf, plotArea, readNumber, readValue, roundSteps, type Scale, scaleOf, tidy, tiltOf } from "./scale";
+import { type Axes, movedTo, placeOf, plotArea, readNumber, readValue, roundSteps, type Scale, scaleOf, tidy, tiltOf } from "./scale";
 import type { Point } from "./types";
 
 const base: Axes = {
@@ -101,4 +101,13 @@ test("round steps for scales and grids", () => {
   expect(roundSteps(1, 1000, 5, true)).toEqual([1, 10, 100, 1000]);
   expect(roundSteps(100, 0, 5)).toEqual([0, 20, 40, 60, 80, 100]);
   expect((scale(base, "x") as Scale).worth(1)).toBeGreaterThan((scale(base, "x") as Scale).worth(0));
+});
+
+test("a point can be moved by its value, also on a tilted page", () => {
+  const turned: Axes = { pins: [{ x: 10, y: 200 }, { x: 208, y: 214 }, { x: 10, y: 200 }, { x: 24, y: 2 }], values: ["0", "10", "1", "1000"], logs: [false, true], tilted: true, frame: null };
+  const from = { x: 90, y: 120 };
+  const [x] = read(turned, from);
+  const moved = movedTo(scale(turned, "y"), from, 250);
+  expect(read(turned, moved)[1]).toBeCloseTo(250, 6);
+  expect(read(turned, moved)[0]).toBeCloseTo(x, 9);
 });

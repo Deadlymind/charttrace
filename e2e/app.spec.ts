@@ -1,0 +1,405 @@
+// The main journeys through ChartTrace: the loupe on the home page, and the
+// editor from a picture to the saved numbers. The charts are made up, so every
+// reading is compared with the numbers it was drawn from.
+import { readFileSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
+import { type Download, expect, type Page, test } from "@playwright/test";
+import { png } from "./samples";
+import { overflow, settle, shoot, sizes, watch } from "./site";
+
+const hats = [96, 128, 117, 164, 203, 188, 241, 276, 318, 437, 352, 298, 331, 284, 262, 215, 227, 174, 139, 158];
+const black = [62, 71, 68, 80, 92, 87, 101, 96, 84, 77, 66, 58];
+const red = [18, 22, 31, 29, 42, 55, 61, 74, 88, 97, 104, 99];
+
+const textOf = async (download: Download) => readFileSync(await download.path(), "utf8");
+const near = (read: number[], truth: number[], slack: number) => {
+  expect(read).toHaveLength(truth.length);
+  read.forEach((value, index) => {
+    expect(Math.abs(value - truth[index]), `value ${index + 1} is ${value} instead of ${truth[index]}`).toBeLessThanOrEqual(slack);
+  });
+};
+const readings = async (page: Page) => (await page.locator(".readings tbody td:nth-child(2)").allTextContents()).map(Number);
+
+/** Opens the editor and waits until the sample has been read. */
+async function openEditor(page: Page) {
+  await page.goto("/editor/");
+  await expect(page.locator(".series-count").first()).toHaveText("12 points");
+  await expect(page.locator(".sheet-pixels canvas")).toBeVisible();
+  await settle(page);
+}
+/** Turns a year and a value on the sample print into a place on screen. */
+async function umbrellaAt(page: Page, year: number, value: number) {
+  const box = await page.locator(".sheet").boundingBox();
+  if (!box) throw Error("no picture");
+  const [x, y] = [64 + (484 * (year - 1925)) / 11, 380 - (296 * value) / 120];
+  return { x: box.x + (x * box.width) / 640, y: box.y + (y * box.height) / 440 };
+}
+const note = (page: Page) => page.locator(".note");
+const saved = async (page: Page, name: string | RegExp) => {
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name }).click()]);
+  return download;
+};
+
+/** A chart as another program would draw it: axes with marks, no numbers, one blue line. */
+const wave = (x: number) => 160 - 70 * Math.sin(x / 60);
+const ownChart = () =>
+  png(720, 400, (x, y) => {
+    const axis = (x >= 80 && x < 82 && y >= 40 && y <= 321) || (y >= 320 && y < 322 && x >= 80 && x <= 681);
+    const mark = (y >= 322 && y < 330 && (x - 80) % 100 < 2 && x >= 80 && x <= 681) || (x >= 72 && x < 80 && (y - 40) % 70 < 2 && y >= 40 && y <= 321);
+    if (axis || mark) return [40, 40, 40, 255];
+    const away = Math.abs(y + 0.5 - wave(x + 0.5)) / Math.hypot(1, (70 / 60) * Math.cos((x + 0.5) / 60));
+    const ink = x >= 90 && x < 670 ? Math.min(1, Math.max(0, 2 - away)) : 0;
+    return [255 - 225 * ink, 255 - 175 * ink, 255 - 55 * ink, 255];
+  }, "tides.png");
+
+test.describe("home", () => {
+  test("the loupe reads the print and hands the points to the editor", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    const problems = watch(page);
+    await page.goto("/");
+    await settle(page);
+    const box = await page.locator(".print").boundingBox();
+    if (!box) throw Error("no print");
+    for (const [index, value] of hats.entries()) await page.mouse.move(box.x + 80 + index * 40, box.y + 392 - (value / 500) * 320, { steps: 4 });
+    await expect(page.getByText(/hats off on average/)).toBeVisible();
+    near(await readings(page), hats, 4);
+    await shoot(page, "charttrace-home-read");
+    await page.getByRole("button", { name: "Open this in the editor" }).click();
+    await page.waitForURL("**/editor/");
+    await expect(page.locator(".series-count")).toHaveText("20 points");
+    await expect(page.locator(".series-name")).toHaveValue("Hats lost");
+    await settle(page);
+    await shoot(page, "charttrace-handed-over");
+    expect(problems).toEqual([]);
+  });
+
+  test("the loupe works with the keyboard alone", async ({ page }) => {
+    await page.goto("/");
+    await settle(page);
+    const loupe = page.getByRole("slider", { name: "Loupe" });
+    await loupe.focus();
+    await page.keyboard.press("Home");
+    for (let year = 1895; year <= 1913; year += 1) {
+      await page.keyboard.press("ArrowRight");
+      await expect(loupe).toHaveAttribute("aria-valuenow", String(year));
+    }
+    await expect(loupe).toHaveAttribute("aria-valuetext", /^1913: 1\d\d hats$/);
+    await expect(page.getByText(/hats off on average/)).toBeVisible();
+    near(await readings(page), hats, 4);
+    await page.getByRole("button", { name: "Start again" }).click();
+    await expect(page.getByText("1 of 20 years read")).toBeVisible();
+  });
+
+  test("the drawer and the poor picture are read while one watches", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await page.goto("/");
+    await settle(page);
+    await page.getByRole("button", { name: "Read the rest" }).click();
+    for (const [words, most] of [[/^36 points, ([\d.]+) umbrellas/, 1], [/^3\d dots, ([\d.]+) minutes/, 0.6], [/^24 bars, ([\d.]+) biscuits/, 1], [/^11 points, ([\d.]+) %/, 6]] as const) {
+      const found = page.locator(".piece-result").filter({ hasText: words });
+      await expect(found).toBeVisible({ timeout: 20_000 });
+      expect(Number(words.exec((await found.textContent()) ?? "")?.[1])).toBeLessThan(most);
+    }
+    const verdict = page.locator(".damage-result");
+    const blur = page.getByRole("spinbutton", { name: "Blur, pixels" });
+    const average = async () => Number.parseFloat((await verdict.textContent()) ?? "");
+    await blur.fill("0");
+    await expect.poll(average, { timeout: 15_000 }).toBeLessThan(1.5);
+    await blur.fill("7");
+    await expect.poll(average, { timeout: 15_000 }).toBeGreaterThan(3);
+    await expect.poll(() => page.locator(".sweep.now").getAttribute("d").then((d) => d?.match(/[ML]/g)?.length), { timeout: 20_000 }).toBe(9);
+    await page.locator(".drawer").scrollIntoViewIfNeeded();
+    await page.locator("#workspace").evaluate((main) => main.querySelector(".pieces")?.scrollIntoView());
+    await shoot(page, "charttrace-drawer");
+    await page.locator(".damage").evaluate((part) => part.scrollIntoView());
+    await shoot(page, "charttrace-damage");
+    await shoot(page, "charttrace-home-full", true);
+  });
+
+  test("the numbers can be taken away at once", async ({ page }) => {
+    await page.goto("/");
+    await settle(page);
+    await page.getByRole("button", { name: "Read the rest" }).click();
+    await expect(page.getByText(/hats off on average/)).toBeVisible();
+    const lines = (await textOf(await saved(page, "Save CSV"))).split("\r\n");
+    expect(lines[0]).toBe("x,y");
+    expect(lines).toHaveLength(21);
+    near(lines.slice(1).map((line) => Number(line.split(",")[1])), hats, 4);
+    await page.getByText("JSON", { exact: true }).click();
+    const [series] = JSON.parse(await textOf(await saved(page, "Save JSON")));
+    expect(series.points[0].x).toBe(1894);
+  });
+});
+
+test.describe("editor", () => {
+  test("reads another line, undoes and redoes it, and saves the true numbers", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    const problems = watch(page);
+    await openEditor(page);
+    const place = await umbrellaAt(page, 1926.5, 26.5);
+    await page.mouse.move(place.x, place.y);
+    await shoot(page, "charttrace-crosshair");
+    await page.mouse.click(place.x, place.y);
+    await expect(note(page)).toContainText("Read 12 points along the line");
+    await expect(page.locator(".series li")).toHaveCount(2);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(page.locator(".series li")).toHaveCount(1);
+    await page.keyboard.press("ControlOrMeta+Shift+Z");
+    await expect(page.locator(".series li")).toHaveCount(2);
+
+    await page.getByRole("textbox", { name: "Series name" }).nth(1).fill("Red");
+    const [download] = await Promise.all([page.waitForEvent("download"), page.keyboard.press("ControlOrMeta+S")]);
+    expect(download.suggestedFilename()).toBe("Umbrellas left on the night train.csv");
+    const lines = (await textOf(download)).split("\r\n");
+    expect(lines[0]).toBe("series,x,y");
+    const rows = lines.slice(1).map((line) => line.split(","));
+    expect(rows.slice(0, 2).map(([name, x]) => `${name} ${x}`)).toEqual(['"Black" 1925', '"Black" 1926']);
+    near(rows.filter(([name]) => name === '"Black"').map(([, , y]) => Number(y)), black, 1.2);
+    near(rows.filter(([name]) => name === '"Red"').map(([, , y]) => Number(y)), red, 1.2);
+    await shoot(page, "charttrace-saved");
+
+    await page.getByRole("combobox", { name: "Arrangement of the table" }).selectOption("columns");
+    const wide = (await textOf(await saved(page, "Save CSV"))).split("\r\n");
+    expect(wide[0]).toBe('x,"Black","Red"');
+    expect(wide).toHaveLength(13);
+    await page.getByRole("button", { name: "Copy", exact: true }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('x\t"Black"\t"Red"');
+    expect(problems).toEqual([]);
+  });
+
+  test("points can be dragged, nudged, typed and removed", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await openEditor(page);
+    const value = () => page.locator(".points tbody tr").nth(4).locator("td").nth(1).textContent().then(Number);
+    const before = await value();
+    const from = await umbrellaAt(page, 1929, 92);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 6, from.y + 60, { steps: 5 });
+    await page.mouse.up();
+    expect(await value()).toBeLessThan(before - 10);
+    await expect(page.locator(".points tr[data-selected]")).toHaveCount(1);
+    await shoot(page, "charttrace-point-moved");
+    const dragged = await value();
+    await page.keyboard.press("Shift+ArrowUp");
+    await expect.poll(value).toBeGreaterThan(dragged);
+    await page.keyboard.press("ControlOrMeta+Z");
+    await page.keyboard.press("ControlOrMeta+Z");
+    await expect.poll(value).toBe(before);
+
+    await page.getByRole("button", { name: "Point 5" }).click();
+    const field = page.locator(".point-form").getByRole("textbox", { name: "Y" });
+    await field.fill("77.5");
+    await field.press("Enter");
+    await expect.poll(value).toBeCloseTo(77.5, 0);
+    await page.locator(".surface").focus();
+    await page.keyboard.press("Delete");
+    await expect(page.locator(".series-count")).toHaveText("11 points");
+  });
+
+  test("finds the axes of a picture and reads its line", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    const problems = watch(page);
+    await openEditor(page);
+    await page.locator("input[type=file]").setInputFiles(ownChart());
+    await expect(note(page)).toContainText("Type in the values printed at the four pins", { timeout: 20_000 });
+    await expect(page.locator(".pin")).toHaveCount(4);
+    await settle(page);
+    await shoot(page, "charttrace-axes-found");
+    // The marks stand at 80 to 680 across and at 40 to 320 down.
+    for (const [name, text] of [["X₁", "0"], ["X₂", "600"], ["Y₁", "0"], ["Y₂", "280"]]) await page.getByRole("textbox", { name: `Value at ${name}` }).fill(text);
+    await expect(page.locator(".trouble")).toHaveCount(0);
+    await page.getByRole("radio", { name: "Line" }).check();
+    const box = await page.locator(".sheet").boundingBox();
+    if (!box) throw Error("no picture");
+    await page.mouse.click(box.x + (300 * box.width) / 720, box.y + (wave(300) * box.height) / 400);
+    await expect(note(page)).toContainText("points along the line");
+    await page.getByText("JSON", { exact: true }).click();
+    const [{ name, points }] = JSON.parse(await textOf(await saved(page, "Save JSON")));
+    expect(name).toBe("Series 1");
+    expect(points.length).toBeGreaterThan(20);
+    for (const { x, y } of points) expect(Math.abs(y - (320 - wave(x + 80))), `at ${x}`).toBeLessThan(1.5);
+    // One step back leads to the points, the next ones to the chart before.
+    expect(problems).toEqual([]);
+  });
+
+  test("says what is wrong with a file or a click", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await openEditor(page);
+    await page.locator("input[type=file]").setInputFiles({ name: "holiday.png", mimeType: "image/png", buffer: Buffer.from("not a picture") });
+    await expect(page.getByText("Unable to open this file.")).toBeVisible();
+    await shoot(page, "charttrace-bad-file");
+    await expect(page.locator(".series-count")).toHaveText("12 points");
+    await page.locator("input[type=file]").setInputFiles({ name: "old.charttrace", mimeType: "application/json", buffer: Buffer.from('{"app":"other"}') });
+    await expect(page.getByText("This is not a ChartTrace project.")).toBeVisible();
+    const empty = await umbrellaAt(page, 1934, 8);
+    await page.mouse.click(empty.x, empty.y);
+    await expect(note(page)).toContainText("No line found here");
+    await shoot(page, "charttrace-no-line");
+  });
+
+  test("keeps the work, also as a project file", async ({ page, browser, baseURL }) => {
+    await page.setViewportSize(sizes.desktop);
+    await openEditor(page);
+    await page.locator("input[type=file]").setInputFiles(ownChart());
+    await expect(note(page)).toContainText("Type in the values", { timeout: 20_000 });
+    await page.getByRole("textbox", { name: "Value at X₂" }).fill("600");
+    await page.getByRole("textbox", { name: "Title" }).fill("Tides at Low Wick");
+    await page.waitForTimeout(1500);
+    await page.reload();
+    await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("Tides at Low Wick");
+    await expect(page.locator(".sheet-pixels canvas")).toBeVisible();
+    await expect(page.locator(".pin")).toHaveCount(4);
+    await expect(page.getByText("720 × 400 px")).toBeVisible();
+
+    await page.getByRole("button", { name: "Project" }).click();
+    const download = await saved(page, "Save project");
+    expect(download.suggestedFilename()).toBe("Tides at Low Wick.charttrace");
+    const project = await textOf(download);
+    const elsewhere = await browser.newContext({ baseURL, viewport: sizes.desktop, serviceWorkers: "block" });
+    const other = await elsewhere.newPage();
+    await openEditor(other);
+    await other.locator("input[type=file]").setInputFiles({ name: "tides.charttrace", mimeType: "application/json", buffer: Buffer.from(project) });
+    await expect(other.getByRole("textbox", { name: "Title" })).toHaveValue("Tides at Low Wick");
+    await expect(other.getByText("720 × 400 px")).toBeVisible();
+    // Undo leads back to what was open before.
+    await other.getByRole("button", { name: "Undo" }).click();
+    await expect(other.getByRole("textbox", { name: "Title" })).toHaveValue("");
+    await expect(other.getByText("1280 × 880 px")).toBeVisible();
+    await elsewhere.close();
+  });
+
+  test("checks the reading and fits a curve", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await openEditor(page);
+    await page.getByRole("tab", { name: "Check" }).click();
+    await expect(page.getByText("One pixel is worth")).toBeVisible();
+    await page.getByRole("button", { name: "Tracing paper" }).click();
+    await page.waitForTimeout(200);
+    await shoot(page, "charttrace-check");
+    await page.getByRole("tab", { name: "Curve" }).click();
+    await page.getByRole("combobox", { name: "Curve" }).selectOption("polynomial");
+    await expect(page.locator(".equation")).toContainText("t²");
+    await expect(page.locator(".equation")).toContainText("t = x − 1925");
+    await page.getByRole("textbox", { name: "Value of the curve at X" }).fill("1930");
+    await expect(page.locator(".predict output")).toHaveText(/^y = 9\d/);
+    await page.getByRole("button", { name: "Tracing paper" }).click();
+    await shoot(page, "charttrace-curve");
+  });
+
+  test("reads bars and dots from the samples", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await openEditor(page);
+    await page.getByRole("button", { name: "Samples" }).click();
+    await page.waitForTimeout(600);
+    await shoot(page, "charttrace-samples");
+    await page.getByRole("button", { name: "Biscuits eaten at council meetings" }).click();
+    await expect(page.locator(".points tbody tr")).toHaveCount(12);
+    await expect(page.locator(".points tbody tr").first()).toContainText("Jan");
+    await settle(page);
+    await shoot(page, "charttrace-bars");
+    await page.getByRole("button", { name: "Samples" }).click();
+    await page.getByRole("button", { name: "Length of beard and length of sermon" }).click();
+    await expect(page.locator(".series-count")).toHaveText(/^3\d points$/);
+    await settle(page);
+    await shoot(page, "charttrace-dots");
+    await page.getByRole("button", { name: "Samples" }).click();
+    await page.getByRole("button", { name: "Rabbits on the vicarage lawn" }).click();
+    await expect(page.locator(".series-count")).toHaveText("11 points");
+    await page.getByRole("radio", { name: "Axes" }).check();
+    await expect(page.getByRole("checkbox", { name: "Logarithmic Y axis" })).toBeChecked();
+    await settle(page);
+    await shoot(page, "charttrace-axes");
+  });
+
+  test("works with the keyboard alone", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await openEditor(page);
+    const surface = page.getByRole("application");
+    await surface.focus();
+    // From the middle of the picture down to the red line.
+    for (const key of ["Shift+ArrowDown", "Shift+ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown"]) await page.keyboard.press(key);
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".series li")).toHaveCount(2);
+    await expect(note(page)).toContainText("Read 12 points");
+    await page.getByRole("radio", { name: "Axes" }).check();
+    const pin = page.getByRole("button", { name: /^Pin X₁ at 1925/ });
+    const before = await pin.boundingBox();
+    await pin.focus();
+    await page.keyboard.press("Shift+ArrowRight");
+    const after = await pin.boundingBox();
+    expect((after?.x ?? 0) - (before?.x ?? 0)).toBeGreaterThan(3);
+  });
+
+  for (const theme of ["light", "dark"] as const) {
+    test(`every panel is accessible in ${theme}`, async ({ page }) => {
+      await page.setViewportSize(sizes.desktop);
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+      await openEditor(page);
+      const serious = async () => {
+        const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+        return violations.filter(({ impact }) => impact === "serious" || impact === "critical").map((found) => `${found.id}: ${found.nodes[0]?.target.join(" ")} ${found.nodes[0]?.any[0]?.message ?? ""}`);
+      };
+      for (const name of ["Line", "Check", "Curve"]) {
+        await page.getByRole("tab", { name }).click();
+        expect(await serious(), name).toEqual([]);
+      }
+      await page.getByRole("radio", { name: "Axes" }).check();
+      expect(await serious(), "Axes").toEqual([]);
+      await shoot(page, `charttrace-axes-${theme}`);
+    });
+  }
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: sizes.phone, hasTouch: true, isMobile: true });
+
+  test("reads a line, shows every panel and saves", async ({ page }) => {
+    const problems = watch(page);
+    await openEditor(page);
+    const place = await umbrellaAt(page, 1926.5, 26.5);
+    await page.touchscreen.tap(place.x, place.y);
+    await expect(note(page)).toContainText("Read 12 points");
+    await expect(page.locator(".series li")).toHaveCount(2);
+    await shoot(page, "charttrace-phone-numbers");
+    for (const name of ["Line", "Check", "Curve"]) {
+      await page.getByRole("tab", { name }).tap();
+      expect(await overflow(page)).toEqual([]);
+      await page.waitForTimeout(150);
+      await shoot(page, `charttrace-phone-${name.toLowerCase()}`);
+    }
+    await page.getByRole("radio", { name: "Axes" }).check();
+    await expect(page.locator(".pin")).toHaveCount(4);
+    await shoot(page, "charttrace-phone-axes");
+    const lines = (await textOf(await saved(page, "Save CSV"))).split("\r\n");
+    near(lines.slice(13).map((line) => Number(line.split(",")[2])), red, 1.2);
+    expect(problems).toEqual([]);
+  });
+
+  test("the loupe follows a finger along the line", async ({ page }) => {
+    await page.goto("/");
+    await settle(page);
+    const box = await page.locator(".print").boundingBox();
+    if (!box) throw Error("no print");
+    // A finger moves along the lower edge, where it hides nothing. The loupe stays on the line.
+    const client = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", x: number) => client.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: box.y + box.height * 0.8 }] });
+    const [from, to] = [box.x + (32 / 352) * box.width, box.x + (336 / 352) * box.width];
+    await touch("touchStart", from);
+    for (let step = 0; step <= 76; step += 1) await touch("touchMove", from + ((to - from) * step) / 76);
+    await touch("touchEnd", to);
+    await expect(page.getByText(/hats off on average/)).toBeVisible();
+    near(await readings(page), hats, 7);
+    await shoot(page, "charttrace-phone-home-read");
+  });
+});
+
+test("the saved work can be cleared", async ({ page }) => {
+  await openEditor(page);
+  await page.waitForTimeout(1200);
+  await page.goto("/privacy/");
+  await expect(page.getByText(/^A chart is saved in this browser/)).toBeVisible();
+  await page.getByRole("button", { name: "Clear saved work" }).click();
+  await expect(page.getByText("There is no saved chart in this browser.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Clear saved work" })).toBeDisabled();
+});

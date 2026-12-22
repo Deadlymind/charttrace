@@ -88,7 +88,7 @@ export function Loupe({ hats, handle, label, now, from, to, onKeyDown }: Props) 
   return (
     <div ref={frame} className="loupe" role="slider" tabIndex={0} aria-label={label} aria-valuemin={from} aria-valuemax={to} aria-valuenow={now.year} aria-valuetext={now.text} onKeyDown={onKeyDown}>
       <span className="loupe-handle" aria-hidden="true" />
-      <canvas ref={glass} className="loupe-glass" aria-hidden="true" />
+      <canvas ref={glass} className="loupe-glass" />
     </div>
   );
 }

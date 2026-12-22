@@ -28,6 +28,8 @@ export type Scale = {
   partOf: (value: number) => number;
   /** What one pixel is worth at this place, in values of the axis. */
   worth: (part: number) => number;
+  /** The way from the first pin to the second, in pixels. */
+  along: Point;
 };
 export type NoScale = { ok: false; side: Side; problem: ScaleProblem };
 
@@ -83,26 +85,33 @@ export function scaleOf(axes: Axes, side: Side): Scale | NoScale {
   const whole = cross(own, other);
   const [low, high] = log ? [Math.log10(from), Math.log10(to)] : [from, to];
   // Mixing the logarithms, instead of dividing the values first, keeps 1e-200 to 1e200 in range.
-  const valueOf = (part: number) => {
+  const worthAt = (part: number) => {
     if (part === 0) return from;
     if (part === 1) return to;
     const mixed = low * (1 - part) + high * part;
     return log ? 10 ** mixed : mixed;
   };
-  if (!Number.isFinite(valueOf(0.5))) return no("range");
+  if (!Number.isFinite(worthAt(0.5))) return no("range");
   return {
     ok: true,
     side,
     log,
     part: (place) => cross(minus(place, a), other) / whole,
-    valueOf,
+    valueOf: worthAt,
     partOf: (value) => ((log ? Math.log10(value) : value) - low) / (high - low),
-    worth: (part) => (log ? valueOf(part) * Math.LN10 * Math.abs(high - low) : Math.abs(high - low)) / length,
+    worth: (part) => (log ? worthAt(part) * Math.LN10 * Math.abs(high - low) : Math.abs(high - low)) / length,
+    along: own,
   };
 }
 
 /** The value of a place on one axis. */
 export const readValue = (scale: Scale, place: Point): number => scale.valueOf(scale.part(place));
+
+/** Moves a place along one axis until it has this value there. Its value on the other axis stays. */
+export function movedTo(scale: Scale, place: Point, value: number): Point {
+  const way = scale.partOf(value) - scale.part(place);
+  return { x: place.x + way * scale.along.x, y: place.y + way * scale.along.y };
+}
 
 /** Where a pair of values lies in the picture. */
 export function placeOf(axes: Axes, x: Scale, y: Scale, valueX: number, valueY: number): Point {

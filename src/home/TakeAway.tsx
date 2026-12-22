@@ -10,6 +10,7 @@ import type { Hats } from "./useHats";
 
 const types = { csv: "text/csv", tsv: "text/tab-separated-values", json: "application/json" } as const;
 const formats: readonly Format[] = ["csv", "tsv", "json"];
+const saveWords: Record<Format, string> = { csv: "Save CSV", tsv: "Save TSV", json: "Save JSON" };
 
 /** The numbers of the loupe, as the files that the editor writes. */
 export function TakeAway({ hats, onOpen }: { hats: Hats; onOpen: () => void }) {
@@ -34,9 +35,12 @@ export function TakeAway({ hats, onOpen }: { hats: Hats; onOpen: () => void }) {
               </label>
             ))}
           </div>
-          <pre data-user-content dir="ltr" tabIndex={0} aria-label={t("The table as a file")}>
-            {text}
-          </pre>
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long table has to be scrolled with the keyboard too */}
+          <div className="take-file" role="region" tabIndex={0} aria-label={t("The table as a file")}>
+            <pre data-user-content dir="ltr">
+              {text}
+            </pre>
+          </div>
         </div>
         <div className="take-text">
           <h2>Take the numbers with you</h2>
@@ -44,7 +48,7 @@ export function TakeAway({ hats, onOpen }: { hats: Hats; onOpen: () => void }) {
           <div className="row">
             <button type="button" className="button" onClick={() => save(file(), name, { next: ["chartsnap"] })}>
               <Download size={18} strokeWidth={1.9} aria-hidden="true" />
-              {t("Save {format}", { format: format.toUpperCase() })}
+              {saveWords[format]}
             </button>
             <button type="button" className="button" onClick={() => copy(text, t("Copied the table"))}>
               <Copy size={18} strokeWidth={1.9} aria-hidden="true" />

@@ -16,17 +16,7 @@ export const pages = [
 ];
 
 /** The app's sign: a loupe over a curve. The same drawing as in the tab of the browser. */
-export function Mark({ size = 30 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden="true" className="mark">
-      <rect width="48" height="48" rx="11" fill="#f0935a" />
-      <path d="M30.5 30.5L40 40" fill="none" stroke="#2a2932" strokeWidth="7.5" strokeLinecap="round" />
-      <circle cx="20.5" cy="20.5" r="12" fill="#fff" stroke="#2a2932" strokeWidth="5" />
-      <path d="M13.5 25c4 1 5.5-7 9-6 3 .8 3.5 2.5 6 .5S33 12 40.5 9" fill="none" stroke="#f0935a" strokeWidth="10.6" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M13.5 25c4 1 5.5-7 9-6 3 .8 3.5 2.5 6 .5S33 12 40.5 9" fill="none" stroke="#1d50bf" strokeWidth="4.6" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
+export const Mark = ({ size = 30 }: { size?: number }) => <img src="/icon.svg" alt="" width={size} height={size} className="mark" />;
 
 function ThemeButton() {
   const { resolvedTheme, setTheme } = useTheme();

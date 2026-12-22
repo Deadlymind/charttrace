@@ -2,32 +2,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readingsOf, scalesOf, type Series } from "@/engine/document";
 import { plural, t } from "@/i18n";
-import { axesOf, placeOn, type Print, printOf } from "@/prints/prints";
+import { axesOf, type Print, printOf } from "@/prints/prints";
 import { type Miss, missOf, readPrint } from "@/prints/read";
 import { scanOf } from "@/prints/render";
+import { Sketch } from "@/prints/Sketch";
 import { useLocale } from "@/use-locale";
+import { useSoon } from "./useSoon";
 
 type Result = { series: Series[]; miss: Miss; scale: number };
-
-/** Waits until a part of the page comes near the screen. */
-function useNear<T extends Element>(): [React.RefObject<T | null>, boolean] {
-  const element = useRef<T>(null);
-  const [near, setNear] = useState(false);
-  useEffect(() => {
-    if (!element.current) return;
-    const eye = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting) return;
-        setNear(true);
-        eye.disconnect();
-      },
-      { rootMargin: "300px" },
-    );
-    eye.observe(element.current);
-    return () => eye.disconnect();
-  }, []);
-  return [element, near];
-}
 
 /** What the reader found, in red pencil on the print. */
 function Pencil({ print, result }: { print: Print; result: Result }) {
@@ -66,10 +48,12 @@ function Pencil({ print, result }: { print: Print; result: Result }) {
   );
 }
 
-function Piece({ id, name, title, text, words }: { id: Print["id"]; name: string; title: string; text: string; words: (miss: Miss) => string }) {
+type PieceProps = { id: Print["id"]; name: string; title: string; text: string; words: (miss: Miss) => string; /** How long to wait, in milliseconds, before it is read without being seen. */ patience: number };
+
+function Piece({ id, name, title, text, words, patience }: PieceProps) {
   const language = useLocale();
   const print = useMemo(() => printOf(id), [id]);
-  const [holder, near] = useNear<HTMLDivElement>();
+  const [holder, near] = useSoon<HTMLDivElement>(patience);
   const sheet = useRef<HTMLCanvasElement>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [failed, setFailed] = useState(false);
@@ -96,6 +80,7 @@ function Piece({ id, name, title, text, words }: { id: Print["id"]; name: string
   return (
     <article className={`piece ${name}`}>
       <div className="piece-print" ref={holder} style={{ aspectRatio: `${print.width} / ${print.height}` }}>
+        <Sketch print={print} />
         <canvas ref={sheet} width={print.width * 2} height={print.height * 2} role="img" aria-label={t(print.title)} />
         {result && <Pencil print={print} result={result} />}
       </div>
@@ -125,6 +110,7 @@ export function Drawer() {
           <Piece
             id="umbrellas"
             name="piece-lines"
+            patience={2600}
             title={t("Several lines at once")}
             text={t("Click a line and ChartTrace follows its colour from end to end, over the grid and through the crossings.")}
             words={({ count, average }) => plural(count, "{count} point, {average} umbrellas off on average", "{count} points, {average} umbrellas off on average", { average: average.toFixed(1) })}
@@ -132,6 +118,7 @@ export function Drawer() {
           <Piece
             id="sermons"
             name="piece-dots"
+            patience={3100}
             title={t("Dots")}
             text={t("Click one dot and it finds the others. Dots that touch are told apart.")}
             words={({ count, average }) => plural(count, "{count} dot, {average} minutes off on average", "{count} dots, {average} minutes off on average", { average: average.toFixed(1) })}
@@ -139,6 +126,7 @@ export function Drawer() {
           <Piece
             id="biscuits"
             name="piece-bars"
+            patience={3600}
             title={t("Bars")}
             text={t("Click one bar and every bar of its colour is measured, to a fraction of a pixel.")}
             words={({ count, average }) => plural(count, "{count} bar, {average} biscuits off on average", "{count} bars, {average} biscuits off on average", { average: average.toFixed(1) })}
@@ -146,6 +134,7 @@ export function Drawer() {
           <Piece
             id="rabbits"
             name="piece-log"
+            patience={4100}
             title={t("Logarithmic axes")}
             text={t("Every heavy line on this paper is ten times the one below it. ChartTrace counts along.")}
             words={({ count, average }) => plural(count, "{count} point, {percent} % off on average", "{count} points, {percent} % off on average", { percent: (average * 100).toFixed(1) })}

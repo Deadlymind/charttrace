@@ -109,8 +109,7 @@ function readLabel(parts: readonly Region[], inkAt: (x: number, y: number) => nu
 }
 
 /** The pieces of writing beside an axis, sorted to the marks they belong to. */
-function gather(pixels: Pixels, marks: readonly Point[], side: Side, frame: Area, paper: number, dark: (x: number, y: number) => number): Printed[] | null {
-  void paper;
+function gather(pixels: Pixels, marks: readonly Point[], side: Side, frame: Area, dark: (x: number, y: number) => number): Printed[] | null {
   const along = (point: Point) => (side === "x" ? point.x : point.y);
   const gaps = marks.slice(1).map((mark, index) => Math.abs(along(mark) - along(marks[index])));
   const spacing = median(gaps);
@@ -231,7 +230,7 @@ export function readNumbers(pixels: Pixels, axes: FoundAxes, glyphs: readonly Gl
     for (let y = strip.top; y < strip.bottom; y += 1) for (let x = strip.left; x < strip.right; x += 1) far = Math.max(far, Math.abs(shade(x, y) - paper));
     if (far < 40) return null;
     const dark = (x: number, y: number) => (x < 0 || y < 0 || x >= width || y >= height ? 0 : clamp(Math.abs(shade(x, y) - paper) / far, 0, 1));
-    const labels = gather(pixels, marks, which, axes.frame, paper, dark) as (Printed & { parts: Region[] })[] | null;
+    const labels = gather(pixels, marks, which, axes.frame, dark) as (Printed & { parts: Region[] })[] | null;
     if (!labels) return null;
     for (const label of labels) if (label.parts.length && label.parts.length <= 9) label.guesses = readLabel(label.parts, dark, glyphs);
     const law = findLaw(labels);

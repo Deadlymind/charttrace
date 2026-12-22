@@ -7,7 +7,9 @@ import type { Pixels } from "@/engine/types";
 import { t } from "@/i18n";
 import { axesOf, hats, hatsLost, placeOn } from "@/prints/prints";
 import { scanOf } from "@/prints/render";
+import { Sketch } from "@/prints/Sketch";
 import { useLocale } from "@/use-locale";
+import { useSoon } from "./useSoon";
 
 const print = hats();
 const most = { blur: 8, width: 880 };
@@ -34,7 +36,7 @@ const plotY = (hats: number) => chart.bottom - ((chart.bottom - chart.top) * Mat
 export function Damage() {
   const language = useLocale();
   const ids = { blur: useId(), width: useId() };
-  const holder = useRef<HTMLElement>(null);
+  const [holder, soon] = useSoon<HTMLElement>(5000);
   const sheet = useRef<HTMLCanvasElement>(null);
   const [picture, setPicture] = useState<string | null>(null);
   const [poor, setPoor] = useState<Poor>({ blur: 3, width: most.width });
@@ -43,27 +45,19 @@ export function Damage() {
   const newest = useMemo(() => newestOnly(({ key, ...what }: Poor & { key: string }) => measure(key, what)), []);
 
   useEffect(() => {
+    if (!soon) return;
     let gone = false;
     void language;
-    const eye = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting) return;
-        eye.disconnect();
-        scanOf(print, 1)
-          .then(async (scan) => {
-            await openPicture(scan.key, scan.pixels);
-            if (!gone) setPicture(scan.key);
-          })
-          .catch(() => undefined);
-      },
-      { rootMargin: "200px" },
-    );
-    if (holder.current) eye.observe(holder.current);
+    scanOf(print, 1)
+      .then(async (scan) => {
+        await openPicture(scan.key, scan.pixels);
+        if (!gone) setPicture(scan.key);
+      })
+      .catch(() => undefined);
     return () => {
       gone = true;
-      eye.disconnect();
     };
-  }, [language]);
+  }, [soon, language]);
 
   useEffect(() => {
     if (!picture) return;
@@ -126,6 +120,7 @@ export function Damage() {
           <p className="lead">Nothing can read a detail that is no longer there. Spoil the print yourself: it is read again each time, and compared with the true numbers.</p>
         </div>
         <div className="damage-picture" data-ltr style={{ aspectRatio: `${print.width} / ${print.height}` }}>
+          <Sketch print={print} />
           <canvas ref={sheet} width={print.width} height={print.height} role="img" aria-label={t("The print, blurred and reduced, with the line that was read from it")} />
           {found && (
             <svg viewBox={`0 0 ${print.width} ${print.height}`} aria-hidden="true">

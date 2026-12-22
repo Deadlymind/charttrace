@@ -4,6 +4,7 @@ import { type PointerEvent, useCallback, useEffect, useRef, useState } from "rea
 import type { Point } from "@/engine/types";
 import { t } from "@/i18n";
 import { firstYear, hatsLost } from "@/prints/prints";
+import { Sketch } from "@/prints/Sketch";
 import { useLocale } from "@/use-locale";
 import { Loupe, type LoupeHandle } from "./Loupe";
 import { type Hats, opening, years } from "./useHats";
@@ -172,6 +173,7 @@ export function Hero({ hats, onOpen, onContinue }: Props) {
         <div className="wide hero-stage">
           <div className="hero-sheets" data-ltr ref={stage} style={{ aspectRatio: `${print.width} / ${tall}` }}>
             <div className="print" style={{ height: `${(print.height / tall) * 100}%` }} onPointerMove={follow} onPointerDown={follow}>
+              <Sketch print={print} />
               <canvas ref={sheet} width={print.width * 2} height={print.height * 2} role="img" aria-label={t("An old print: {title}, {from} to {to}", { title: t(print.title), from: firstYear, to: lastYear })} />
               <i className="corner a" />
               <i className="corner b" />

@@ -1,6 +1,6 @@
 // The fit check: how far the result lies from the drawing it was read from.
 import type { Path } from "./line";
-import { type Point, type Side } from "./types";
+import type { Point } from "./types";
 
 export type Gap = { x: number; line: number; points: number; miss: number };
 export type LineCheck = {
@@ -59,4 +59,3 @@ export function missesAgainst(truth: readonly number[], read: readonly (number |
   return { average: count ? sum / count : 0, largest, at, read: count };
 }
 
-export type { Side };

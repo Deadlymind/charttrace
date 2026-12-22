@@ -31,6 +31,15 @@ export type Series = {
   lying?: boolean;
   /** How soft the edges in the picture are, in pixels. */
   softness?: number;
+  /** Thickness of each bar, in the order of the points, and the line they all stand on. */
+  widths?: readonly number[];
+  base?: number | null;
+  /** Radius of the dots, in pixels. */
+  radius?: number;
+  /** Points were moved, added or deleted by hand. They are then left alone when the axes change. */
+  edited?: boolean;
+  /** Points set by hand that belong to a line are joined up. */
+  joined?: boolean;
 };
 
 export type Digits = number | "auto";
@@ -120,7 +129,7 @@ export function samplePath(path: Path, spacing: Spacing, x: Scale | NoScale, thr
 }
 
 /** Turns found bars into the points of a series. Bars that stand where another series has bars take over their names. */
-export function barPoints(found: Bars, others: readonly Series[]): Pick<Series, "points" | "labels" | "lying" | "softness"> {
+export function barPoints(found: Bars, others: readonly Series[]): Pick<Series, "points" | "labels" | "lying" | "softness" | "widths" | "base"> {
   const points = found.bars.map((bar) => bar.end);
   const along = (point: Point) => (found.upright ? point.x : point.y);
   const gap = points.length > 1 ? Math.min(...points.slice(1).map((point, index) => Math.abs(along(point) - along(points[index])))) : 40;
@@ -132,7 +141,7 @@ export function barPoints(found: Bars, others: readonly Series[]): Pick<Series, 
     }
     return null;
   });
-  return { points, labels, lying: !found.upright, softness: found.softness };
+  return { points, labels, lying: !found.upright, softness: found.softness, widths: found.bars.map((bar) => bar.width), base: found.base };
 }
 
 /** Gives a bar a name. Bars of other series with the same place in the row follow. */
