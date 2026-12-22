@@ -6,6 +6,8 @@ import { convert, inImage, type Point } from "./math";
 import { Field, range } from "./ui";
 
 export const colours = ["#e55217", "#2c5bd7", "#a625ae", "#00765c", "#b92f6f", "#6044b7"];
+const pixelInstructions =
+  "Use the arrow keys to move one pixel. Hold Shift and press an arrow key to move ten pixels. Press Enter to select the pixel.";
 
 type Props = {
   image: HTMLCanvasElement;
@@ -120,7 +122,7 @@ export default function Stage({
           <canvas
             translate="no"
             aria-label={t("Click to trace or use the pixel controls below")}
-            aria-description={t("Arrow keys move one pixel. Hold Shift to move ten pixels. Enter selects.")}
+            aria-description={t(pixelInstructions)}
             tabIndex={0}
             ref={ref}
             width={width}
@@ -170,7 +172,7 @@ export default function Stage({
       </div>
       <details>
         <summary>Enter a pixel position</summary>
-        <p className="muted">Use the arrow keys on the chart to move one pixel, Shift to move ten and Enter to select.</p>
+        <p className="muted" translate="no">{t(pixelInstructions)}</p>
         <div className="row" style={{ marginTop: 10 }}>
           {(["x", "y"] as const).map((k) => (
             <Field key={k} label={k.toUpperCase()}>

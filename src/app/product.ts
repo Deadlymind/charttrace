@@ -1,9 +1,9 @@
 export const product = {
   name: "ChartTrace",
   id: "charttrace",
-  headline: "Recover an approximate data series from a chart image.",
+  headline: "Turn a chart image into a data table.",
   guide:
-    "Set two known values on each axis, then trace points by hand or sample a line by colour. Check the points and save a CSV.",
+    "Set the scale on each axis. Mark points by hand or trace a line by colour. Check the estimates, then export the data as CSV, TSV or JSON.",
   url: "https://charttrace.deadlymind.com",
   color: "#146854",
 } as const;

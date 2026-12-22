@@ -210,7 +210,7 @@ export default function ChartTrace() {
         w, h, p, tolerance, stride, crop ? marks : undefined,
       );
       if (!found.length) {
-        tell("No line found. Click a solid section of the stroke or adjust the tolerance.");
+        tell("No line found. Click a part of the line with a uniform colour or adjust the colour tolerance.");
         return;
       }
       plot(found);
@@ -221,7 +221,7 @@ export default function ChartTrace() {
   return (
     <Work
       title="Digitize a chart"
-      subtitle="Recover approximate X and Y values from a picture of a graph."
+      subtitle="Estimate X and Y values from a chart image."
       actions={
         <>
           <UploadFile accept={images} label="Open chart" onFile={open} />
@@ -261,7 +261,7 @@ export default function ChartTrace() {
               {mode === "Calibrate"
                 ? t("Select " + keys[pick] + " on the " + (pick < 2 ? "horizontal" : "vertical") + " axis. Enter the matching value in Axis references.")
                 : mode === "By colour"
-                  ? t("Click the colour of one line to replace your points. Only use a colour that belongs to one series.")
+                  ? t("Click a line to replace the points in the active series. Choose a colour used by only one series.")
                   : editing === null
                     ? t("Click along the line to add points.")
                     : (
@@ -357,7 +357,7 @@ export default function ChartTrace() {
           <div className="panel stack trace-data">
             <div className="row bench-space">
               <h2 translate="no">{t("Data · {count}", { count: points.length })}</h2>
-              <button type="button" className="btn" disabled={!points.length} onClick={() => plot([])}>Clear</button>
+              <button type="button" className="btn" disabled={!points.length} onClick={() => plot([])}>Clear points</button>
             </div>
             <div className="row">
               <select aria-label="Active series" className="field" style={{ flex: 1, borderInlineStart: "5px solid " + colours[active] }}

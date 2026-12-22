@@ -3,7 +3,7 @@ export const guide = {
   input: "PNG, JPG, WebP",
   output: "CSV, TSV, JSON",
   steps: [
-    "Pick two known positions on each axis and enter the matching values.",
+    "Choose two points on each axis and enter their known values.",
     "Click individual points or choose a line by colour.",
     "Check the estimates against the chart before saving the table.",
   ],
