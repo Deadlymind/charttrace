@@ -28,7 +28,7 @@ export async function readPrint(print: Print, scan: Scan): Promise<Series[]> {
     } else {
       const path = await ask("line", scan.key, { seed, area });
       if (!path) continue;
-      done.push(filled(series, { kind, seed, path }, axes, done));
+      done.push(filled(series, { kind: "line", seed, path }, axes, done));
     }
   }
   return done;
