@@ -51,10 +51,12 @@ const kinds: { [Name in TaskName]: (pixels: Pixels, job: Job<Name>) => Tasks[Nam
     const [sx, sy] = [poor.width / pixels.width, poor.height / pixels.height];
     const place = { left: Math.floor(area.left * sx), top: Math.floor(area.top * sy), right: Math.ceil(area.right * sx), bottom: Math.ceil(area.bottom * sy) };
     const path = followLine(poor, { x: seed.x * sx, y: seed.y * sy }, { area: place });
-    return { pixels: poor, heights: at.map((x) => {
+    const heights = at.map((x) => {
       const height = path && heightAt(path, x * sx);
       return height === null ? null : height / sy;
-    }), ink: path?.ink ?? null };
+    });
+    // The result goes to the page for good. An undamaged picture is the kept one itself, so that gives a copy.
+    return { pixels: poor === pixels ? { ...pixels, data: pixels.data.slice() } : poor, heights, ink: path?.ink ?? null };
   },
 };
 

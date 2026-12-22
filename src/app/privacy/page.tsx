@@ -6,7 +6,7 @@ export const metadata = pageMetadata("/privacy/", "Privacy", "Pictures are read 
 
 export default function Page() {
   return (
-    <article className="wide article privacy">
+    <article className="wide article entries">
       <h1>Privacy</h1>
       <p className="lead">Your charts stay on your device. ChartTrace has no server that could receive them.</p>
       <section>

@@ -1,7 +1,7 @@
 // The main journeys through ChartTrace: the loupe on the home page, and the
 // editor from a picture to the saved numbers. The charts are made up, so every
 // reading is compared with the numbers it was drawn from.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { type Download, expect, type Page, test } from "@playwright/test";
 import { png } from "./samples";
@@ -223,8 +223,32 @@ test.describe("editor", () => {
     expect(name).toBe("Series 1");
     expect(points.length).toBeGreaterThan(20);
     for (const { x, y } of points) expect(Math.abs(y - (320 - wave(x + 80))), `at ${x}`).toBeLessThan(1.5);
-    // One step back leads to the points, the next ones to the chart before.
     expect(problems).toEqual([]);
+  });
+
+  test("finds the axes of every sample and reads the numbers beside them", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await openEditor(page);
+    for (const [title, values] of [
+      ["Hats lost to the wind on Brinmouth Pier", ["1894", "1913", "0", "500"]],
+      ["Umbrellas left on the night train", ["1925", "1936", "0", "120"]],
+      ["Length of beard and length of sermon", ["5", "15", "10", "50"]],
+      ["Rabbits on the vicarage lawn", ["1962", "1972", "1", "10000"]],
+    ] as const) {
+      await page.getByRole("button", { name: "Samples" }).click();
+      await page.getByRole("button", { name: title }).click();
+      await expect(page.locator(".title-field")).toHaveAttribute("placeholder", title);
+      await expect(note(page)).toContainText("read");
+      await page.getByRole("radio", { name: "Axes" }).check();
+      // Without the values: they have to come from the picture.
+      for (const name of ["X₁", "X₂", "Y₁", "Y₂"]) await page.getByRole("textbox", { name: `Value at ${name}` }).fill("");
+      await page.getByRole("button", { name: "Find the axes" }).click();
+      await expect(note(page), title).toContainText("read their numbers", { timeout: 20_000 });
+      const found = [];
+      for (const name of ["X₁", "X₂", "Y₁", "Y₂"]) found.push(await page.getByRole("textbox", { name: `Value at ${name}` }).inputValue());
+      expect(found, title).toEqual(values);
+    }
+    await expect(page.getByRole("checkbox", { name: "Logarithmic Y axis" })).toBeChecked();
   });
 
   test("a picture that arrives while the sample is being read stays on the table", async ({ page }) => {
@@ -240,6 +264,29 @@ test.describe("editor", () => {
     await page.waitForTimeout(3500);
     await expect(page.getByText("720 × 400 px")).toBeVisible();
     await expect(page.locator(".pin")).toHaveCount(4);
+  });
+
+  test("a picture from another app is on the table, not the sample", async ({ page, context, baseURL }) => {
+    await page.goto(new URL("/privacy/", baseURL).href.replace(`//${new URL(baseURL ?? "").hostname}`, "//seedmill.localhost"));
+    const chart = ownChart();
+    const [opened] = await Promise.all([
+      context.waitForEvent("page"),
+      page.evaluate(
+        ({ address, name, type, data }) => {
+          const token = crypto.randomUUID();
+          const file = new File([Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0))], name, { type });
+          const tab = window.open(`${address}?receive=seedmill.${token}`, "_blank");
+          window.addEventListener("message", (event) => {
+            if (event.source === tab && event.data?.token === token && event.data.loadout === "ready") tab?.postMessage({ loadout: "files", token, files: [file] }, new URL(address).origin);
+          });
+        },
+        { address: new URL("/editor/", baseURL).href, name: chart.name, type: chart.mimeType, data: chart.buffer.toString("base64") },
+      ),
+    ]);
+    await expect(opened.getByText("720 × 400 px")).toBeVisible({ timeout: 20_000 });
+    await opened.waitForTimeout(2500);
+    await expect(opened.getByText("720 × 400 px")).toBeVisible();
+    await expect(note(opened)).toContainText("Type in the values");
   });
 
   test("says what is wrong with a file or a click", async ({ page }) => {
@@ -411,29 +458,6 @@ test.describe("on a phone", () => {
     near(await readings(page), hats, 7);
     await shoot(page, "charttrace-phone-home-read");
   });
-});
-
-// For the bench on the desk: the prints exactly as the browser draws them.
-test("keep the scans", async ({ page }) => {
-  test.setTimeout(90_000);
-  await page.setViewportSize(sizes.desktop);
-  await page.goto("/");
-  await settle(page);
-  await expect(page.locator(".piece-result").filter({ hasText: "off on average" })).toHaveCount(4, { timeout: 30_000 });
-  const blur = page.getByRole("spinbutton", { name: "Blur, pixels" });
-  await blur.fill("0");
-  await page.waitForTimeout(1500);
-  for (const [name, place] of [["hats-2", ".print > canvas"], ["umbrellas-2", ".piece-lines canvas"], ["sermons-2", ".piece-dots canvas"], ["biscuits-2", ".piece-bars canvas"], ["rabbits-2", ".piece-log canvas"], ["hats-1", ".damage-picture canvas"]]) {
-    const data = await page.locator(place).evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL("image/png"));
-    writeFileSync(`e2e/.shots/scan-${name}.png`, Buffer.from(data.split(",")[1], "base64"));
-  }
-  const told: string[] = [];
-  for (const strength of [0, 1, 2, 3, 4, 5, 6, 7, 8]) {
-    await blur.fill(String(strength));
-    await page.waitForTimeout(900);
-    told.push(`${strength}: ${await page.locator(".damage-result").textContent()}`);
-  }
-  writeFileSync("e2e/.shots/damage.txt", told.join("\n"));
 });
 
 test("the saved work can be cleared", async ({ page }) => {

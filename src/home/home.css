@@ -1,9 +1,9 @@
 /* The first screen: a title in the margin of the paper, an old print on the grid, its numbers beside and below. */
 .hero-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 880px minmax(0, 1fr);
   align-items: end;
-  gap: 14px 64px;
+  gap: 14px 40px;
   padding-block: 26px 24px;
 }
 .hero-head h1 {
@@ -119,7 +119,7 @@
   background: var(--rim);
   border-radius: 2px 2px 10px 10px;
   transform-origin: 50% 0;
-  transform: rotate(-45deg) translateY(82px);
+  transform: rotate(var(--swing, -45deg)) translateY(82px);
 }
 .loupe-handle::before {
   content: "";
@@ -179,14 +179,27 @@
 }
 
 .hero-side {
-  display: grid;
-  gap: 16px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+}
+.hero-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--rule);
+}
+.hero-foot[data-done] {
+  padding-block: 16px 18px;
+}
+.hero-foot[data-done] > * {
+  flex: 1 1 100%;
 }
 .readings {
   width: 100%;
   border-collapse: collapse;
-  background: var(--paper);
-  border: 1px solid var(--rule);
   font-size: 16px;
   line-height: 22px;
   font-variant-numeric: tabular-nums;
@@ -218,10 +231,6 @@
 .readings td:nth-child(3) {
   color: var(--ink);
 }
-.verdict {
-  background: var(--paper);
-  padding: 2px 0;
-}
 .verdict-line {
   font-family: var(--display);
   font-size: 27px;
@@ -230,14 +239,16 @@
   margin-block-end: 8px;
   text-wrap: balance;
 }
-.hero-side .row {
-  background: var(--paper);
-}
-
 @media (min-width: 1180px) and (max-width: 1359px) {
   .readings th,
   .readings td {
     padding-inline: 10px;
+  }
+  .hero-foot {
+    padding-inline: 10px;
+  }
+  .hero-foot > * {
+    flex: 1 1 100%;
   }
   .verdict-line {
     font-size: 23px;
@@ -247,6 +258,9 @@
   }
 }
 @media (max-width: 1179px) {
+  .hero-head {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
   .hero-stage {
     grid-template-columns: minmax(0, 1fr);
     gap: 32px;
@@ -285,7 +299,7 @@
     margin: -74px 0 0 -74px;
   }
   .loupe-handle {
-    transform: rotate(-45deg) translateY(70px);
+    transform: rotate(var(--swing, -45deg)) translateY(70px);
     height: 90px;
   }
 }
@@ -318,7 +332,7 @@
     width: 15px;
     height: 62px;
     margin-left: -7.5px;
-    transform: rotate(-45deg) translateY(55px);
+    transform: rotate(var(--swing, -45deg)) translateY(55px);
   }
   .corner {
     width: 26px;
@@ -593,11 +607,12 @@
 }
 .take-grid {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  grid-template: "table text" auto "table own" 1fr / minmax(0, 5fr) minmax(0, 7fr);
   gap: 48px 80px;
   align-items: start;
 }
 .take-table {
+  grid-area: table;
   border: 1.5px solid var(--ink);
 }
 .take-tabs {
@@ -644,6 +659,7 @@
   font: 15px / 24px ui-monospace, Menlo, Consolas, "Courier New", monospace;
 }
 .take-text {
+  grid-area: text;
   display: grid;
   gap: 20px;
 }
@@ -651,10 +667,10 @@
   max-width: 34em;
 }
 .take-own {
+  grid-area: own;
   display: grid;
   gap: 12px;
   justify-items: start;
-  margin-block-start: 28px;
   padding-block-start: 30px;
   border-top: 1px solid var(--rule);
 }
@@ -668,10 +684,8 @@
     padding-block: 64px 80px;
   }
   .take-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .take-text {
-    order: -1;
+    grid-template: "text" "table" "own" / minmax(0, 1fr);
+    gap: 32px;
   }
   .take-file {
     height: 300px;

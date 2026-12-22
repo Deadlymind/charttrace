@@ -10,10 +10,12 @@
 
 /* How it works */
 .guide-figure {
-  max-width: 880px;
+  display: grid;
+  grid-template-columns: minmax(0, 880px) minmax(0, 1fr);
+  gap: 40px;
   margin-block: 48px 72px;
 }
-.guide-figure > div {
+.guide-print {
   position: relative;
   background: #f3ead2;
   box-shadow: 1px 2px 0 rgb(42 41 50 / 0.24);
@@ -50,6 +52,37 @@
 }
 .guide-figure .flag text {
   fill: #ffffff;
+}
+.guide-table {
+  width: 100%;
+  height: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.guide-table th,
+.guide-table td {
+  padding: 0 4px;
+  border-bottom: 1px solid var(--rule);
+  font-weight: 400;
+  text-align: end;
+}
+.guide-table th:first-child {
+  text-align: start;
+}
+.guide-table thead th {
+  font-weight: 600;
+}
+.guide-table td {
+  color: var(--blue);
+  font-weight: 600;
+}
+@media (max-width: 1179px) {
+  .guide-figure {
+    grid-template-columns: minmax(0, 880px);
+  }
+  .guide-table {
+    display: none;
+  }
 }
 .guide-steps {
   list-style: none;
@@ -133,67 +166,29 @@ kbd {
   }
 }
 
-/* Questions */
-.faq-list {
-  max-width: 880px;
-  margin-block: 40px 48px;
-  border-bottom: 1px solid var(--rule);
+/* Questions and privacy: what it is about at the side, the text beside it */
+.faq section:first-of-type {
+  margin-block-start: 48px;
 }
-.faq details {
+.faq > .row {
+  padding-block-start: 40px;
   border-top: 1px solid var(--rule);
 }
-.faq summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  min-height: 72px;
-  padding-block: 14px;
-  cursor: pointer;
-  list-style: none;
-}
-.faq summary::-webkit-details-marker {
-  display: none;
-}
-.faq summary h2 {
-  font-size: clamp(22px, 2.1vw, 27px);
-  line-height: 1.2;
-  letter-spacing: 0;
-}
-.faq summary::after {
-  content: "";
-  flex: none;
-  width: 18px;
-  height: 18px;
-  background: linear-gradient(var(--blue), var(--blue)) center / 18px 2.5px no-repeat, linear-gradient(var(--blue), var(--blue)) center / 2.5px 18px no-repeat;
-}
-.faq details[open] summary::after {
-  background: linear-gradient(var(--blue), var(--blue)) center / 18px 2.5px no-repeat;
-}
-.faq details p {
-  max-width: 40em;
-  padding-block-end: 16px;
-}
-.faq details p:last-child {
-  padding-block-end: 30px;
-}
-
-/* Privacy */
-.privacy section {
+.entries section {
   display: grid;
   grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
   gap: 12px 56px;
   padding-block: 34px;
   border-top: 1px solid var(--rule);
 }
-.privacy .lead {
+.entries .lead {
   margin-block-end: 56px;
 }
-.privacy h2 {
+.entries h2 {
   font-size: clamp(24px, 2.3vw, 30px);
   line-height: 1.15;
 }
-.privacy section > :not(h2) {
+.entries section > :not(h2) {
   grid-column: 2;
   max-width: 38em;
 }
@@ -209,10 +204,10 @@ kbd {
   .article {
     padding-block: 36px 72px;
   }
-  .privacy section {
+  .entries section {
     grid-template-columns: minmax(0, 1fr);
   }
-  .privacy section > :not(h2) {
+  .entries section > :not(h2) {
     grid-column: 1;
   }
 }

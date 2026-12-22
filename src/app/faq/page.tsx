@@ -17,6 +17,10 @@ const questions: { question: string; answer: string[] }[] = [
     answer: ["Pie charts, radar charts, maps and charts drawn in perspective. Two series of exactly the same colour that run on top of each other cannot be told apart either: there, set the points by hand."],
   },
   {
+    question: "Can it open a PDF?",
+    answer: ["Not directly. Enlarge the page until the chart fills your screen, take a screenshot and paste it into the editor."],
+  },
+  {
     question: "Does it read the numbers on the axes?",
     answer: ["It tries to. ChartTrace compares the printed digits with those of many typefaces and only fills in the values if at least three of them fit one even scale. Slanted, tiny or handwritten numbers are left to you."],
   },
@@ -32,20 +36,16 @@ const questions: { question: string; answer: string[] }[] = [
 
 export default function Page() {
   return (
-    <article className="wide article faq">
+    <article className="wide article entries faq">
       <h1>FAQ</h1>
-      <div className="faq-list">
-        {questions.map(({ question, answer }, index) => (
-          <details key={question} open={index === 0}>
-            <summary>
-              <h2>{question}</h2>
-            </summary>
-            {answer.map((line) => (
-              <p key={line}>{line}</p>
-            ))}
-          </details>
-        ))}
-      </div>
+      {questions.map(({ question, answer }) => (
+        <section key={question}>
+          <h2>{question}</h2>
+          {answer.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </section>
+      ))}
       <div className="row">
         <a href="/editor/" className="button main">
           Open the editor

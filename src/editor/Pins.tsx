@@ -90,7 +90,7 @@ export function Pins({ axes, view, size, chosen, onMove, onPick, onLook }: Props
         }}
       >
         <span className="pin-tag" data-user-content="">
-          <b>{name}</b> {value}
+          <b>{name}</b> <span className="pin-value">{value}</span>
         </span>
       </button>
     );

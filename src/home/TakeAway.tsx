@@ -26,6 +26,21 @@ export function TakeAway({ hats, onOpen }: { hats: Hats; onOpen: () => void }) {
   return (
     <section className="take">
       <div className="wide take-grid">
+        <div className="take-text">
+          <h2>Take the numbers with you</h2>
+          <p className="lead">This is the file of the hats you have just read. Every chart ends like this: plain numbers for a spreadsheet, a script or a new chart.</p>
+          <div className="row">
+            <button type="button" className="button" onClick={() => save(file(), name, { next: ["chartsnap"] })}>
+              <Download size={18} strokeWidth={1.9} aria-hidden="true" />
+              {saveWords[format]}
+            </button>
+            <button type="button" className="button" onClick={() => copy(text, t("Copied the table"))}>
+              <Copy size={18} strokeWidth={1.9} aria-hidden="true" />
+              Copy
+            </button>
+            {format !== "json" && <SendMenu like={{ name: "table.csv", type: "text/csv" }} make={() => [file()]} className="button" />}
+          </div>
+        </div>
         <div className="take-table">
           <div className="take-tabs" role="radiogroup" aria-label={t("File format")}>
             {formats.map((one) => (
@@ -42,27 +57,12 @@ export function TakeAway({ hats, onOpen }: { hats: Hats; onOpen: () => void }) {
             </pre>
           </section>
         </div>
-        <div className="take-text">
-          <h2>Take the numbers with you</h2>
-          <p className="lead">This is the file of the hats you have just read. Every chart ends like this: plain numbers for a spreadsheet, a script or a new chart.</p>
-          <div className="row">
-            <button type="button" className="button" onClick={() => save(file(), name, { next: ["chartsnap"] })}>
-              <Download size={18} strokeWidth={1.9} aria-hidden="true" />
-              {saveWords[format]}
-            </button>
-            <button type="button" className="button" onClick={() => copy(text, t("Copied the table"))}>
-              <Copy size={18} strokeWidth={1.9} aria-hidden="true" />
-              Copy
-            </button>
-            {format !== "json" && <SendMenu like={{ name: "table.csv", type: "text/csv" }} make={() => [file()]} className="button" />}
-          </div>
-          <div className="take-own">
-            <h3>Now your own chart</h3>
-            <p>Pick a picture, drop it anywhere on this page or paste it from the clipboard.</p>
-            <button type="button" className="button main" onClick={onOpen}>
-              Open a chart
-            </button>
-          </div>
+        <div className="take-own">
+          <h3>Now your own chart</h3>
+          <p>Pick a picture, drop it anywhere on this page or paste it from the clipboard.</p>
+          <button type="button" className="button main" onClick={onOpen}>
+            Open a chart
+          </button>
         </div>
       </div>
     </section>

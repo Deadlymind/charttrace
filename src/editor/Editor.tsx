@@ -179,7 +179,7 @@ export function Editor() {
       </div>
       <div className="middle">
         <p className="note" data-tone={note?.tone} role="status">
-          {work ? (note ? note.words() : advice(work, tool)) : t("Opening the last chart …")}
+          {note ? note.words() : work ? advice(work, tool) : t("Opening the last chart …")}
         </p>
         {work && scales ? (
           <Stage editor={editor} work={work} scales={scales} cross={cross} tracing={tracing} onTracing={(on) => setTracing(on ? 0.9 : 0)} fit={fit} spot={check && check.largest >= 0.5 ? check.worst : null} floating={!large} onScale={setScale} onPin={focusValue} handle={stage} />
@@ -212,7 +212,7 @@ export function Editor() {
               ))}
             </div>
             <div className="tab-panel" id="tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={-1}>
-              {!wide && (tab === "tool" || tab === "numbers") && <SeriesList editor={editor} work={work} />}
+              {!wide && (tab === "numbers" || (tab === "tool" && tool !== "axes")) && <SeriesList editor={editor} work={work} />}
               {tab === "tool" && <Options editor={editor} work={work} scales={scales} onPlace={place} />}
               {tab === "numbers" && <Numbers editor={editor} work={work} scales={scales} onReveal={reveal} />}
               {tab === "check" && <Check editor={editor} work={work} scales={scales} tracing={tracing} onTracing={setTracing} onReveal={reveal} />}

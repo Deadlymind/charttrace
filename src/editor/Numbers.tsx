@@ -141,7 +141,7 @@ export function Numbers({ editor, work, scales, onReveal }: Props) {
       <label className="field-line">
         <span>Significant digits</span>
         <select className="input" value={String(digits)} onChange={(event) => edit((now) => ({ ...now, digits: event.target.value === "auto" ? "auto" : Number(event.target.value) }))}>
-          <option value="auto">{t("As many as the picture shows")}</option>
+          <option value="auto">{t("Automatic")}</option>
           {Array.from({ length: 14 }, (_, index) => index + 2).map((count) => (
             <option key={count} value={count}>
               {count}

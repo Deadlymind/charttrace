@@ -53,6 +53,8 @@ export function useEditor() {
   const [tab, setTab] = useState<Tab>("numbers");
   /** Numbers for everything that is being opened. What was begun earlier must not cover what is already shown. */
   const order = useRef({ begun: 0, shown: 0 });
+  /** The file that is being opened just now. */
+  const opening = useRef<Promise<void>>(Promise.resolve());
 
   const latest = useRef(work);
   useEffect(() => {
@@ -217,22 +219,24 @@ export function useEditor() {
 
   /** Opens whatever a visitor drops here. */
   const openFile = useCallback(
-    async (file: File) => {
+    (file: File): Promise<void> => {
       if (file.size > largestPicture * 1.4) {
         toast.error(t("This file is too large."), { description: t("It has {size}. ChartTrace takes pictures of up to 32 MB.", { size: readableSize(file.size) }) });
-        return;
+        return Promise.resolve();
       }
-      if (file.name.toLowerCase().endsWith(`.${projectEnding}`)) await openProject(file);
-      else await openPicture(file);
+      opening.current = file.name.toLowerCase().endsWith(`.${projectEnding}`) ? openProject(file) : openPicture(file);
+      return opening.current;
     },
     [openPicture, openProject],
   );
 
-  /** Opens a print of the archive and lets the reader read it: all of it, or only the first series. */
+  /**
+   * Opens a print of the archive and lets the reader read it: all of it, or only the first series.
+   * Turn 0 is for a print that nobody asked for. Everything else covers it, and it covers nothing.
+   */
   const openPrint = useCallback(
-    async (id: PrintId, all: boolean) => {
+    async (id: PrintId, all: boolean, turn = begin()) => {
       const print = printOf(id);
-      const turn = begin();
       busy(() => t("Reading {title} …", { title: t(print.title) }));
       const next = pictureFromPrint(id);
       try {
@@ -293,10 +297,11 @@ export function useEditor() {
       const handed = await readKey<Handover>(handoverKey).catch(() => undefined);
       if (handed) await removeKey(handoverKey).catch(() => undefined);
       if (handed && "file" in handed) await openFile(handed.file);
-      else if (handed && "values" in handed) openHats(handed.values);
+      else if (handed) openHats(handed.values);
       else if (isPrintId(sample)) await openPrint(sample, true);
-      // A file from another app may have arrived while this was looked up.
-      else if (!latest.current) await openPrint("umbrellas", false);
+      // A file from another app may be on its way. The sample is only for a table that stays empty.
+      await opening.current;
+      if (!latest.current) await openPrint("umbrellas", false, 0);
     };
     void start();
   }, [draft.ready, openFile, openHats, openPrint]);

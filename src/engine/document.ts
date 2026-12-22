@@ -105,7 +105,10 @@ export function pointsAtValues(path: Path, scale: Scale, values: readonly number
 /** A handy distance between points on this line, in units of X: about two dozen of them, on round values. */
 export function handyStep(path: Path, scale: Scale): number {
   const ends = [pathStart(path), pathEnd(path)].map((x) => readValue(scale, { x, y: heightAt(path, x) ?? 0 }));
-  return roundStep(Math.abs(ends[1] - ends[0]) / 25);
+  const rough = Math.abs(ends[1] - ends[0]) / 25;
+  const above = roundStep(rough);
+  const below = roundStep(above / 2.6);
+  return above / rough < rough / below ? above : below;
 }
 
 /** Sets points along a traced line. Falls back to pixels while X has no scale. */

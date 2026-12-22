@@ -25,13 +25,16 @@ export function Hero({ hats, onOpen, onContinue }: Props) {
   const sheet = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const moving = useRef(0);
+  const opener = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     const pen = sheet.current?.getContext("2d");
     if (scan) pen?.drawImage(scan.canvas, 0, 0);
   }, [scan]);
 
+  /** The visitor always goes first: whatever moves by itself, or is about to, ends here. */
   const stop = useCallback(() => {
+    clearTimeout(opener.current);
     cancelAnimationFrame(moving.current);
     moving.current = 0;
   }, []);
@@ -110,8 +113,7 @@ export function Hero({ hats, onOpen, onContinue }: Props) {
     if (!scan || started.current) return;
     started.current = true;
     if (read) return;
-    const wait = setTimeout(() => glide(0, opening - 1, 1500), 350);
-    return () => clearTimeout(wait);
+    opener.current = setTimeout(() => glide(0, opening - 1, 1500), 350);
   }, [scan, glide, read]);
 
   const placeOf = (event: PointerEvent<HTMLDivElement>): Point => {
@@ -226,40 +228,42 @@ export function Hero({ hats, onOpen, onContinue }: Props) {
                 ))}
               </tbody>
             </table>
-            <div className="verdict" role="status">
-              {done ? (
-                <>
-                  <p className="verdict-line">{t("{average} hats off on average, {largest} at worst.", { average: miss.average.toFixed(1), largest: miss.largest.toFixed(1) })}</p>
-                  <p className="quiet">We made this print up, so we know the true numbers.</p>
-                </>
-              ) : (
-                <p>{t("{read} of {all} years read", { read, all: years })}</p>
-              )}
-            </div>
-            <div className="row">
-              {done ? (
-                <>
-                  <button type="button" className="button" onClick={onContinue}>
-                    Open this in the editor
+            <div className="hero-foot" data-done={done || undefined}>
+              <div className="verdict" role="status">
+                {done ? (
+                  <>
+                    <p className="verdict-line">{t("{average} hats off on average, {largest} at worst.", { average: miss.average.toFixed(1), largest: miss.largest.toFixed(1) })}</p>
+                    <p className="quiet">We made this print up, so we know the true numbers.</p>
+                  </>
+                ) : (
+                  <p>{t("{read} of {all} years read", { read, all: years })}</p>
+                )}
+              </div>
+              <div className="row">
+                {done ? (
+                  <>
+                    <button type="button" className="button" onClick={onContinue}>
+                      Open this in the editor
+                    </button>
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={() => {
+                        stop();
+                        clear();
+                        setLatest(null);
+                        goTo(0);
+                      }}
+                    >
+                      Start again
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="button" disabled={!scan} onClick={() => glide(Math.max(0, heights.indexOf(null)), years - 1, 90 * (years - Math.max(0, heights.indexOf(null))))}>
+                    Read the rest
                   </button>
-                  <button
-                    type="button"
-                    className="link-button"
-                    onClick={() => {
-                      stop();
-                      clear();
-                      setLatest(null);
-                      goTo(0);
-                    }}
-                  >
-                    Start again
-                  </button>
-                </>
-              ) : (
-                <button type="button" className="button" disabled={!scan} onClick={() => glide(Math.max(0, heights.indexOf(null)), years - 1, 90 * (years - Math.max(0, heights.indexOf(null))))}>
-                  Read the rest
-                </button>
-              )}
+                )}
+              </div>
             </div>
           </div>
         </div>

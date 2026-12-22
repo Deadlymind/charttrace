@@ -25,6 +25,9 @@ export function Loupe({ hats, handle, label, now, from, to, onKeyDown }: Props) 
       const { x, y } = at.current;
       holder.style.left = `${(x / print.width) * 100}%`;
       holder.style.top = `${(y / print.height) * 100}%`;
+      // Near the right edge the handle swings to the other side, so that it does not lie over the numbers.
+      const swing = Math.min(1, Math.max(0, (x / print.width - 0.6) / 0.26));
+      holder.style.setProperty("--swing", `${-45 + 90 * swing * swing * (3 - 2 * swing)}deg`);
       if (!scan) return;
       const size = canvas.clientWidth;
       const dense = Math.min(3, window.devicePixelRatio || 1);

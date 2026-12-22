@@ -137,13 +137,21 @@ function longLines(view: View): { lines: Line[]; slope: number; faint: number } 
   const peaks = lines.filter((line) => !lines.some((other) => other !== line && Math.abs(other.at - line.at) <= reach && (other.strength > line.strength || (other.strength === line.strength && other.at < line.at))));
   const exact = peaks.flatMap((line) => {
     const placeAt = (a: number) => Math.round(line.at + (a - length / 2) * slope);
-    /** The strongest of three neighbouring rows, averaged over a few pixels, so that dust does not count. */
+    /** All ink in one row. It has a sign: lines are darker than what is around them, or lighter. */
+    const inkIn = (c: number) => {
+      let sum = 0;
+      for (let block = Math.round(line.from / size); block < Math.round(line.to / size); block += 1) sum += profile[block][placeIn(block, c)] ?? 0;
+      return sum;
+    };
+    const peak = [0, -1, 1].map((off) => line.at + off).reduce((most, one) => (Math.abs(inkIn(one)) > Math.abs(inkIn(most)) ? one : most));
+    const own = inkIn(peak);
+    /** The strongest of three neighbouring rows, averaged over a few pixels, so that dust does not count. The inside of a 0 is no ink. */
     const solid = (a: number, spread: number) => {
       let strongest = 0;
       for (let off = -1; off <= 1; off += 1) {
         let sum = 0;
         for (let near = a - spread; near <= a + spread; near += 1) if (near >= 0 && near < length) sum += thin(view, near, placeAt(near) + off);
-        strongest = Math.max(strongest, Math.abs(sum) / (2 * spread + 1));
+        strongest = Math.max(strongest, (sum * Math.sign(own)) / (2 * spread + 1));
       }
       return strongest;
     };
@@ -158,28 +166,48 @@ function longLines(view: View): { lines: Line[]; slope: number; faint: number } 
     if (inked < count * 0.45) return [];
     // The middle lies between pixels.
     let [weight, moment] = [0, 0];
-    for (let c = line.at - reach; c <= line.at + reach; c += 1) {
-      let sum = 0;
-      for (let block = Math.round(line.from / size); block < Math.round(line.to / size); block += 1) sum += profile[block][placeIn(block, c)] ?? 0;
-      weight += Math.abs(sum);
-      moment += Math.abs(sum) * (c + 0.5);
+    // Outwards from the peak, as far as this line goes: the next line, or the light gap before it, has no weight.
+    for (const way of [-1, 1]) {
+      for (let c = way < 0 ? peak : peak + 1; Math.abs(c - line.at) <= reach; c += way) {
+        const sum = inkIn(c);
+        if (sum > 0 !== own > 0 || Math.abs(sum) < Math.abs(own) * 0.12) break;
+        weight += Math.abs(sum);
+        moment += Math.abs(sum) * (c + 0.5);
+      }
     }
     // The ends, to the pixel: from the middle outwards until the ink stops for good.
     const spread = noise > 0.25 ? 3 : 1;
+    const long = Math.max(24, length * 0.05);
     const end = (from: number, way: 1 | -1) => {
-      let lastInk = from;
+      /** Stretches of ink on the way out, each with the hole before it. */
+      const pieces = [{ start: from, stop: from, hole: 0 }];
       let hole = 0;
-      /** The last ink before the latest hole, and where the ink went on. */
-      let [before, again] = [from, from];
       for (let a = from; a >= 0 && a < length && hole < Math.max(12, size * 2); a += way) {
         if (solid(a, spread) >= Math.max(3, line.strength * 0.3)) {
-          if (hole >= 4) [before, again] = [lastInk, a];
-          lastInk = a;
+          if (hole >= 4) pieces.push({ start: a, stop: a, hole });
+          else pieces[pieces.length - 1].stop = a;
           hole = 0;
         } else if (empty(view, a, placeAt(a))) hole += 1;
       }
-      // A short piece behind a hole is the number under the line, not the line.
-      const stop = before !== from && Math.abs(lastInk - again) < Math.max(24, length * 0.05) ? before : lastInk;
+      const sizeOf = (piece: (typeof pieces)[number]) => Math.abs(piece.stop - piece.start) + 1;
+      /** A long number beside the line is as long as a piece of line, but it has holes all along. */
+      const isLine = (piece: (typeof pieces)[number]) => {
+        if (sizeOf(piece) < long) return false;
+        let ink = 0;
+        for (let a = Math.min(piece.start, piece.stop); a <= Math.max(piece.start, piece.stop); a += 1) if (solid(a, 0) >= Math.max(4, line.strength * 0.3)) ink += 1;
+        return ink >= sizeOf(piece) * 0.75;
+      };
+      // Short pieces behind a hole are digits as well, unless the whole line is made of dashes.
+      const dashed = sizeOf(pieces[0]) < long;
+      let last = 0;
+      for (let next = 1; next < pieces.length; next += 1) {
+        const dash = median(pieces.slice(0, next).map(sizeOf));
+        const gap = Math.max(pieces[1].hole, ...pieces.slice(1, next).map((piece) => piece.hole));
+        const another = dashed && sizeOf(pieces[next]) >= dash * 0.35 && pieces[next].hole <= gap * 1.6 + 2;
+        if (!another && !isLine(pieces[next])) break;
+        last = next;
+      }
+      const { stop } = pieces[last];
       // The average over a few pixels reaches one pixel too far.
       return stop === from ? stop : stop - way;
     };

@@ -855,7 +855,9 @@
   border-width: 0 0 2px 2px;
 }
 .axes-cross .button {
-  max-width: calc(100% - 16px);
+  max-width: calc(100% - 10px);
+  padding-inline: 10px;
+  gap: 7px;
   white-space: normal;
   line-height: 1.25;
 }
@@ -1304,6 +1306,12 @@
     gap: 0;
     padding: 0;
     font-size: 0;
+  }
+}
+/* On a small chart the flags carry only their names. The values stand in the fields below. */
+@media (max-width: 619px) {
+  .pin-value {
+    display: none;
   }
 }
 /* A phone on its side has no height to give away. */

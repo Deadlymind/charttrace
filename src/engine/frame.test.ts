@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { addNoise, drawBox, drawLine, sheet } from "./drawing";
+import { addNoise, drawBox, drawDot, drawLine, sheet } from "./drawing";
 import { findAxes } from "./frame";
 import type { Pixels, Point, Rgb } from "./types";
 
@@ -77,4 +77,38 @@ test("no straight lines, no axes", () => {
   expect(findAxes(pixels)).toBeNull();
   expect(findAxes(sheet(500, 400))).toBeNull();
   expect(findAxes(sheet(20, 20))).toBeNull();
+});
+
+test("long numbers beside the grid lines are not part of them", () => {
+  const paper: Rgb = [238, 243, 234];
+  const pixels = sheet(1120, 880, paper);
+  const rows = [140, 293, 446, 599, 752];
+  for (const y of rows) drawBox(pixels, 148, y - 1.3, 1048, y + 1.3, [126, 171, 134]);
+  for (let x = 148; x <= 1048; x += 90) drawBox(pixels, x - 0.7, 140, x + 0.7, 752, [159, 195, 164]);
+  // Five zeros at the top, one at the foot. They end sixteen pixels before the line.
+  rows.forEach((y, index) => {
+    for (let digit = 0; digit < 5 - index; digit += 1) {
+      drawDot(pixels, 124 - digit * 16, y, 7.5, [37, 48, 43]);
+      drawDot(pixels, 124 - digit * 16, y, 4, paper);
+    }
+  });
+  addNoise(pixels, 4.5);
+  const marks = findAxes(pixels)?.marks.y.map((mark) => mark.y) ?? [];
+  expect(marks).toHaveLength(5);
+  rows.forEach((y, index) => {
+    expect(Math.abs(marks[4 - index] - y)).toBeLessThan(0.7);
+  });
+});
+
+test("close grid lines keep their places", () => {
+  // Four decades: the light gaps between the lines must not pull them together.
+  const pixels = sheet(1120, 880, [238, 243, 234]);
+  const values = [1, 10, 100, 1000].flatMap((ten) => [1, 2, 3, 4, 5, 6, 7, 8, 9].map((times) => ten * times));
+  const rows = [...values, 10000].map((value) => 752 - Math.log10(value) * 153);
+  for (const y of rows) drawBox(pixels, 148, y - 0.5, 1048, y + 0.5, [159, 195, 164]);
+  for (let x = 148; x <= 1048; x += 90) drawBox(pixels, x - 0.7, 140, x + 0.7, 752, [159, 195, 164]);
+  const marks = findAxes(pixels)?.marks.y.map((mark) => mark.y) ?? [];
+  expect(marks.length).toBeGreaterThan(24);
+  // Lines seven pixels apart are taken for one. All others stay where they are.
+  for (const mark of marks) expect(Math.min(...rows.map((y) => Math.abs(y - mark)))).toBeLessThan(2.1);
 });
