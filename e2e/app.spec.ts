@@ -20,6 +20,13 @@ const near = (read: number[], truth: number[], slack: number) => {
 };
 const readings = async (page: Page) => (await page.locator(".readings tbody td:nth-child(2)").allTextContents()).map(Number);
 
+/** Whether one part of the page lies over another. */
+async function covers(page: Page, upper: string, lower: string): Promise<boolean> {
+  const [a, b] = await Promise.all([upper, lower].map((one) => page.locator(one).first().boundingBox()));
+  if (!a || !b) throw Error(`${upper} or ${lower} is not there`);
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
 /** Opens the home page and waits until the loupe can be moved. */
 async function openHome(page: Page) {
   await page.goto("/");
@@ -246,6 +253,9 @@ test.describe("editor", () => {
     expect(rows.slice(0, 2).map(([name, x]) => `${name} ${x}`)).toEqual(['"Black" 1925', '"Black" 1926']);
     near(rows.filter(([name]) => name === '"Black"').map(([, , y]) => Number(y)), black, 0.4);
     near(rows.filter(([name]) => name === '"Red"').map(([, , y]) => Number(y)), red, 0.4);
+    await expect(page.locator(".k-toast")).toBeVisible();
+    await settle(page);
+    for (const part of [".stage-bar", ".panel", ".export"]) expect(await covers(page, ".k-toast", part), `the message covers ${part}`).toBe(false);
     await shoot(page, "charttrace-saved");
 
     await page.getByRole("combobox", { name: "Arrangement of the table" }).selectOption("columns");
@@ -594,6 +604,9 @@ test.describe("on a phone", () => {
     await shoot(page, "charttrace-phone-axes");
     const lines = (await textOf(await saved(page, "Save CSV"))).split("\r\n");
     near(lines.slice(13).map((line) => Number(line.split(",")[2])), red, 0.4);
+    await settle(page);
+    expect(await covers(page, ".k-toast", ".export")).toBe(false);
+    await shoot(page, "charttrace-phone-saved");
     expect(problems).toEqual([]);
   });
 
@@ -614,6 +627,49 @@ test.describe("on a phone", () => {
     expect(await overflow(page)).toEqual([]);
     await shoot(page, "charttrace-phone-home-read");
   });
+});
+
+test.describe("without a connection", () => {
+  test.use({ serviceWorkers: "allow" });
+  test("still reads a chart in the background", async ({ page, context }) => {
+    await page.goto("/editor/");
+    await page.waitForFunction(() => document.documentElement.dataset.offline === "ready", undefined, { timeout: 50_000 });
+    await context.setOffline(true);
+    await openEditor(page);
+    const place = await umbrellaAt(page, 1926.5, 26.5);
+    await page.mouse.click(place.x, place.y);
+    await expect(note(page)).toContainText("Read 12 points along the line");
+    // Not by the page itself, which would stand still meanwhile.
+    expect(page.workers()).toHaveLength(1);
+  });
+});
+
+test("work that was changed in two tabs is not lost", async ({ page }) => {
+  const name = (tab: Page) => tab.getByRole("textbox", { name: "Series name" }).first();
+  await openEditor(page);
+  const second = await page.context().newPage();
+  await openEditor(second);
+  await second.waitForTimeout(1300);
+  await name(page).fill("First tab");
+  await page.waitForTimeout(1300);
+  await name(second).fill("Second tab");
+  await second.waitForTimeout(1300);
+  await second.close();
+  // The next visit begins with the later one and offers the other.
+  await openEditor(page);
+  await expect(name(page)).toHaveValue("Second tab");
+  await page.getByRole("button", { name: "Show the other one" }).click();
+  await expect(name(page)).toHaveValue("First tab");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(name(page)).toHaveValue("Second tab");
+  // Clearing leaves neither of them behind.
+  await page.waitForTimeout(1300);
+  await page.goto("/privacy/");
+  await page.getByRole("button", { name: "Clear saved work" }).click();
+  await expect(page.getByText("There is no saved chart in this browser.")).toBeVisible();
+  await page.goto("/editor/");
+  await expect(note(page)).toContainText("One series has been read");
+  await expect(page.getByRole("button", { name: "Show the other one" })).toHaveCount(0);
 });
 
 test("the saved work can be cleared", async ({ page }) => {

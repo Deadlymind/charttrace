@@ -8,6 +8,26 @@
   font-size: 16px;
 }
 
+/* Messages float over the picture: above the bar at its foot, and never over the numbers or the way out. */
+:root:has(.desk) {
+  --k-toast-bottom: 62px;
+}
+@media (min-width: 940px) {
+  :root:has(.desk) .k-toasts {
+    inset-inline: 84px 384px;
+  }
+}
+@media (min-width: 940px) and (max-width: 1179px) {
+  :root:has(.desk) .k-toasts {
+    inset-inline: 76px 344px;
+  }
+}
+@media (max-width: 939px) {
+  :root:has(.desk) {
+    --k-toast-bottom: 76px;
+  }
+}
+
 /* Title and files */
 .desk-bar {
   grid-area: bar;
@@ -1365,6 +1385,9 @@
   }
   .export {
     position: static;
+  }
+  :root:has(.desk) {
+    --k-toast-bottom: 16px;
   }
 }
 /* A finger needs more room than the label shows. */

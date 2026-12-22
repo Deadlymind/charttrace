@@ -281,21 +281,28 @@ export function useEditor() {
   );
 
   // First what another page handed over, then the draft, then something to try.
+  const begun = useRef(false);
   const draft = useDraft<Saved>(
     draftName,
     useMemo(() => (work ? { work, look } : null), [work, look]),
     (saved) => {
-      if (!saved?.work?.picture || latest.current) return;
+      // While the page opens, a picture that was chosen in the meantime goes first.
+      if (!saved?.work?.picture || (latest.current && !begun.current)) return;
+      const { kind, points } = activeOf(saved.work);
+      const view = points.length ? ({ tool: kind, tab: "numbers" } as const) : ({ tool: "axes", tab: "tool" } as const);
+      if (begun.current) {
+        // The version of another tab, which the visitor has just asked for. Undo leads back.
+        if (show(saved.work, { turn: begin(), look: saved.look, ...view })) setNote(null);
+        return;
+      }
       reset(saved.work);
       latest.current = saved.work;
       if (saved.look) setLook(saved.look);
-      const begunWork = activeOf(saved.work).points.length > 0;
-      setTool(begunWork ? activeOf(saved.work).kind : "axes");
-      setTab(begunWork ? "numbers" : "tool");
+      setTool(view.tool);
+      setTab(view.tab);
     },
     version,
   );
-  const begun = useRef(false);
   useEffect(() => {
     if (!draft.ready || begun.current) return;
     begun.current = true;

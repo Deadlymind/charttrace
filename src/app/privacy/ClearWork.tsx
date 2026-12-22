@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { t } from "@/i18n";
 import { readKey, removeKey, toast } from "@/kit";
+import { asideOf } from "@/kit/keep";
 import { draftName, handoverKey } from "@/editor/handover";
 import { useLocale } from "@/use-locale";
 
@@ -17,7 +18,8 @@ export function ClearWork() {
   }, []);
   const clear = async () => {
     try {
-      await Promise.all([removeKey(draftName), removeKey(handoverKey)]);
+      // The second one is the version of another tab, if there was one.
+      await Promise.all([draftName, asideOf(draftName), handoverKey].map(removeKey));
       setSaved(null);
       toast.success(t("Cleared the saved work"));
     } catch {
