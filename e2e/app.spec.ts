@@ -572,3 +572,61 @@ test("the saved work can be cleared", async ({ page }) => {
   await expect(page.getByText("There is no saved chart in this browser.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Clear saved work" })).toBeDisabled();
 });
+
+/** Every text on the page, two fifths longer, as if it were in another language. */
+async function longerWords(page: Page): Promise<Record<string, string>> {
+  const texts = await page.evaluate(() => {
+    const found = new Set<string>();
+    const add = (text: string | null) => found.add((text ?? "").replace(/\s+/g, " ").trim());
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) add(node.nodeValue);
+    for (const one of document.querySelectorAll("[aria-label], [title], [placeholder]")) for (const name of ["aria-label", "title", "placeholder"]) add(one.getAttribute(name));
+    return [...found];
+  });
+  const longer = (text: string) => text.replace(/\p{L}{4,}/gu, (word) => word + word.slice(-Math.ceil(word.length * 0.4)));
+  return Object.fromEntries(texts.filter((text) => /\p{L}{4,}/u.test(text)).map((text) => [text, longer(text)]));
+}
+
+test("longer languages and other screens have room", async ({ page }) => {
+  test.slow();
+  const words: Record<string, string> = {};
+  for (const route of ["/", "/guide/", "/faq/", "/privacy/"]) {
+    await page.goto(route);
+    await settle(page);
+    Object.assign(words, await longerWords(page));
+  }
+  await openEditor(page);
+  Object.assign(words, await longerWords(page));
+  for (const name of ["Line", "Check", "Curve"]) {
+    await page.getByRole("tab", { name }).click();
+    Object.assign(words, await longerWords(page));
+  }
+  await page.getByRole("radio", { name: "Axes" }).check();
+  Object.assign(words, await longerWords(page));
+  await page.route("**/locales/de.json*", (route) => route.fulfill({ json: words }));
+  const wide: string[] = [];
+  const look = async (name: string, shot?: string) => {
+    await page.waitForTimeout(150);
+    for (const found of await overflow(page)) wide.push(`${name}: ${found}`);
+    if (shot) await shoot(page, shot);
+  };
+  for (const [name, width, height] of [["small", 360, 740], ["tall", 768, 1024], ["low", 1280, 720], ["wide", 1024, 768]] as const) {
+    await page.setViewportSize({ width, height });
+    for (const [route, title] of [["/", "home"], ["/guide/", "guide"]] as const) {
+      await page.goto(`${route}?lang=de`);
+      await page.waitForFunction(() => document.documentElement.lang === "de");
+      await settle(page);
+      await look(`${title} ${name}`, route === "/" ? `charttrace-long-home-${name}` : undefined);
+    }
+    await page.goto("/editor/?lang=de");
+    await expect(page.locator(".series-count").first()).toBeVisible();
+    await settle(page);
+    for (const index of [0, 1, 2, 3]) {
+      await page.getByRole("tab").nth(index).click();
+      await look(`editor ${name} ${index}`, index === 3 || (index === 0 && name === "small") ? `charttrace-long-editor-${name}-${index}` : undefined);
+    }
+    await page.locator(".rail input").first().check();
+    await look(`axes ${name}`, name === "low" ? "charttrace-long-axes" : undefined);
+  }
+  expect(wide).toEqual([]);
+});
