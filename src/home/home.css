@@ -23,9 +23,26 @@
   padding-inline: 26px;
   font-size: 18px;
 }
+/* The column begins where the table below begins. A longer label reaches out of it towards the title, on one line. */
+@media (min-width: 1180px) {
+  .hero-open {
+    justify-self: end;
+    width: max-content;
+    min-width: 100%;
+  }
+  .hero-open .button {
+    white-space: nowrap;
+  }
+  .hero-open .quiet {
+    width: 0;
+    min-width: 100%;
+  }
+}
+/* At the end of the line the loupe reaches past a narrow screen. That must not make the page wider. */
 .hero-graph {
   border-top: 1px solid var(--rule);
   padding-block: 31px 80px;
+  overflow-x: clip;
 }
 .hero-stage {
   display: grid;

@@ -656,13 +656,17 @@
 .tabs {
   flex: none;
   display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
   padding-inline: 12px;
   border-bottom: 1px solid var(--rule);
 }
-.tabs button {
-  flex: 1 1 auto;
+/* Longer words get their room from the space around them. They are never broken. */
+.tabs button[role="tab"] {
+  flex: 1 0 auto;
   min-height: 46px;
-  padding: 6px 8px;
+  padding: 6px 4px;
+  white-space: nowrap;
   border: 0;
   border-bottom: 3px solid transparent;
   border-top: 3px solid transparent;
@@ -672,6 +676,9 @@
 }
 .tabs button:hover {
   color: var(--ink);
+}
+.tabs button:focus-visible {
+  outline-offset: -4px;
 }
 .tabs button[aria-selected="true"] {
   border-bottom-color: var(--blue);
@@ -1249,9 +1256,6 @@
   }
   .tabs {
     padding-inline: 4px;
-  }
-  .tabs button {
-    min-height: 46px;
   }
   .tab-panel {
     flex: 1 0 auto;

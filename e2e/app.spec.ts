@@ -571,6 +571,8 @@ test.describe("on a phone", () => {
     await touch("touchEnd", to);
     await expect(page.locator(".verdict")).toContainText("hats off on average");
     near(await readings(page), hats, 2);
+    // At the last year half of the loupe is outside of the screen. The page must not grow by that.
+    expect(await overflow(page)).toEqual([]);
     await shoot(page, "charttrace-phone-home-read");
   });
 });

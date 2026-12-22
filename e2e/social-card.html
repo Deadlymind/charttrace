@@ -19,7 +19,6 @@
   .card-text {
     width: 456px;
     height: 372px;
-    font-family: var(--display);
     font-size: 57px;
     font-weight: 600;
     line-height: 1.14;
@@ -30,10 +29,14 @@
     display: flex;
     align-items: center;
     gap: 18px;
-    font-family: var(--display);
     font-size: 40px;
     font-weight: 600;
     line-height: 1;
+  }
+  /* The page sets paragraphs in some languages in the typeface for text. */
+  .card .card-text,
+  .card .card-name {
+    font-family: var(--display) !important;
   }
   .card-print {
     display: block;

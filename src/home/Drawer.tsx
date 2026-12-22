@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readingsOf, scalesOf, type Series } from "@/engine/document";
+import { heightAt } from "@/engine/line";
+import type { Point } from "@/engine/types";
 import { plural, t } from "@/i18n";
 import { axesOf, type Print, printOf } from "@/prints/prints";
 import { type Miss, missOf, readPrint } from "@/prints/read";
@@ -10,6 +12,23 @@ import { useLocale } from "@/use-locale";
 import { useSoon } from "./useSoon";
 
 type Result = { series: Series[]; miss: Miss; scale: number };
+
+/** Places for a figure beside its point: above it, then below, then a little aside. */
+const spots = [[0, -9], [0, 21], [-13, -8], [13, -8], [13, 20], [-13, 20]] as const;
+
+/** The first of them that no line runs through. */
+function spotFor({ x, y }: Point, { series, scale }: Result): Point | null {
+  const free = (left: number, foot: number) =>
+    series.every(({ path }) => {
+      if (!path) return true;
+      return [-14, -7, 0, 7, 14].every((aside) => {
+        const height = heightAt(path, (left + aside) * scale);
+        return height === null || height / scale < foot - 16 || height / scale > foot + 4;
+      });
+    });
+  const spot = spots.find(([aside, down]) => free(x + aside, y + down));
+  return spot ? { x: x + spot[0], y: y + spot[1] } : null;
+}
 
 /** What the reader found, in red pencil on the print. */
 function Pencil({ print, result }: { print: Print; result: Result }) {
@@ -31,12 +50,13 @@ function Pencil({ print, result }: { print: Print; result: Result }) {
             );
           }
           // Several lines leave no room for all figures: every third is enough to show whose they are.
-          const written = print.series.length === 1 || at % 3 === index;
+          const lone = print.series.length === 1;
+          const spot = lone ? { x: x - 6, y: y - 9 } : at % 3 === index ? spotFor({ x, y }, result) : null;
           return (
             <g key={`${x} ${y}`}>
               <path d={`M${x - 4.5} ${y}h9M${x} ${y - 4.5}v9`} />
-              {written && (
-                <text x={print.logs[1] ? x - 6 : x} y={y - 9} textAnchor={print.logs[1] ? "end" : "middle"}>
+              {spot && (
+                <text x={spot.x} y={spot.y} textAnchor={lone ? "end" : "middle"}>
                   {text}
                 </text>
               )}

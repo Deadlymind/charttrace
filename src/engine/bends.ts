@@ -7,7 +7,10 @@ import { polynomial } from "./squares";
 /** A straight line through some columns. `rest` is how far they lie from it, measured square to it. */
 type Stroke = { slope: number; at: (column: number) => number; rest: number };
 
-/** A corner, counted in columns: 2.5 lies between the columns 2 and 3. */
+/** Two strokes and the place where they meet, counted in columns: 2.5 lies between the columns 2 and 3. */
+type Corner = { before: Stroke; after: Stroke; at: number };
+
+/** A corner as the line has it. */
 type Bend = { at: number; height: number };
 
 /** The straight line through the columns from `from` to `to`, by least squares. */
@@ -40,18 +43,35 @@ function curve(heights: readonly number[], columns: readonly number[], degree: n
   return found && { at: found.at, left: columns.reduce((sum, column) => sum + (heights[column] - found.at(column)) ** 2, 0) };
 }
 
-/** Columns that are looked at on one side. The most that lie on a straight line win. */
-const lengths = [36, 26, 18, 13, 9, 6];
-const shortest = lengths[lengths.length - 1];
-/** Strokes that leave more over than this are not straight. */
-const uneven = 0.4;
-/** How far a middle may be off by the dust in the picture alone. */
-const play = 0.35;
+/** What counts as long and as straight. All of it grows with the stroke: a large scan is read like a small one. */
+type Measure = {
+  /** Columns around a corner that say nothing about the line. */
+  margin: number;
+  /** One pixel in a picture whose strokes are up to five pixels thick. */
+  unit: number;
+  /** Columns that are looked at on one side. */
+  lengths: readonly number[];
+  /** Strokes that leave more over than this are not straight. */
+  uneven: number;
+  /** How far a middle may be off by the dust in the picture alone. */
+  play: number;
+  thickness: number;
+};
+
+function measureFor(thickness: number): Measure {
+  const unit = Math.max(1, thickness / 5);
+  return { margin: Math.ceil(thickness / 2 + 1), unit, lengths: [36, 26, 18, 13, 9, 6].map((long) => Math.round(long * unit)), uneven: 0.4 * unit, play: 0.35 * unit, thickness };
+}
 
 const span = (from: number, count: number) => Array.from({ length: count }, (_, index) => from + index);
 
+/** How far off a stroke is likely to be where it leaves its columns: many of them help, a neighbouring corner among them does not. */
+const doubt = (rest: number, long: number, unit: number) => Math.hypot(rest, 0.04 * unit) / Math.sqrt(long);
+
 /** The corner at a column, if two straight strokes meet there. */
-function cornerAt(heights: readonly number[], column: number, margin: number): { before: Stroke; after: Stroke; at: number } | null {
+function cornerAt(heights: readonly number[], column: number, { margin, unit, lengths, uneven }: Measure): Corner | null {
+  let best: Corner | null = null;
+  let least = Number.POSITIVE_INFINITY;
   for (const long of lengths) {
     const [from, to] = [column - margin - long, column + margin + long];
     if (from < 0 || to >= heights.length) continue;
@@ -61,16 +81,20 @@ function cornerAt(heights: readonly number[], column: number, margin: number): {
     const turn = before.slope - after.slope;
     if (Math.abs(turn) < 0.15) continue;
     const at = column + (after.at(column) - before.at(column)) / turn;
-    if (Math.abs(at - column) > margin + 2) continue;
+    if (Math.abs(at - column) > margin + 2 * unit) continue;
     // A round curve is followed as it is.
     const round = curve(heights, [...span(from, long), ...span(column + margin + 1, long)], 3);
-    if (round && leftBy(before, long) + leftBy(after, long) < 0.4 * round.left) return { before, after, at };
+    if (!round || leftBy(before, long) + leftBy(after, long) >= 0.4 * round.left) continue;
+    const loose = doubt(Math.hypot(before.rest, after.rest), long, unit);
+    if (loose >= least) continue;
+    least = loose;
+    best = { before, after, at };
   }
-  return null;
+  return best;
 }
 
 /** Puts the columns at the first or the last end of a line where the columns further in are heading. */
-function mendEnd(heights: number[], margin: number, thickness: number, way: 1 | -1, corner: number): void {
+function mendEnd(heights: number[], { margin, unit, lengths, uneven, play, thickness }: Measure, way: 1 | -1, corner: number): void {
   const edge = way > 0 ? 0 : heights.length - 1;
   const room = Math.floor(Math.abs(corner - edge)) - margin;
   const reach = (count: number) => {
@@ -78,19 +102,22 @@ function mendEnd(heights: number[], margin: number, thickness: number, way: 1 | 
     return [Math.min(near, far), Math.max(near, far)] as const;
   };
   let line: { at: (column: number) => number } | null = null;
+  let least = Number.POSITIVE_INFINITY;
   for (const long of lengths) {
     if (long > room) continue;
     const [from, to] = reach(long);
     const stroke = straight(heights, from, to);
     if (stroke.rest > uneven) continue;
     const round = curve(heights, span(from, long), 2);
-    if (round && leftBy(stroke, long) > 1.6 * round.left + 0.003 * long) continue;
+    if (round && leftBy(stroke, long) > 1.6 * round.left + 0.003 * unit ** 2 * long) continue;
+    const loose = doubt(stroke.rest, long, unit);
+    if (loose >= least) continue;
+    least = loose;
     line = stroke;
-    break;
   }
-  if (!line && room >= 9) {
-    const [from] = reach(Math.min(12, room));
-    line = curve(heights, span(from, Math.min(12, room)), 2);
+  if (!line && room >= 9 * unit) {
+    const long = Math.min(Math.round(12 * unit), room);
+    line = curve(heights, span(reach(long)[0], long), 2);
   }
   if (!line) return;
   const { at } = line;
@@ -109,8 +136,9 @@ function mendEnd(heights: number[], margin: number, thickness: number, way: 1 | 
  * corner its middle says nothing about the line.
  */
 export function sharpen(heights: number[], thickness: number): Bend[] {
-  const margin = Math.ceil(thickness / 2 + 1);
-  const reach = margin + shortest;
+  const measure = measureFor(thickness);
+  const { margin, unit, lengths, play } = measure;
+  const reach = margin + lengths[lengths.length - 1];
   const turns = heights.map((_, column) => {
     if (column < reach || column + reach >= heights.length) return 0;
     return Math.abs(straight(heights, column - reach, column - margin - 1).slope - straight(heights, column + margin + 1, column + reach).slope);
@@ -121,12 +149,12 @@ export function sharpen(heights: number[], thickness: number): Bend[] {
     if (turn < 0.15 || span(1, margin).some((step) => turns[column - step] > turn || turns[column + step] >= turn)) continue;
     // The turn is steepest somewhere near the corner. The strokes tell where they really meet.
     let place = column;
-    let found = cornerAt(heights, place, margin);
+    let found = cornerAt(heights, place, measure);
     for (let round = 0; round < 3 && found && Math.round(found.at) !== place; round += 1) {
       place = Math.round(found.at);
-      found = cornerAt(heights, place, margin);
+      found = cornerAt(heights, place, measure);
     }
-    if (!found || Math.abs(found.at - place) > 1) continue;
+    if (!found || Math.abs(found.at - place) > unit) continue;
     const { before, after, at } = found;
     if (bends.length && at - bends[bends.length - 1].at < margin) continue;
     const from = Math.max(0, Math.ceil(at - margin));
@@ -140,8 +168,8 @@ export function sharpen(heights: number[], thickness: number): Bend[] {
     bends.push({ at, height: before.at(at) });
   }
   if (heights.length > 2 * reach) {
-    mendEnd(heights, margin, thickness, 1, bends[0]?.at ?? heights.length);
-    mendEnd(heights, margin, thickness, -1, bends[bends.length - 1]?.at ?? -1);
+    mendEnd(heights, measure, 1, bends[0]?.at ?? heights.length);
+    mendEnd(heights, measure, -1, bends[bends.length - 1]?.at ?? -1);
   }
   return bends;
 }

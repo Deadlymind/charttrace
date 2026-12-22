@@ -83,6 +83,15 @@ test("reads the points a line was drawn from, not the rounded ink beside them", 
   }
 });
 
+test("reads a large scan as closely as a small one", () => {
+  const steep = [40, 60, 52, 150, 300, 430, 260, 210, 330, 300, 170, 90, 120].map((y, index) => ({ x: (90 + index * 70) * 4, y: (480 - y) * 4 }));
+  const pixels = sheet(4000, 2160);
+  drawLine(pixels, steep, 16, ink);
+  const path = follow(pixels, { x: 1200, y: heightOn(steep, 1200) }, { area: wholeArea(pixels) });
+  expect(path.bends).toHaveLength(11);
+  for (const point of steep) expect(Math.abs((heightAt(path, point.x) ?? 1e9) - point.y)).toBeLessThan(0.35 * 4);
+});
+
 test("a round curve has no corners", () => {
   for (const [height, long] of [[150, 120], [60, 20], [30, 9]]) {
     const pixels = sheet(1000, 540);
