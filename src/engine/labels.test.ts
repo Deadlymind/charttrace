@@ -1,24 +1,35 @@
 import { expect, test } from "vitest";
 import { drawBox, sheet } from "./drawing";
 import { findAxes } from "./frame";
-import { findLaw, type Glyph, glyphCells, readNumbers } from "./labels";
-import type { Pixels } from "./types";
+import { findLaw, readNumbers } from "./labels";
+import { type Glyph, glyphCells, numbersIn, readWord, signsOf } from "./signs";
+import { suggestAxes } from "./suggest";
+import type { Pixels, Rgb } from "./types";
 
-// Digits on a grid of 3 × 5 stand in for a typeface.
-const shapes: Record<string, string> = { "0": "111101101101111", "1": "110010010010111", "2": "111001111100111", "3": "111001011001111", "4": "101101111001001", "5": "111100111001111", "6": "111100111101111", "7": "111001010010010", "8": "111101111101111", "9": "111101111001111" };
+// Signs on a grid of 3 × 5 stand in for a typeface. Like its models, the per cent sign is wider and falls into pieces.
+const shapes: Record<string, string> = { "%": "1100111001001000100110011", $: "011110011011110", "0": "111101101101111", "1": "110010010010111", "2": "111001111100111", "3": "111001011001111", "4": "101101111001001", "5": "111100111001111", "6": "111100111101111", "7": "111001010010010", "8": "111101111101111", "9": "111101111001111" };
 const unit = 3;
-function write(pixels: Pixels, text: string, centre: number, top: number) {
-  const widths = [...text].map((sign) => (sign === "." ? 1 : 3) * unit + 3);
-  let x = Math.round(centre - (widths.reduce((sum, width) => sum + width, 0) - 3) / 2);
+const wideOf = (sign: string) => (".,".includes(sign) ? 1 : shapes[sign] ? shapes[sign].length / 5 : 3);
+/** Writes a text around a place, or to the left (-1) or to the right (1) of it. */
+function write(pixels: Pixels, text: string, at: number, top: number, { side = 0, gap = 3, ink = [30, 30, 34] as Rgb } = {}) {
+  const widths = [...text].map((sign) => wideOf(sign) * unit + gap);
+  const width = widths.reduce((sum, one) => sum + one, 0) - gap;
+  let x = Math.round(side < 0 ? at - width : side > 0 ? at : at - width / 2);
   [...text].forEach((sign, index) => {
-    if (sign === ".") drawBox(pixels, x, top + 4 * unit, x + unit, top + 5 * unit, [30, 30, 34]);
-    else if (sign === "-") drawBox(pixels, x, top + 2 * unit, x + 3 * unit, top + 3 * unit, [30, 30, 34]);
-    else [...shapes[sign]].forEach((on, cell) => on === "1" && drawBox(pixels, x + (cell % 3) * unit, top + Math.floor(cell / 3) * unit, x + ((cell % 3) + 1) * unit, top + (Math.floor(cell / 3) + 1) * unit, [30, 30, 34]));
+    if (sign === ".") drawBox(pixels, x, top + 4 * unit, x + unit, top + 5 * unit, ink);
+    else if (sign === ",") drawBox(pixels, x, top + 4 * unit, x + unit, top + 6 * unit, ink);
+    else if (sign === "-") drawBox(pixels, x, top + 2 * unit, x + 3 * unit, top + 3 * unit, ink);
+    else [...shapes[sign]].forEach((on, cell) => on === "1" && drawBox(pixels, x + (cell % wideOf(sign)) * unit, top + Math.floor(cell / wideOf(sign)) * unit, x + ((cell % wideOf(sign)) + 1) * unit, top + (Math.floor(cell / wideOf(sign)) + 1) * unit, ink));
     x += widths[index];
   });
 }
-const glyphs: Glyph[] = Object.entries(shapes).map(([sign, shape]) => ({ sign, aspect: 3 / 5, cells: glyphCells({ left: 0, top: 0, right: 3 * unit, bottom: 5 * unit }, (x, y) => Number(shape[Math.min(4, Math.floor(y / unit)) * 3 + Math.min(2, Math.floor(x / unit))])) }));
+const glyphs: Glyph[] = Object.entries(shapes).map(([sign, shape]) => ({
+  sign,
+  aspect: wideOf(sign) / 5,
+  cells: glyphCells({ left: 0, top: 0, right: wideOf(sign) * unit, bottom: 5 * unit }, (x, y) => Number(shape[Math.min(4, Math.floor(y / unit)) * wideOf(sign) + Math.min(wideOf(sign) - 1, Math.floor(x / unit))])),
+}));
 
+/** A chart with a full grid, the numbers of X below its lines and those of Y beside them. */
 function chart(x: string[], y: string[]): Pixels {
   const pixels = sheet(900, 520);
   x.forEach((text, index) => {
@@ -41,19 +52,77 @@ const read = (pixels: Pixels) => {
 
 test("reads the numbers on both axes", () => {
   const { x, y } = read(chart(["1890", "1895", "1900", "1905", "1910"], ["-20", "0", "20", "40", "60"]));
-  expect(x).toEqual({ from: "1890", to: "1910", log: false, agree: 5, legible: 5 });
-  expect(y).toEqual({ from: "-20", to: "60", log: false, agree: 5, legible: 5 });
+  expect(x).toMatchObject({ from: "1890", to: "1910", log: false, agree: 5, legible: 5, far: false });
+  expect(y).toMatchObject({ from: "-20", to: "60", log: false, agree: 5, legible: 5, far: false });
 });
 
 test("reads decimals, and notices a logarithmic axis", () => {
   const { x, y } = read(chart(["0.0", "0.5", "1.0", "1.5", "2.0"], ["1", "10", "100", "1000"]));
-  expect(x).toEqual({ from: "0.0", to: "2.0", log: false, agree: 5, legible: 5 });
-  expect(y).toEqual({ from: "1", to: "1000", log: true, agree: 4, legible: 4 });
+  expect(x).toMatchObject({ from: "0.0", to: "2.0", log: false, agree: 5 });
+  expect(y).toMatchObject({ from: "1", to: "1000", log: true, agree: 4 });
 });
 
-test("a misread number at the end is put right by the others", () => {
+test("a number that does not fit the others is left out", () => {
   const { x } = read(chart(["1", "2", "3", "4", "8"], ["0", "1", "2"]));
-  expect([x?.from, x?.to, x?.log]).toEqual(["1", "5", false]);
+  expect(x).toMatchObject({ from: "1", to: "4", agree: 4, legible: 5 });
+  expect(x?.at.map(Math.round)).toEqual([100, 640]);
+});
+
+test("units and thousands", () => {
+  const { x, y } = read(chart(["$5", "$10", "$15", "$20"], ["0%", "25%", "50%", "75%", "100%"]));
+  expect(x).toMatchObject({ from: "5", to: "20", agree: 4 });
+  expect(y).toMatchObject({ from: "0", to: "100", agree: 5 });
+  expect(read(chart(["0", "1", "2"], ["0", "2,000", "4,000", "6,000"])).y).toMatchObject({ from: "0", to: "6000" });
+});
+
+test("one text can be more than one number, the likely one first", () => {
+  const values = (text: string) => numbersIn(text).map(({ value }) => value);
+  expect([values("14"), values("0.25"), values("1.5M"), values("20k"), values("-3%"), values("$-7")]).toEqual([[14], [0.25], [1500000], [20000], [-3], [-7]]);
+  expect([values("2,000"), values("2.000"), values("1.250"), values("0.125"), values("1,234,567.8")]).toEqual([[2000, 2], [2000, 2], [1.25, 1250], [0.125], [1234567.8]]);
+  expect([values("1.2.3"), values("%"), values("5%5"), values("")]).toEqual([[], [], [], []]);
+});
+
+test("touching digits are cut apart, and the dot inside a zero belongs to it", () => {
+  const pixels = sheet(200, 60);
+  write(pixels, "250", 100, 20, { gap: 0 });
+  const inkAt = (x: number, y: number) => (255 - pixels.data[(y * 200 + x) * 4]) / 225;
+  expect(readWord([{ left: 87, top: 20, right: 114, bottom: 35 }], inkAt, glyphs)[0]).toMatchObject({ text: "250", value: 250 });
+  const zero = { left: 10, top: 10, right: 19, bottom: 25 };
+  const point = { left: 21, top: 22, right: 24, bottom: 25 };
+  expect(signsOf([zero, { left: 13, top: 16, right: 16, bottom: 19 }, point])).toEqual([zero, point]);
+});
+
+test("numbers without marks of their own, as below the columns of a spreadsheet", () => {
+  const pixels = sheet(900, 520);
+  for (let y = 40; y <= 440; y += 100) drawBox(pixels, 100, y - 0.5, 820, y + 0.5, [217, 217, 217]);
+  ["2016", "2017", "2018", "2019", "2020", "2021"].forEach((text, index) => write(pixels, text, 160 + index * 120, 454));
+  ["40", "30", "20", "10", "0"].forEach((text, index) => write(pixels, text, 90, 33 + index * 100, { side: -1 }));
+  const { x, y } = read(pixels);
+  expect(x).toMatchObject({ from: "2016", to: "2021", agree: 6 });
+  expect(Math.abs((x?.at[0] ?? 0) - 160) + Math.abs((x?.at[1] ?? 0) - 760)).toBeLessThan(1.5);
+  expect(y).toMatchObject({ from: "0", to: "40", agree: 5 });
+});
+
+test("short marks beside the numbers are no signs, and the numbers may stand on the right", () => {
+  const pixels = sheet(900, 520);
+  for (let index = 0; index < 5; index += 1) {
+    drawBox(pixels, 60, 439.5 - index * 100, 780, 440.5 - index * 100, [217, 217, 217]);
+    drawBox(pixels, 780, 439.5 - index * 100, 788, 440.5 - index * 100, [30, 30, 34]);
+    write(pixels, String(150 + index * 5), 792, 433 - index * 100, { side: 1 });
+  }
+  drawBox(pixels, 779.5, 40, 780.5, 440, [30, 30, 34]);
+  expect(read(pixels).y).toMatchObject({ from: "150", to: "170", agree: 5, far: true });
+  const axes = suggestAxes(pixels, glyphs);
+  expect(axes?.values).toEqual(["", "", "150", "170"]);
+  for (const [index, y] of [440, 40].entries()) expect(Math.hypot((axes?.pins[index + 2]?.x ?? 0) - 780, (axes?.pins[index + 2]?.y ?? 0) - y)).toBeLessThan(1.5);
+});
+
+test("the pins stand where a number is printed, not at the edge of the box", () => {
+  const pixels = chart(["", "20", "40", "60", ""], ["", "5", "10", "15", ""]);
+  const axes = suggestAxes(pixels, glyphs);
+  expect(axes?.values).toEqual(["20", "60", "5", "15"]);
+  expect(axes?.pins.map((pin) => pin && [Math.round(pin.x), Math.round(pin.y)])).toEqual([[280, 440], [640, 440], [100, 340], [100, 140]]);
+  expect([axes?.tilted, axes?.logs]).toEqual([false, [false, false]]);
 });
 
 test("numbers that follow no scale are left to the visitor", () => {

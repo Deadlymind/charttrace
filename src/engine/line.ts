@@ -88,6 +88,32 @@ export function strokeAt(pixels: Pixels, x: number, near: number, reach: number,
   return best ? middleOf(context, column, best) : null;
 }
 
+/**
+ * Tells the columns, or the rows, that a line of the grid or the frame runs
+ * along. It may be dashed, or broken by the lines that cross it, but it leaves
+ * ink in nearly every part of the way, which a curve does not.
+ */
+function ruler(from: number, to: number, isInk: (at: number, along: number) => boolean): (at: number) => boolean {
+  const known = new Map<number, boolean>();
+  const parts = 8;
+  const long = (to - from) / parts;
+  const look = (at: number) => {
+    let filled = 0;
+    for (let part = 0; part < parts; part += 1) {
+      const end = Math.round(from + (part + 1) * long);
+      let ink = 0;
+      for (let along = Math.round(from + part * long); along < end; along += 1) if (isInk(at, along)) ink += 1;
+      if (ink >= long * 0.25) filled += 1;
+    }
+    return filled >= parts - 1;
+  };
+  return (at) => {
+    const ruled = known.get(at) ?? (long >= 4 && look(at));
+    known.set(at, ruled);
+    return ruled;
+  };
+}
+
 export type LineOptions = { area: Area; /** Leave it out to have it judged from the contrast under the click. */ tolerance?: number };
 
 /**
@@ -101,15 +127,28 @@ export function followLine(pixels: Pixels, seed: Point, { area, tolerance }: Lin
   if (!start) return null;
   const allowed = tolerance ?? start.tolerance;
   const context: Context = { pixels, area, matches: matcher(pixels, start.ink, allowed), ink: start.ink, paper: start.paper };
-  const first = runsIn(context, start.x, start.y, start.y + 1)[0];
-  if (!first) return null;
-  const height = area.bottom - area.top;
   const usual = Math.max(2, start.thickness);
-  // A stretch from top to bottom is a rule of the grid or the frame, not the line.
-  const isRule = (run: Run) => height > 12 && lengthOf(run) > Math.max(height * 0.85, usual * 3);
-  if (isRule(first)) return null;
+  const ruled = ruler(area.top, area.bottom, context.matches);
+  const ruledRow = ruler(area.left, area.right, (y, x) => context.matches(x, y));
+  // Whoever clicks where the line crosses the grid means the line: it starts right beside.
+  const steps = Array.from({ length: 13 }, (_, index) => (index % 2 ? (index + 1) / 2 : -index / 2));
+  const column = steps.map((step) => start.x + step).find((x) => x >= area.left && x < area.right && !ruled(x));
+  if (column === undefined) return null;
+  const aside = column === start.x ? 0 : usual + Math.abs(column - start.x);
+  const first = runsIn(context, column, start.y - aside, start.y + 1 + aside).sort((a, b) => Math.abs(a.top + a.bottom - 2 * start.y) - Math.abs(b.top + b.bottom - 2 * start.y))[0];
+  if (!first) return null;
   const bridge = Math.max(16, Math.round((area.right - area.left) * 0.035)) + 2 * usual;
-  const origin = middleOf(context, start.x, first);
+  const origin = middleOf(context, column, first);
+  /** Where lines part, a run says by its place and its colour whether it is the grid or a line of another colour. */
+  const foreign = (x: number, run: Run) => {
+    let off = Number.POSITIVE_INFINITY;
+    let onGrid = true;
+    for (let y = run.top; y < run.bottom; y += 1) {
+      off = Math.min(off, difference(colourAt(pixels, x, y), start.ink));
+      onGrid &&= ruledRow(y);
+    }
+    return (3 * off) / allowed + (onGrid ? usual : 0);
+  };
 
   /** Columns without any ink of the line, first and last. */
   const holes: [number, number][] = [];
@@ -117,6 +156,8 @@ export function followLine(pixels: Pixels, seed: Point, { area, tolerance }: Lin
     const centres: number[] = [];
     let previous = first;
     let gap = 0;
+    /** Columns passed over because the grid covers them. */
+    let skipped = 0;
     /** Set while the line runs together with another one of its colour: which side it came from, and where it was heading. */
     let joined: { at: number; y: number; slope: number; bend: number; above: boolean; length: number; runs: Run[] } | null = null;
     const last = () => centres[centres.length - 1] ?? origin;
@@ -125,8 +166,9 @@ export function followLine(pixels: Pixels, seed: Point, { area, tolerance }: Lin
     /** How much the slope changes from one column to the next. */
     const bend = () => (centres.length < 24 ? 0 : (slopeOver(centres.slice(-12)) - slopeOver(centres.slice(-24, -12))) / 12);
     const nearest = (runs: Run[], aim: number, x: number) => {
-      const cost = (run: Run) => Math.abs(middleOf(context, x, run) - aim) + (joined ? 0 : 0.7 * Math.abs(lengthOf(run) - lengthOf(previous)));
-      return runs.reduce((best, one) => (cost(one) < cost(best) ? one : best));
+      if (runs.length === 1) return runs[0];
+      const cost = (run: Run) => Math.abs(middleOf(context, x, run) - aim) + foreign(x, run) + (joined ? 0 : 0.7 * Math.abs(lengthOf(run) - lengthOf(previous)));
+      return runs.map((run) => ({ run, cost: cost(run) })).reduce((best, one) => (one.cost < best.cost ? one : best)).run;
     };
     /**
      * Two strokes on top of each other show only their outer edges. The line is
@@ -144,13 +186,20 @@ export function followLine(pixels: Pixels, seed: Point, { area, tolerance }: Lin
       });
       joined = null;
     };
-    for (let x = start.x + way; x >= area.left && x < area.right; x += way) {
-      const aim = last() + slope() * (gap + 1);
+    for (let x = column + way; x >= area.left && x < area.right; x += way) {
+      if (ruled(x)) {
+        skipped += 1;
+        continue;
+      }
+      if (gap) gap += skipped;
+      const aim = last() + slope() * (gap + (gap ? 0 : skipped) + 1);
       const spread = gap ? usual + 2 + gap * 0.9 : 0;
       // Without a gap the strokes in neighbouring columns touch, however steep the line is.
-      const found = (gap ? runsIn(context, x, aim - spread, aim + spread) : runsIn(context, x, previous.top - 1, previous.bottom + 1)).filter((run) => !isRule(run));
+      const room = 1 + (gap ? 0 : skipped * (Math.min(lengthOf(previous), Math.abs(slope()) + usual) + 1));
+      const found = gap ? runsIn(context, x, aim - spread, aim + spread) : runsIn(context, x, previous.top - room, previous.bottom + room);
       if (!found.length) {
-        gap += 1;
+        gap += 1 + (gap ? 0 : skipped);
+        skipped = 0;
         if (gap > bridge) break;
         continue;
       }
@@ -164,7 +213,23 @@ export function followLine(pixels: Pixels, seed: Point, { area, tolerance }: Lin
         holes.push(way > 0 ? [x - gap, x - 1] : [x + 1, x + gap]);
         previous = run;
         gap = 0;
+        skipped = 0;
         continue;
+      }
+      if (skipped) {
+        const run = nearest(found, aim, x);
+        const from = last();
+        const middle = joined ? from : middleOf(context, x, run);
+        for (let step = 1; step <= skipped; step += 1) {
+          centres.push(from + ((middle - from) * step) / (skipped + 1));
+          joined?.runs.push(previous);
+        }
+        skipped = 0;
+        if (!joined) {
+          centres.push(middle);
+          previous = run;
+          continue;
+        }
       }
       let run = found[0];
       if (joined && found.length > 1) {
@@ -187,8 +252,8 @@ export function followLine(pixels: Pixels, seed: Point, { area, tolerance }: Lin
   const right = walk(1);
   const left = walk(-1).reverse();
   const centres = [...left, origin, ...right];
-  for (const [from, to] of holes) mendHole(centres, from - start.x + left.length, to - start.x + left.length, Math.ceil(usual * 0.6));
-  return { left: start.x - left.length, centres, thickness: usual, ink: start.ink, paper: start.paper, tolerance: allowed };
+  for (const [from, to] of holes) mendHole(centres, from - column + left.length, to - column + left.length, Math.ceil(usual * 0.6));
+  return { left: column - left.length, centres, thickness: usual, ink: start.ink, paper: start.paper, tolerance: allowed };
 }
 
 /**

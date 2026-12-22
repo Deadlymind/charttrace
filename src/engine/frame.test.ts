@@ -100,6 +100,27 @@ test("long numbers beside the grid lines are not part of them", () => {
   });
 });
 
+test("numbers that almost touch the grid lines do not separate them from the axis", () => {
+  const pixels = sheet(880, 440);
+  drawBox(pixels, 78, 391, 840, 393, ink);
+  for (let y = 72; y <= 392; y += 64) {
+    drawBox(pixels, 78, y - 0.5, 840, y + 0.5, pale);
+    // Three digits, their strokes at the height of the line.
+    for (const x of [50, 59, 68]) for (const [left, top, right, bottom] of [[0, -6, 7, -5], [0, 5, 7, 6], [0, -6, 1.5, 6], [5.5, -6, 7, 6]]) drawBox(pixels, x + left, y + top, x + right, y + bottom, [110, 110, 114]);
+  }
+  curve(pixels);
+  expectPins(pixels, [[78, 392], [840, 392], [78, 392], [78, 72]]);
+});
+
+test("a grid without drawn axes: the pins stand at its edge", () => {
+  const pixels = sheet(800, 500, [235, 235, 235]);
+  const white: Rgb = [255, 255, 255];
+  for (const [index, y] of [70, 150, 230, 310, 390].entries()) drawBox(pixels, 60, y - (index === 2 ? 1.2 : 1), 760, y + 1, white);
+  for (const [index, x] of [100, 230, 360, 490, 620, 750].entries()) drawBox(pixels, x - 1, 40, x + (index === 3 ? 1.2 : 1), 440, white);
+  drawLine(pixels, Array.from({ length: 150 }, (_, index) => ({ x: 70 + index * 4.5, y: 260 - 110 * Math.sin(index / 25) })), 2, ink);
+  expectPins(pixels, [[100, 440], [750, 440], [60, 390], [60, 70]], 2.5);
+});
+
 test("close grid lines keep their places", () => {
   // Four decades: the light gaps between the lines must not pull them together.
   const pixels = sheet(1120, 880, [238, 243, 234]);

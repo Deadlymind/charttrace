@@ -1,161 +1,104 @@
-// Reads the numbers printed beside the marks of an axis. Letters are compared
-// with the digits of many typefaces, and the result only counts when at least
-// three numbers fit one even scale: a single misread digit cannot do harm.
+// Reads the numbers printed beside an axis. The result only counts when at
+// least three of them fit one even scale: a single misread sign cannot do harm.
 import type { FoundAxes } from "./frame";
-import { heightOf, type Region, regionsIn, widthOf } from "./regions";
+import { heightOf, regionsIn, widthOf } from "./regions";
+import { type Glyph, type Guess, type Ink, readWord } from "./signs";
 import { type Area, clamp, median, type Pixels, type Point, type Side } from "./types";
 
-/** One digit of one typeface, cut to its outline and squeezed into a small grid. */
-export type Glyph = { sign: string; /** Width divided by height. */ aspect: number; cells: Float32Array };
-export const cellsAcross = 10;
-export const cellsDown = 14;
-
 export type AxisNumbers = {
-  /** The values at the first and at the last mark. */
+  /** The first and the last printed number, as they would be typed. */
   from: string;
   to: string;
+  /** Where these two belong along the axis: at their marks or, where there are none, in the middle of the numbers. */
+  at: [number, number];
   log: boolean;
   /** How many of the printed numbers agree with this scale, out of how many were legible. */
   agree: number;
   legible: number;
+  /** The numbers stand on the far side: to the right of the chart, or above it. */
+  far: boolean;
 };
 
-/** Squeezes the ink inside a box into the grid of a glyph, with zero mean and length one, so that two of them can be multiplied. */
-export function glyphCells(area: Area, inkAt: (x: number, y: number) => number): Float32Array {
-  const cells = new Float32Array(cellsAcross * cellsDown);
-  const [sx, sy] = [widthOf(area) / cellsAcross, heightOf(area) / cellsDown];
-  for (let row = 0; row < cellsDown; row += 1) {
-    for (let column = 0; column < cellsAcross; column += 1) {
-      const [left, top] = [area.left + column * sx, area.top + row * sy];
-      let [sum, weight] = [0, 0];
-      for (let y = Math.floor(top); y < top + sy; y += 1) {
-        const tall = Math.min(top + sy, y + 1) - Math.max(top, y);
-        for (let x = Math.floor(left); x < left + sx; x += 1) {
-          const part = tall * (Math.min(left + sx, x + 1) - Math.max(left, x));
-          sum += part * inkAt(x, y);
-          weight += part;
-        }
-      }
-      cells[row * cellsAcross + column] = weight ? sum / weight : 0;
+/** Signs side by side, with what they may say. */
+type Word = Area & { guesses: Guess[] };
+/** A strip of paper beside an axis. `near` is the edge that lies at the axis. */
+type Strip = { area: Area; near: "left" | "top" | "right" | "bottom" };
+
+const middleX = (area: Area) => (area.left + area.right) / 2;
+const middleY = (area: Area) => (area.top + area.bottom) / 2;
+
+/** How much darker than the paper something has to be, as a share of the darkest writing. Fine strokes break at one limit and run together at another. */
+const limits = [0.45, 0.3, 0.6, 0.2];
+
+/** All words in a strip, read at one limit. */
+function wordsAt(limit: number, { area, near }: Strip, size: number, inkAt: Ink, glyphs: readonly Glyph[]): { words: Word[]; height: number } {
+  const parts = regionsIn(area, (x, y) => inkAt(x, y) > limit).filter((part) => heightOf(part) <= size * 0.075 && widthOf(part) <= size * 0.12 && part.size >= 2);
+  const tall = parts.filter((part) => heightOf(part) >= 5).map(heightOf);
+  if (tall.length < 3 || parts.length > 2000) return { words: [], height: 0 };
+  const height = median(tall);
+  const slim = Math.max(3, height * 0.25);
+  // A thin stroke that comes in from the axis is a mark and not a sign.
+  const isMark = (part: Area) => (near === "top" ? part.top <= area.top : near === "bottom" ? part.bottom >= area.bottom : near === "left" ? part.left <= area.left : part.right >= area.right) && (near === "top" || near === "bottom" ? widthOf(part) : heightOf(part)) <= slim;
+  const groups: { box: Area; pieces: Area[] }[] = [];
+  for (const part of parts.filter((one) => !isMark(one)).sort((a, b) => a.left - b.left)) {
+    const group = groups.find(({ box }) => part.left - box.right < height * 0.7 && middleY(part) > box.top - height * 0.3 && middleY(part) < box.bottom + height * 0.3);
+    if (!group) groups.push({ box: { left: part.left, top: part.top, right: part.right, bottom: part.bottom }, pieces: [part] });
+    else {
+      group.pieces.push(part);
+      group.box = { left: Math.min(group.box.left, part.left), top: Math.min(group.box.top, part.top), right: Math.max(group.box.right, part.right), bottom: Math.max(group.box.bottom, part.bottom) };
     }
   }
-  const mean = cells.reduce((sum, value) => sum + value, 0) / cells.length;
-  let square = 0;
-  for (let at = 0; at < cells.length; at += 1) {
-    cells[at] -= mean;
-    square += cells[at] ** 2;
-  }
-  const length = Math.sqrt(square) || 1;
-  for (let at = 0; at < cells.length; at += 1) cells[at] /= length;
-  return cells;
+  return { words: groups.filter(({ box }) => heightOf(box) >= height * 0.7).map(({ box, pieces }) => ({ ...box, guesses: readWord(pieces, inkAt, glyphs, limit) })), height };
 }
 
-type Guess = { sign: string; cost: number };
-type Printed = { at: number; guesses: { text: string; value: number; cost: number }[] };
-
-/** The three most similar digits, with what each of them costs. */
-function guessDigit(cells: Float32Array, aspect: number, glyphs: readonly Glyph[]): Guess[] {
-  const best = new Map<string, number>();
-  for (const glyph of glyphs) {
-    let alike = 0;
-    for (let at = 0; at < cells.length; at += 1) alike += cells[at] * glyph.cells[at];
-    // The grid forgets how wide a digit was, and a 1 squeezed to the width of a 0 looks like anything.
-    const cost = 1 - alike + Math.abs(Math.log(aspect / glyph.aspect)) * 0.35;
-    if (cost < (best.get(glyph.sign) ?? 9)) best.set(glyph.sign, cost);
+/** All words in a strip, with what they may say at any limit. */
+function wordsIn(strip: Strip, size: number, inkAt: Ink, glyphs: readonly Glyph[]): { words: Word[]; height: number } {
+  const all = limits.map((limit) => wordsAt(limit, strip, size, inkAt, glyphs)).filter(({ words }) => words.length);
+  if (!all.length) return { words: [], height: 0 };
+  const height = median(all.map((one) => one.height));
+  // The same word at different limits, or a part of it.
+  const same = (a: Area, b: Area) => Math.abs(middleY(a) - middleY(b)) < height * 0.6 && Math.min(a.right, b.right) - Math.max(a.left, b.left) > Math.min(widthOf(a), widthOf(b)) * 0.5;
+  const groups: Word[][] = [];
+  for (const word of all.flatMap((one) => one.words)) {
+    const group = groups.find((one) => one.some((other) => same(other, word)));
+    if (group) group.push(word);
+    else groups.push([word]);
   }
-  return [...best]
-    .map(([sign, cost]) => ({ sign, cost }))
-    .sort((a, b) => a.cost - b.cost)
-    .slice(0, 3)
-    .filter((guess, index, all) => index === 0 || guess.cost < all[0].cost + 0.3);
-}
-
-/** Puts the signs of one label together to the few most likely numbers. */
-function readLabel(parts: readonly Region[], inkAt: (x: number, y: number) => number, glyphs: readonly Glyph[]): Printed["guesses"] {
-  const tall = Math.max(...parts.map(heightOf));
-  const foot = median(parts.filter((part) => heightOf(part) > tall * 0.7).map((part) => part.bottom));
-  const head = foot - tall;
-  let texts: { text: string; cost: number; raised: string }[] = [{ text: "", cost: 0, raised: "" }];
-  for (const [index, part] of parts.entries()) {
-    const height = heightOf(part);
-    const width = widthOf(part);
-    const middle = (part.top + part.bottom) / 2;
-    let guesses: Guess[] = [];
-    let raised = false;
-    if (height < tall * 0.42) {
-      if (width > height * 1.6 && middle < foot - tall * 0.2 && middle > head + tall * 0.2) guesses = [{ sign: "-", cost: 0.02 }];
-      else if (part.top > foot - tall * 0.45 && width < tall * 0.4) guesses = [{ sign: ".", cost: 0.02 }];
-      else return [];
-    } else {
-      // Small digits that sit high behind a 10 are its power.
-      raised = index >= 2 && height < tall * 0.86 && part.bottom < foot - tall * 0.2;
-      guesses = guessDigit(glyphCells(part, inkAt), width / height, glyphs);
-    }
-    if (!guesses.length || guesses[0].cost > 0.55) return [];
-    texts = texts
-      .flatMap((text) => guesses.map((guess) => (raised ? { ...text, raised: text.raised + guess.sign, cost: text.cost + guess.cost } : { ...text, text: text.text + guess.sign, cost: text.cost + guess.cost })))
-      .sort((a, b) => a.cost - b.cost)
-      .slice(0, 12);
-  }
-  return texts.flatMap(({ text, cost, raised }) => {
-    if (raised) return text === "10" && /^-?\d+$/.test(raised) ? [{ text: `1e${raised}`, value: 10 ** Number(raised), cost: cost / parts.length }] : [];
-    // 1.200 and 1,200 are thousands in some places and not in others: three digits behind a single point can be both.
-    const plain = text.replace(/^\./, "0.");
-    if (!/^-?\d+(\.\d+)*$/.test(plain)) return [];
-    const readings = [plain];
-    if (/^-?\d{1,3}(\.\d{3})+$/.test(plain)) readings.push(plain.replaceAll(".", ""));
-    return readings.filter((one) => /^-?\d+(\.\d+)?$/.test(one)).map((one) => ({ text: one, value: Number(one), cost: cost / parts.length }));
+  const words = groups.map((group): Word => {
+    // The widest one that can be read is whole. What the narrower ones say is only a part of the number.
+    const legible = group.filter((word) => word.guesses.length).sort((a, b) => widthOf(b) - widthOf(a));
+    if (!legible.length) return group[0];
+    const whole = legible.filter((word) => widthOf(word) >= widthOf(legible[0]) * 0.85);
+    const cheapest = new Map(whole.flatMap((word) => word.guesses).sort((a, b) => b.cost - a.cost).map((guess) => [guess.text, guess]));
+    return { left: legible[0].left, top: legible[0].top, right: legible[0].right, bottom: legible[0].bottom, guesses: [...cheapest.values()].sort((a, b) => a.cost - b.cost) };
   });
+  return { words, height };
 }
 
-/** The pieces of writing beside an axis, sorted to the marks they belong to. */
-function gather(pixels: Pixels, marks: readonly Point[], side: Side, frame: Area, dark: (x: number, y: number) => number): Printed[] | null {
-  const along = (point: Point) => (side === "x" ? point.x : point.y);
-  const gaps = marks.slice(1).map((mark, index) => Math.abs(along(mark) - along(marks[index])));
-  const spacing = median(gaps);
-  const size = Math.min(pixels.width, pixels.height);
-  const strip: Area =
-    side === "x"
-      ? { left: Math.max(0, Math.floor(Math.min(along(marks[0]), along(marks[marks.length - 1])) - spacing * 0.6)), right: Math.min(pixels.width, Math.ceil(Math.max(along(marks[0]), along(marks[marks.length - 1])) + spacing * 0.6)), top: Math.min(pixels.height, frame.bottom + 3), bottom: Math.min(pixels.height, Math.round(frame.bottom + size * 0.13) + 3) }
-      : { left: Math.max(0, Math.round(frame.left - size * 0.24)), right: Math.max(0, frame.left - 3), top: Math.max(0, Math.floor(Math.min(along(marks[0]), along(marks[marks.length - 1])) - 20)), bottom: Math.min(pixels.height, Math.ceil(Math.max(along(marks[0]), along(marks[marks.length - 1])) + 20)) };
-  if (widthOf(strip) < 6 || heightOf(strip) < 6) return null;
-  const parts = regionsIn(strip, (x, y) => dark(x, y) > 0.45).filter((part) => heightOf(part) <= size * 0.075 && widthOf(part) <= size * 0.075 && part.size >= 2);
-  const tall = parts.filter((part) => heightOf(part) >= 5);
-  if (tall.length < 3) return null;
-  const height = median(tall.map(heightOf));
-  const labels: { at: number; parts: Region[] }[] = marks.map((mark) => ({ at: along(mark), parts: [] }));
-  if (side === "x") {
-    // The first row of writing below the axis. A tick that reaches into the strip is thinner and touches its upper edge.
-    const writing = tall.filter((part) => !(part.top <= strip.top && widthOf(part) <= Math.max(3, height * 0.25)));
-    if (writing.length < 3) return null;
-    const first = Math.min(...writing.filter((part) => heightOf(part) > height * 0.75).map((part) => part.top));
-    const floor = first + height * 1.25;
-    for (const part of parts) {
-      if (part.top < first - height * 0.35 || part.bottom > floor + height * 0.4 || (part.top <= strip.top && widthOf(part) <= Math.max(3, height * 0.25))) continue;
-      const middle = (part.left + part.right) / 2;
-      const near = labels.reduce((best, one) => (Math.abs(one.at - middle) < Math.abs(best.at - middle) ? one : best));
-      if (Math.abs(near.at - middle) <= spacing * 0.55 + height) near.parts.push(part);
+/** The lists of words that could be the numbers of an axis: the rows from the axis outwards, or the column next to it. */
+function candidates({ words, height }: { words: Word[]; height: number }, { area, near }: Strip): Word[][] {
+  if (near === "top" || near === "bottom") {
+    const rows: Word[][] = [];
+    for (const word of [...words].sort((a, b) => (near === "top" ? middleY(a) - middleY(b) : middleY(b) - middleY(a)))) {
+      const row = rows.find((one) => Math.abs(middleY(one[0]) - middleY(word)) < height * 0.6);
+      if (row) row.push(word);
+      else rows.push([word]);
     }
-  } else {
-    for (const part of parts) {
-      const middle = (part.top + part.bottom) / 2;
-      const near = labels.reduce((best, one) => (Math.abs(one.at - middle) < Math.abs(best.at - middle) ? one : best));
-      if (Math.abs(near.at - middle) <= height * 1.05) near.parts.push(part);
-    }
-    // From the axis outwards, up to the first wide gap: behind it stands the title of the axis.
-    for (const label of labels) {
-      const sorted = label.parts.sort((a, b) => b.right - a.right);
-      const end = sorted.findIndex((part, index) => index > 0 && Math.min(...sorted.slice(0, index).map((one) => one.left)) - part.right > height * 0.85);
-      if (end > 0) label.parts = sorted.slice(0, end);
-    }
+    return rows.filter((row) => row.length > 2).slice(0, 3);
   }
-  return labels.map(({ at, parts: own }) => ({ at, guesses: [], parts: own.sort((a, b) => a.left - b.left) })) as (Printed & { parts: Region[] })[];
+  const away = (word: Word) => (near === "right" ? area.right - word.right : word.left - area.left);
+  const lines: Word[] = [];
+  for (const word of [...words].sort((a, b) => away(a) - away(b))) if (!lines.some((one) => Math.abs(middleY(one) - middleY(word)) < height * 0.7)) lines.push(word);
+  // The title of the axis stands further out than the numbers.
+  const close = lines.filter((word) => away(word) <= away(lines[0]) + height);
+  return [close, lines].filter((list) => list.length > 2);
 }
 
-type Law = { a: number; b: number; log: boolean; score: number; agree: number; texts: Map<number, string> };
+type Label = { at: number; guesses: readonly Guess[] };
+type Law = { a: number; b: number; log: boolean; score: number; agree: number; texts: Map<number, Guess> };
 
-/** Looks for the even scale that most of the labels agree with. */
-export function findLaw(labels: readonly Printed[]): Law | null {
+/** Looks for the even scale that most of the labels agree with. `slack` says how exactly their places are known, in pixels. */
+export function findLaw(labels: readonly Label[], slack = 0): Law | null {
   const legible = labels.filter((label) => label.guesses.length);
   if (legible.length < 3) return null;
   let best: Law | null = null;
@@ -174,23 +117,17 @@ export function findLaw(labels: readonly Printed[]): Law | null {
             if (log && !(step > 0.9 && Math.abs(step - Math.round(step)) < 0.05) && ![0.301, 0.5, 0.699].some((one) => Math.abs(step - one) < 0.03)) continue;
             const a = shape(one.value) - b * usable[i].at;
             let score = 0;
-            let agree = 0;
             let sure = 0;
-            const texts = new Map<number, string>();
+            const texts = new Map<number, Guess>();
             for (const label of usable) {
               const wanted = a + b * label.at;
-              const fitting = label.guesses.find((guess) => {
-                // Printed numbers are rounded: half of their last digit is allowed.
-                const digits = guess.text.split(".")[1]?.length ?? 0;
-                const room = log ? 0.04 : Math.min(step * 0.12, Math.max(0.5 * 10 ** -digits, 1e-9) + step * 0.03);
-                return Math.abs(shape(guess.value) - wanted) <= room;
-              });
+              const fitting = label.guesses.find((guess) => Math.abs(shape(guess.value) - wanted) <= (log ? 0.04 : Math.min(step * 0.12, guess.room + step * 0.03)) + Math.abs(b) * slack);
               if (!fitting) continue;
-              agree += 1;
               if (fitting.cost <= label.guesses[0].cost + 0.02) sure += 1;
               score += 1 - fitting.cost;
-              texts.set(label.at, fitting.text);
+              texts.set(label.at, fitting);
             }
+            const agree = texts.size;
             // Between two scales that fit equally well, the plain one is right.
             if (log) score -= 0.3;
             if (agree >= 3 && sure >= agree * 0.6 && score > (best?.score ?? 0) + 1e-9) best = { a, b, log, score, agree, texts };
@@ -202,40 +139,82 @@ export function findLaw(labels: readonly Printed[]): Law | null {
   return best && best.agree >= Math.max(3, Math.ceil(legible.length * 0.7)) ? best : null;
 }
 
-/** Writes a value of the scale the way the other labels are written. */
-function valueText(law: Law, at: number): string {
-  const printed = law.texts.get(at);
-  if (printed !== undefined) return printed.replace(/^(-?)0+(?=\d)/, "$1");
-  const digits = Math.max(0, ...[...law.texts.values()].map((text) => text.split(".")[1]?.length ?? 0));
-  const value = law.a + law.b * at;
-  return String(law.log ? Number((10 ** value).toPrecision(2)) : Number(value.toFixed(digits)) + 0);
+/** Reads one list of words as the scale of an axis with these marks. */
+function readList(words: readonly Word[], marks: readonly Point[], side: Side, height: number): Omit<AxisNumbers, "far"> | null {
+  const centre = (word: Word) => (side === "x" ? middleX(word) : middleY(word));
+  const places = marks.map((mark) => mark[side]);
+  const spacing = places.length > 2 ? median(places.slice(1).map((place, index) => Math.abs(place - places[index]))) : Number.POSITIVE_INFINITY;
+  // A number belongs to the mark in front of it. Between two marks it names the space, and then its own middle counts.
+  const reach = Math.max(3, Math.min(spacing * 0.3, height * (side === "x" ? 1 : 0.7)));
+  const atMarks = words.flatMap((word) => {
+    const at = places.reduce((best, place) => (Math.abs(place - centre(word)) < Math.abs(best - centre(word)) ? place : best), Number.POSITIVE_INFINITY);
+    return Math.abs(at - centre(word)) <= reach ? [{ at, guesses: word.guesses }] : [];
+  });
+  const marked = places.length > 2 && atMarks.length >= words.filter((word) => word.guesses.length).length * 0.7;
+  const labels = (marked ? atMarks : words.map((word) => ({ at: centre(word), guesses: word.guesses }))).sort((a, b) => a.at - b.at);
+  const law = findLaw(labels, marked ? 0.8 : 1.6);
+  if (!law) return null;
+  const agreeing = [...law.texts].sort(([a], [b]) => a - b);
+  const legible = labels.filter((label) => label.guesses.length).length;
+  const [first, last] = [agreeing[0], agreeing[agreeing.length - 1]];
+  let at: [number, number] = [first[0], last[0]];
+  if (!marked) {
+    // The middle of a word is only right to a pixel. All of them together know better.
+    const shape = (value: number) => (law.log ? Math.log10(value) : value);
+    const mean = (pick: (one: [number, Guess]) => number) => agreeing.reduce((sum, one) => sum + pick(one), 0) / agreeing.length;
+    const [place, worth] = [mean((one) => one[0]), mean((one) => shape(one[1].value))];
+    const b = mean((one) => (one[0] - place) * (shape(one[1].value) - worth)) / mean((one) => (one[0] - place) ** 2);
+    at = [place + (shape(first[1].value) - worth) / b, place + (shape(last[1].value) - worth) / b];
+  }
+  // From the foot upwards, as the pins of the axis go.
+  const turned = side === "y";
+  return { from: (turned ? last : first)[1].text, to: (turned ? first : last)[1].text, at: turned ? [at[1], at[0]] : at, log: law.log, agree: law.agree, legible };
 }
 
 /** Reads the numbers of both axes. An axis is null when they are not legible beyond doubt. */
 export function readNumbers(pixels: Pixels, axes: FoundAxes, glyphs: readonly Glyph[]): { x: AxisNumbers | null; y: AxisNumbers | null } {
   const { data, width, height } = pixels;
-  // Darkness from the paper to the darkest writing, or from a dark ground to the lightest.
   const counts = new Uint32Array(256);
   const shade = (x: number, y: number) => {
     const at = (y * width + x) * 4;
     return (data[at] * 77 + data[at + 1] * 150 + data[at + 2] * 29) >> 8;
   };
-  for (let y = 0; y < height; y += 2) for (let x = 0; x < width; x += 2) counts[shade(x, y)] += 1;
-  const paper = counts.reduce((best, count, index) => (count > counts[best] ? index : best), 0);
-  const side = (which: Side): AxisNumbers | null => {
-    const marks = axes.marks[which];
-    if (marks.length < 3 || !glyphs.length) return null;
-    const strip = which === "x" ? { left: axes.frame.left, right: axes.frame.right, top: Math.min(height, axes.frame.bottom + 4), bottom: Math.min(height, axes.frame.bottom + Math.round(height * 0.12)) } : { left: Math.max(0, axes.frame.left - Math.round(width * 0.12)), right: Math.max(0, axes.frame.left - 4), top: axes.frame.top, bottom: axes.frame.bottom };
-    let far = 0;
-    for (let y = strip.top; y < strip.bottom; y += 1) for (let x = strip.left; x < strip.right; x += 1) far = Math.max(far, Math.abs(shade(x, y) - paper));
-    if (far < 40) return null;
-    const dark = (x: number, y: number) => (x < 0 || y < 0 || x >= width || y >= height ? 0 : clamp(Math.abs(shade(x, y) - paper) / far, 0, 1));
-    const labels = gather(pixels, marks, which, axes.frame, dark) as (Printed & { parts: Region[] })[] | null;
-    if (!labels) return null;
-    for (const label of labels) if (label.parts.length && label.parts.length <= 9) label.guesses = readLabel(label.parts, dark, glyphs);
-    const law = findLaw(labels);
-    if (!law) return null;
-    return { from: valueText(law, labels[0].at), to: valueText(law, labels[labels.length - 1].at), log: law.log, agree: law.agree, legible: labels.filter((label) => label.guesses.length).length };
+  const size = Math.min(width, height);
+  const { frame, marks } = axes;
+  const whole = (area: Area): Area => ({ left: clamp(Math.floor(area.left), 0, width), top: clamp(Math.floor(area.top), 0, height), right: clamp(Math.ceil(area.right), 0, width), bottom: clamp(Math.ceil(area.bottom), 0, height) });
+  const [wide, high] = [size * 0.24, size * 0.13 + 3];
+  const over = size * 0.06;
+  const strips: Record<Side, Strip[]> = {
+    x: [
+      { near: "top", area: whole({ left: frame.left - over, right: frame.right + over, top: frame.bottom + 3, bottom: frame.bottom + 3 + high }) },
+      { near: "bottom", area: whole({ left: frame.left - over, right: frame.right + over, top: frame.top - 3 - high, bottom: frame.top - 3 }) },
+    ],
+    y: [
+      { near: "right", area: whole({ left: frame.left - 3 - wide, right: frame.left - 3, top: frame.top - over, bottom: frame.bottom + over }) },
+      { near: "left", area: whole({ left: frame.right + 3, right: frame.right + 3 + wide, top: frame.top - over, bottom: frame.bottom + over }) },
+    ],
   };
-  return { x: side("x"), y: side("y") };
+  if (!glyphs.length) return { x: null, y: null };
+  const read = (side: Side): AxisNumbers | null => {
+    for (const [index, strip] of strips[side].entries()) {
+      const { area } = strip;
+      if (widthOf(area) < 6 || heightOf(area) < 6) continue;
+      // Ink runs from the paper of this strip to the strongest writing on it, darker or lighter.
+      counts.fill(0);
+      for (let y = area.top; y < area.bottom; y += 1) for (let x = area.left; x < area.right; x += 1) counts[shade(x, y)] += 1;
+      const paper = counts.reduce((best, count, one) => (count > counts[best] ? one : best), 0);
+      const most = Math.max(paper - counts.findIndex((count) => count > 0), counts.findLastIndex((count) => count > 0) - paper);
+      if (most < 40) continue;
+      const inkAt: Ink = (x, y) => (x < 0 || y < 0 || x >= width || y >= height ? 0 : Math.min(1, Math.abs(shade(x, y) - paper) / most));
+      const found = wordsIn(strip, size, inkAt, glyphs);
+      let best: ReturnType<typeof readList> = null;
+      for (const list of candidates(found, strip)) {
+        const numbers = readList(list, marks[side], side, found.height);
+        if (numbers && numbers.agree > (best?.agree ?? 0)) best = numbers;
+      }
+      if (best) return { ...best, far: index > 0 };
+    }
+    return null;
+  };
+  return { x: read("x"), y: read("y") };
 }

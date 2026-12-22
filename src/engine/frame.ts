@@ -112,9 +112,11 @@ function longLines(view: View): { lines: Line[]; slope: number; faint: number } 
   for (let c = 0; c < breadth; c += 1) {
     // The longest stretch of blocks that hold a piece of the line. Two blocks may be missing in between, and any number behind bars.
     let [from, to, strength] = [0, 0, 0];
-    let [start, last, sum, count, missed] = [-1, -1, 0, 0, 0];
+    let [start, last, missed] = [-1, -1, 0];
+    let seen: number[] = [];
     const close = () => {
-      if (start >= 0 && last + 1 - start > to - from && count >= Math.max(4, (last + 1 - start) * 0.2)) [from, to, strength] = [start, last + 1, sum / count];
+      // The middle one of all blocks: where the curve runs along the line, it is stronger than the line itself.
+      if (start >= 0 && last + 1 - start > to - from && seen.length >= Math.max(4, (last + 1 - start) * 0.2)) [from, to, strength] = [start, last + 1, median(seen)];
       start = -1;
     };
     for (let block = 0; block < blocks; block += 1) {
@@ -124,9 +126,8 @@ function longLines(view: View): { lines: Line[]; slope: number; faint: number } 
         if (missed > 2) close();
         continue;
       }
-      if (start < 0) [start, sum, count] = [block, 0, 0];
-      sum += here;
-      count += 1;
+      if (start < 0) [start, seen] = [block, []];
+      seen.push(here);
       last = block;
       missed = 0;
     }
@@ -212,8 +213,6 @@ function longLines(view: View): { lines: Line[]; slope: number; faint: number } 
       return stop === from ? stop : stop - way;
     };
     const inside = Math.round((line.from + line.to) / 2);
-    // A pale line on dusty paper cannot be told from the dust pixel by pixel. Its blocks can.
-    if (noise > 0.25 && line.strength < 25) return [{ ...line, at: moment / weight }];
     return [{ ...line, at: moment / weight, from: end(inside, -1), to: end(inside, 1) + 1 }];
   });
   // With the lines known, the slope can be measured between pixels: every line counts, block by block.
@@ -245,6 +244,29 @@ function longLines(view: View): { lines: Line[]; slope: number; faint: number } 
   const fine = Math.abs(shift + extra) < 0.6 ? 0 : (shift + extra) / length;
   const settled = exact.map((line, index) => (Number.isFinite(residues[index].off) ? { ...line, at: line.at + residues[index].off - residues[index].t * extra } : line));
   return { lines: settled, slope: fine, faint };
+}
+
+/**
+ * Digits beside an axis pass for a continuation of the grid line they name.
+ * A line that does not go on evenly ends at the last line it crosses.
+ */
+function trimmed(view: View, line: Line, slope: number, crossing: readonly number[]): Line {
+  const { length, breadth } = view;
+  const even = (from: number, to: number) => {
+    let count = 0;
+    for (let a = from; a < to; a += 1) {
+      const c = Math.floor(line.at + (a + 0.5 - length / 2) * slope);
+      const ink = c > 0 && c < breadth - 1 ? Math.max(...[-1, 0, 1].map((off) => Math.abs(thin(view, a, c + off)))) : 0;
+      if (ink > line.strength * 0.35 && ink < line.strength * 2.2) count += 1;
+    }
+    return count >= (to - from) * 0.7;
+  };
+  const near = (at: number, end: number) => Math.abs(at - end) < length * 0.1;
+  const first = Math.min(...crossing.filter((at) => at > line.from && near(at, line.from)));
+  const last = Math.max(...crossing.filter((at) => at < line.to && near(at, line.to)));
+  const from = Number.isFinite(first) && first - line.from > 4 && !even(Math.round(line.from), Math.round(first) - 3) ? first : line.from;
+  const to = Number.isFinite(last) && line.to - last > 4 && !even(Math.round(last) + 3, Math.round(line.to)) ? last : line.to;
+  return { ...line, from, to };
 }
 
 /**
@@ -337,10 +359,12 @@ export function findAxes(pixels: Pixels): FoundAxes | null {
   // A line around the whole picture is not part of the chart.
   const edge = 0.012;
   const inner = (lines: Line[], breadth: number, length: number) => lines.filter((line) => line.at > breadth * edge && line.at < breadth * (1 - edge) && !(line.from <= 2 && line.to >= length - 2));
-  const rows = inner(across.lines, height, width);
-  const columns = inner(down.lines, width, height);
   const nearX = Math.max(6, width * 0.025);
   const nearY = Math.max(6, height * 0.025);
+  const lyingLines = inner(across.lines, height, width);
+  const standingLines = inner(down.lines, width, height);
+  const rows = lyingLines.map((row) => trimmed(lying, row, across.slope, standingLines.filter((one) => row.at > one.from - nearY && row.at < one.to + nearY).map((one) => one.at + (row.at - height / 2) * down.slope)));
+  const columns = standingLines.map((column) => trimmed(standing, column, down.slope, lyingLines.filter((one) => column.at > one.from - nearX && column.at < one.to + nearX).map((one) => one.at + (column.at - width / 2) * across.slope)));
   // On a turned page the ends of parallel lines move along with the other direction.
   const alike = (a: Line, b: Line, near: number, skew: number) => {
     const moved = (a.at - b.at) * skew;
@@ -365,7 +389,14 @@ export function findAxes(pixels: Pixels): FoundAxes | null {
     }
   }
   candidates.sort((a, b) => b.score - a.score);
-  const measured = candidates.slice(0, 12).map((candidate) => {
+  const measured = candidates.slice(0, 12).map((one) => {
+    // A grid without a drawn axis: its edge is the best place for the pins, next to the numbers.
+    const candidate = { ...one };
+    const plain = (line: Line, all: Line[]) => all.length > 2 && line.strength < median(all.map((other) => other.strength)) * 1.5;
+    const cx = one.y.at + (one.x.at - height / 2) * down.slope;
+    const cy = one.x.at + (one.y.at - width / 2) * across.slope;
+    if (Math.abs(cy - one.y.to) > 3 && plain(one.x, one.rows)) candidate.x = { ...one.x, at: one.y.to + (width / 2 - one.y.at) * across.slope };
+    if (Math.abs(cx - one.x.from) > 3 && plain(one.y, one.columns)) candidate.y = { ...one.y, at: one.x.from + (height / 2 - one.x.at) * down.slope };
     const marksOf = (view: View, axis: Line, slope: number, faint: number, grid: Line[], lean: number, outside: 1 | -1) => {
       // Where the grid lines cross this axis.
       const lines = grid.map((line) => line.at + (axis.at - view.breadth / 2) * lean).sort((a, b) => a - b);

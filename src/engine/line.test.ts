@@ -122,6 +122,33 @@ test("a grid line from top to bottom is not a curve", () => {
   expect(followLine(pixels, { x: 100, y: 50 }, { area: wholeArea(pixels) })).toBeNull();
 });
 
+test("a grid as dark as the line does not lead it astray", () => {
+  const pixels = sheet(1000, 520);
+  // Dashed from top to bottom, and with the horizontal lines drawn over it in another shade.
+  for (const { x } of truth) for (let y = 60; y < 460; y += 10) drawBox(pixels, x - 1, y, x + 1, y + 6, ink);
+  for (let y = 60; y <= 460; y += 80) drawBox(pixels, 90, y - 1, 930, y + 1, [150, 150, 154]);
+  drawBox(pixels, 90, 300, 930, 302, ink);
+  drawLine(pixels, truth, 2, ink);
+  const area = { left: 91, top: 61, right: 930, bottom: 459 };
+  for (const x of [200, 477, 800]) expect(worst(follow(pixels, { x, y: heightOn(truth, x) }, { area }), truth)).toBeLessThan(1.6);
+  // Where the line crosses the grid is where most people click.
+  expect(worst(follow(pixels, { x: truth[6].x, y: truth[6].y }, { area }), truth)).toBeLessThan(1.6);
+  // Between two dashes there is nothing but grid.
+  expect(followLine(pixels, { x: truth[6].x, y: 130 }, { area })).toBeNull();
+});
+
+test("two lines of different colours that part again at a small angle", () => {
+  const pixels = sheet(700, 400);
+  const other = [{ x: 40, y: 180 }, { x: 660, y: 240 }];
+  const own = [{ x: 40, y: 240 }, { x: 660, y: 170 }];
+  drawLine(pixels, own, 3, [31, 119, 180]);
+  drawLine(pixels, other, 3, [100, 100, 150]);
+  for (const x of [60, 640]) {
+    expect(worst(follow(pixels, { x, y: heightOn(own, x) }, { area: wholeArea(pixels), tolerance: 100 }), own)).toBeLessThan(2.2);
+    expect(worst(follow(pixels, { x, y: heightOn(other, x) }, { area: wholeArea(pixels), tolerance: 100 }), other)).toBeLessThan(2.2);
+  }
+});
+
 test("sets points at given places, every few pixels, and reads single columns", () => {
   const pixels = sheet(100, 60);
   drawLine(pixels, [{ x: 10, y: 50 }, { x: 90, y: 10 }], 3, ink);

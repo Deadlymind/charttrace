@@ -3,8 +3,6 @@
 // that read the picture.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { newSeries, scalesOf, type Series } from "@/engine/document";
-import type { FoundAxes } from "@/engine/frame";
-import type { AxisNumbers } from "@/engine/labels";
 import { probe } from "@/engine/colour";
 import { ask, newestOnly } from "@/engine/reader";
 import { type Axes, plotArea } from "@/engine/scale";
@@ -12,7 +10,7 @@ import type { Format, Layout } from "@/engine/table";
 import type { Point } from "@/engine/types";
 import { plural, t } from "@/i18n";
 import { readableSize, readKey, removeKey, toast, useDraft } from "@/kit";
-import { digits } from "@/prints/glyphs";
+import { glyphs } from "@/prints/glyphs";
 import { axesOf, hatsLost, isPrintId, placeOn, type PrintId, printOf } from "@/prints/prints";
 import { readPrint } from "@/prints/read";
 import { scanOf } from "@/prints/render";
@@ -32,11 +30,6 @@ type Saved = { work: Work; look: Look };
 export type Note = { tone: "done" | "problem" | "busy"; words: () => string };
 
 const version = 1;
-
-function axesFrom(answer: { found: FoundAxes; x: AxisNumbers | null; y: AxisNumbers | null }): Axes {
-  const { found, x, y } = answer;
-  return { pins: found.pins, values: [x?.from ?? "", x?.to ?? "", y?.from ?? "", y?.to ?? ""], logs: [x?.log ?? false, y?.log ?? false], tilted: Math.abs(found.tilt) > 0.12, frame: found.frame };
-}
 
 export type Editor = ReturnType<typeof useEditor>;
 
@@ -147,10 +140,10 @@ export function useEditor() {
   const findAxes = useCallback(
     async (of: Picture): Promise<Axes | null> => {
       busy(() => t("Looking for the axes …"));
-      const answer = await load(of)
-        .then(({ key }) => ask("axes", key, { glyphs: digits() }))
+      const found = await load(of)
+        .then(({ key }) => ask("axes", key, { glyphs: glyphs() }))
         .catch(() => null);
-      return answer && latest.current?.picture.id === of.id ? axesFrom(answer) : null;
+      return latest.current?.picture.id === of.id ? found : null;
     },
     [busy],
   );

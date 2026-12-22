@@ -3,7 +3,7 @@ import type { Bars } from "./bars";
 import { daysBetween, daysIn, pointSteps, stepNear, writeDay } from "./dates";
 import { heightAt, type Path, corners, pathEnd, pathStart, pointsAt, pointsEvery } from "./line";
 import { type Axes, multiples, readValue, roundStep, type Scale, type NoScale, scaleOf, tidyOn } from "./scale";
-import { clamp, type Point, type Rgb, type Side } from "./types";
+import { clamp, median, type Point, type Rgb, type Side } from "./types";
 
 export type Kind = "line" | "bars" | "dots" | "hand";
 /** Where on a line the points are set. On an axis with dates a step in units is a number of days, and 0 always means: choose. */
@@ -64,14 +64,42 @@ const valueAt = (scale: Scale | NoScale, place: Point, digits: Digits): number |
 /** A value of an axis the way it stands in a file. */
 export const valueText = (scale: Scale | NoScale, value: number): string => (scale.ok && scale.dates ? writeDay(value) : String(value));
 
+/**
+ * Bars stand on round numbers: 2019, 2020, 2021. What the places in the picture
+ * add to that, as in 2020.03, was never in the chart. `pixel` is the worth of
+ * one pixel. Bars that stand on no round numbers keep the ones they have.
+ */
+export function namesOfBars(values: readonly number[], pixel: number): number[] {
+  const sorted = [...values].sort((a, b) => a - b);
+  const gap = median(sorted.slice(1).map((value, index) => value - sorted[index]));
+  if (!(gap > 0)) return [...values];
+  const power = 10 ** Math.floor(Math.log10(gap) + 0.02);
+  const step = [1, 2, 2.5, 5, 10].map((times) => times * power).reduce((best, one) => (Math.abs(one - gap) < Math.abs(best - gap) ? one : best));
+  if (Math.abs(step - gap) > Math.max(step * 0.06, pixel)) return [...values];
+  const whole = (value: number, unit: number) => Number((Math.round(value / unit) * unit).toPrecision(12)) + 0;
+  // Several bars for each year stand to the left and to the right of its middle.
+  const offs = values.map((value) => value - Math.round(value));
+  const off = median(offs);
+  const shared = step === 1 && Math.abs(off) < 0.42 && offs.every((one) => Math.abs(one - off) <= pixel * 2.5);
+  for (const part of [1, 2, 5, 10]) {
+    const unit = step / part;
+    // Steps this fine cannot be told apart in the picture.
+    if (unit < pixel * 8) break;
+    if (values.every((value) => Math.abs(value - whole(value, unit)) <= pixel * 2.5)) return values.map((value) => whole(value, unit));
+    if (shared && part > 1) return values.map((value) => Math.round(value - off) + 0);
+  }
+  return [...values];
+}
+
 /** What the points of a series are worth. */
 export function readingsOf(series: Series, { x, y }: Scales, digits: Digits): Reading[] {
-  return series.points.map((place, index) => {
-    const reading = { x: valueAt(x, place, digits), y: valueAt(y, place, digits), label: null as string | null };
-    if (series.kind !== "bars") return reading;
-    const along = series.lying ? reading.y : reading.x;
-    return { ...reading, label: series.labels?.[index] ?? (along === null ? String(index + 1) : valueText(series.lying ? y : x, along)) };
-  });
+  const readings = series.points.map((place): Reading => ({ x: valueAt(x, place, digits), y: valueAt(y, place, digits), label: null }));
+  if (series.kind !== "bars") return readings;
+  const [scale, side] = series.lying ? ([y, "y"] as const) : ([x, "x"] as const);
+  const along = readings.flatMap((reading) => reading[side] ?? []);
+  const known = scale.ok && along.length === readings.length;
+  const names = known && !scale.dates && !scale.log ? namesOfBars(along, scale.worth(0.5)) : along;
+  return readings.map((reading, index) => ({ ...reading, label: series.labels?.[index] ?? (known ? valueText(scale, names[index]) : String(index + 1)) }));
 }
 
 /** The side on which a series has its values: Y, except for lying bars. */

@@ -52,6 +52,46 @@ const ownChart = () =>
     return [255 - 225 * ink, 255 - 175 * ink, 255 - 55 * ink, 255];
   }, "tides.png");
 
+/** A chart as an office program draws it: a pale grid, numbers without marks, a line of its own colour. */
+const shares = [12, 18, 15, 27, 33, 30, 41, 38, 52, 47];
+async function officeChart(page: Page, kind: "png" | "jpeg") {
+  const data = await page.evaluate(
+    ({ shares, kind }) => {
+      const canvas = document.createElement("canvas");
+      [canvas.width, canvas.height] = [720, 330];
+      const pen = canvas.getContext("2d");
+      if (!pen) throw Error("no canvas");
+      pen.fillStyle = "white";
+      pen.fillRect(0, 0, 720, 330);
+      pen.font = "12px Arial, sans-serif";
+      pen.textBaseline = "middle";
+      for (let share = 0; share <= 60; share += 10) {
+        const y = 280 - share * 4;
+        pen.fillStyle = share ? "#d9d9d9" : "#bfbfbf";
+        pen.fillRect(80, y, 600, 1);
+        pen.fillStyle = "#595959";
+        pen.textAlign = "right";
+        pen.fillText(`${share}%`, 72, y + 1);
+      }
+      pen.textAlign = "center";
+      shares.forEach((_, index) => {
+        pen.fillText(String(2012 + index), 110 + index * 60, 296);
+      });
+      pen.strokeStyle = "#4472c4";
+      pen.lineWidth = 2.25;
+      pen.lineJoin = "round";
+      pen.beginPath();
+      shares.forEach((share, index) => {
+        pen.lineTo(110 + index * 60, 280.5 - share * 4);
+      });
+      pen.stroke();
+      return canvas.toDataURL(`image/${kind}`, 0.7).split(",")[1];
+    },
+    { shares, kind },
+  );
+  return { name: `shares.${kind}`, mimeType: `image/${kind}`, buffer: Buffer.from(data, "base64") };
+}
+
 test.describe("home", () => {
   test("the loupe reads the print and hands the points to the editor", async ({ page }) => {
     await page.setViewportSize(sizes.desktop);
@@ -232,13 +272,36 @@ test.describe("editor", () => {
     expect(problems).toEqual([]);
   });
 
+  test("fills in the numbers of a chart from an office program", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await openEditor(page);
+    for (const kind of ["png", "jpeg"] as const) {
+      await page.locator("input[type=file]").setInputFiles(await officeChart(page, kind));
+      await expect(note(page), kind).toContainText("read their numbers", { timeout: 20_000 });
+      const found = [];
+      for (const name of ["X₁", "X₂", "Y₁", "Y₂"]) found.push(await page.getByRole("textbox", { name: `Value at ${name}` }).inputValue());
+      expect(found, kind).toEqual(["2012", "2021", "0", "60"]);
+      await settle(page);
+      await shoot(page, `charttrace-office-${kind}`);
+      await page.getByRole("radio", { name: "Line" }).check();
+      const box = await page.locator(".sheet").boundingBox();
+      if (!box) throw Error("no picture");
+      await page.mouse.click(box.x + (350 * box.width) / 720, box.y + ((280.5 - 33 * 4) * box.height) / 330);
+      await expect(note(page), kind).toContainText("points along the line");
+      await page.getByText("JSON", { exact: true }).click();
+      const [{ points }] = JSON.parse(await textOf(await saved(page, "Save JSON")));
+      const years = points.filter(({ x }: { x: number }) => Number.isInteger(x));
+      near(years.map(({ y }: { y: number }) => y), shares, 0.6);
+    }
+  });
+
   test("finds the axes of every sample and reads the numbers beside them", async ({ page }) => {
     await page.setViewportSize(sizes.desktop);
     await openEditor(page);
     for (const [title, values] of [
-      ["Hats lost to the wind on Brinmouth Pier", ["1894", "1913", "0", "500"]],
+      ["Hats lost to the wind on Brinmouth Pier", ["1894", "1912", "0", "500"]],
       ["Umbrellas left on the night train", ["1925", "1936", "0", "120"]],
-      ["Length of beard and length of sermon", ["5", "15", "10", "50"]],
+      ["Length of beard and length of sermon", ["0", "20", "10", "50"]],
       ["Rabbits on the vicarage lawn", ["1962", "1972", "1", "10000"]],
       ["Weight of the post office cat", ["1931", "1934", "6", "18"]],
     ] as const) {

@@ -4,9 +4,10 @@ import { type Bars, type BarsProblem, findBars } from "./bars";
 import { probe } from "./colour";
 import { blur, shrink } from "./damage";
 import { type Dots, type DotsProblem, findDots } from "./dots";
-import { findAxes, type FoundAxes } from "./frame";
-import { type AxisNumbers, type Glyph, readNumbers } from "./labels";
 import { followLine, heightAt, type Path } from "./line";
+import type { Axes } from "./scale";
+import type { Glyph } from "./signs";
+import { suggestAxes } from "./suggest";
 import type { Area, Pixels, Point, Rgb } from "./types";
 
 type Look = { seed: Point; area: Area; tolerance?: number };
@@ -19,7 +20,7 @@ export type Tasks = {
   line: { in: Look; out: Path | null };
   bars: { in: Look & { upright?: boolean }; out: Bars | BarsProblem };
   dots: { in: Look; out: Dots | DotsProblem };
-  axes: { in: { glyphs: Glyph[] }; out: { found: FoundAxes; x: AxisNumbers | null; y: AxisNumbers | null } | null };
+  axes: { in: { glyphs: Glyph[] }; out: Axes | null };
   /** Damages a picture, follows a line in what is left, and says where it is at some places of the original. */
   damage: { in: { blur: number; scale: number; seed: Point; area: Area; at: number[] }; out: { pixels: Pixels; heights: (number | null)[]; ink: Rgb | null } };
 };
@@ -40,10 +41,7 @@ const kinds: { [Name in TaskName]: (pixels: Pixels, job: Job<Name>) => Tasks[Nam
   line: (pixels, { seed, area, tolerance }) => followLine(pixels, seed, { area, tolerance }),
   bars: (pixels, { seed, area, tolerance, upright }) => findBars(pixels, seed, { area, tolerance, upright }),
   dots: (pixels, { seed, area, tolerance }) => findDots(pixels, seed, { area, tolerance }),
-  axes: (pixels, { glyphs }) => {
-    const found = findAxes(pixels);
-    return found && { found, ...readNumbers(pixels, found, glyphs) };
-  },
+  axes: (pixels, { glyphs }) => suggestAxes(pixels, glyphs),
   damage: (pixels, { blur: strength, scale, seed, area, at }) => {
     const small = shrink(pixels, scale);
     const poor = blur(small, strength * (small.width / pixels.width));

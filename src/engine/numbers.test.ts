@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { blur, shrink } from "./damage";
 import { dayOf, writeDay } from "./dates";
-import { barPoints, emptyAxes, handyStep, isReady, nameBar, newSeries, readingsOf, samplePath, scalesOf, type Series } from "./document";
+import { barPoints, emptyAxes, handyStep, isReady, nameBar, namesOfBars, newSeries, readingsOf, samplePath, scalesOf, type Series } from "./document";
 import { drawBox, drawLine, sheet } from "./drawing";
 import { equation, fitCurve, type Fit, formula, inWords } from "./fit";
 import { followLine } from "./line";
@@ -134,6 +134,18 @@ test("bars need only their own axis, and share their names", () => {
   expect(b.labels).toEqual(["February", null]);
   const both = nameBar([named[0], b], b.id, 0, "Feb");
   expect(both[0].labels?.[1]).toBe("Feb");
+});
+
+test("bars are named by the round numbers they stand on", () => {
+  expect(namesOfBars([2018.98, 2020.01, 2020.99], 0.02)).toEqual([2019, 2020, 2021]);
+  expect(namesOfBars([2003.02, 2012.97, 2023], 0.05)).toEqual([2003, 2013, 2023]);
+  // The bins of a histogram, and two bars for every year.
+  expect(namesOfBars([2.52, 7.49, 12.5], 0.03)).toEqual([2.5, 7.5, 12.5]);
+  expect(namesOfBars([2009.79, 2010.81, 2011.8], 0.02)).toEqual([2010, 2011, 2012]);
+  // Nothing round about these, or the picture is too coarse to say so.
+  expect(namesOfBars([1.31, 2.05, 4.4], 0.01)).toEqual([1.31, 2.05, 4.4]);
+  expect(namesOfBars([3, 13, 23], 2)).toEqual([3, 13, 23]);
+  expect(namesOfBars([7.3], 0.01)).toEqual([7.3]);
 });
 
 test("damage: blur keeps the amount of ink, shrinking keeps the shape", () => {
