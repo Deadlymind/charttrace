@@ -6,8 +6,8 @@ import { type Glyph, glyphCells, numbersIn, readWord, signsOf } from "./signs";
 import { suggestAxes } from "./suggest";
 import type { Pixels, Rgb } from "./types";
 
-// Signs on a grid of 3 × 5 stand in for a typeface. Like its models, the per cent sign is wider and falls into pieces.
-const shapes: Record<string, string> = { "%": "1100111001001000100110011", $: "011110011011110", "0": "111101101101111", "1": "110010010010111", "2": "111001111100111", "3": "111001011001111", "4": "101101111001001", "5": "111100111001111", "6": "111100111101111", "7": "111001010010010", "8": "111101111101111", "9": "111101111001111" };
+// Signs on a grid of 3 × 5 stand in for a typeface. Like its models, the per cent sign is wider and falls into three pieces.
+const shapes: Record<string, string> = { "%": "11001001100100000100000100110010011", $: "011110011011110", "0": "111101101101111", "1": "110010010010111", "2": "111001111100111", "3": "111001011001111", "4": "101101111001001", "5": "111100111001111", "6": "111100111101111", "7": "111001010010010", "8": "111101111101111", "9": "111101111001111" };
 const unit = 3;
 const wideOf = (sign: string) => (".,".includes(sign) ? 1 : shapes[sign] ? shapes[sign].length / 5 : 3);
 /** Writes a text around a place, or to the left (-1) or to the right (1) of it. */

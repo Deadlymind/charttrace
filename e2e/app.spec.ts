@@ -301,7 +301,7 @@ test.describe("editor", () => {
     for (const [title, values] of [
       ["Hats lost to the wind on Brinmouth Pier", ["1894", "1912", "0", "500"]],
       ["Umbrellas left on the night train", ["1925", "1936", "0", "120"]],
-      ["Length of beard and length of sermon", ["0", "20", "10", "50"]],
+      ["Length of beard and length of sermon", ["0", "20", "0", "60"]],
       ["Rabbits on the vicarage lawn", ["1962", "1972", "1", "10000"]],
       ["Weight of the post office cat", ["1931", "1934", "6", "18"]],
     ] as const) {

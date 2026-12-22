@@ -247,26 +247,49 @@ function longLines(view: View): { lines: Line[]; slope: number; faint: number } 
 }
 
 /**
- * Digits beside an axis pass for a continuation of the grid line they name.
- * A line that does not go on evenly ends at the last line it crosses.
+ * Digits beside an axis pass for a continuation of the grid line they name,
+ * above all in a JPEG, where the gap between them is not empty. But a line has
+ * the same ink all along, and digits do not.
  */
-function trimmed(view: View, line: Line, slope: number, crossing: readonly number[]): Line {
+function trimmed(view: View, line: Line, slope: number): Line {
   const { length, breadth } = view;
-  const even = (from: number, to: number) => {
-    let count = 0;
-    for (let a = from; a < to; a += 1) {
-      const c = Math.floor(line.at + (a + 0.5 - length / 2) * slope);
-      const ink = c > 0 && c < breadth - 1 ? Math.max(...[-1, 0, 1].map((off) => Math.abs(thin(view, a, c + off)))) : 0;
-      if (ink > line.strength * 0.35 && ink < line.strength * 2.2) count += 1;
-    }
-    return count >= (to - from) * 0.7;
+  /** Ink where the line should be, in shares of its strength. Behind a bar it goes on unseen. */
+  const inkAt = (a: number) => {
+    const c = Math.floor(line.at + (a + 0.5 - length / 2) * slope);
+    if (c < 1 || c > breadth - 2) return 0;
+    return hidden(view, a, c) ? 1 : Math.max(...[-1, 0, 1].map((off) => Math.abs(thin(view, a, c + off)))) / line.strength;
   };
-  const near = (at: number, end: number) => Math.abs(at - end) < length * 0.1;
-  const first = Math.min(...crossing.filter((at) => at > line.from && near(at, line.from)));
-  const last = Math.max(...crossing.filter((at) => at < line.to && near(at, line.to)));
-  const from = Number.isFinite(first) && first - line.from > 4 && !even(Math.round(line.from), Math.round(first) - 3) ? first : line.from;
-  const to = Number.isFinite(last) && line.to - last > 4 && !even(Math.round(last) + 3, Math.round(line.to)) ? last : line.to;
-  return { ...line, from, to };
+  const isEven = (a: number) => inkAt(a) > 0.35 && inkAt(a) < 2.2;
+  const size = Math.max(10, Math.round(length * 0.012));
+  const evenIn = (from: number) => {
+    let [even, any, strokes] = [0, 0, 0];
+    for (let a = from; a < from + size; a += 1) {
+      if (isEven(a)) even += 1;
+      if (inkAt(a) > 0.35) any += 1;
+      if (inkAt(a) >= 2.2 && (a === from || inkAt(a - 1) < 2.2)) strokes += 1;
+    }
+    // Where the curve runs along the line there is more ink than usual, but in one piece.
+    return any > size * 0.92 && strokes < 2 ? 1 : even / size;
+  };
+  const [first, last] = [Math.round(line.from), Math.round(line.to)];
+  const usual: number[] = [];
+  for (let a = first; a + size <= last; a += size) usual.push(evenIn(a));
+  const least = median(usual) * 0.75;
+  if (!(least > 0.3)) return line;
+  const most = Math.min(length * 0.1, (last - first) / 3);
+  const cut = (at: (step: number) => number, edge: (step: number) => number) => {
+    // A short dark piece at the very end is a mark of the axis there.
+    let dark = 0;
+    while (dark < 2 && inkAt(edge(dark)) < 2.2) dark += 1;
+    let step = dark;
+    while (step <= dark + size && inkAt(edge(step)) >= 2.2) step += 1;
+    if (step > dark + size || step === dark) step = 0;
+    while (step < most && evenIn(at(step)) < least) step += 1;
+    if (!step || step >= most) return 0;
+    while (!isEven(edge(step))) step += 1;
+    return step;
+  };
+  return { ...line, from: line.from + cut((step) => first + step, (step) => first + step), to: line.to - cut((step) => last - step - size, (step) => last - step - 1) };
 }
 
 /**
@@ -361,10 +384,8 @@ export function findAxes(pixels: Pixels): FoundAxes | null {
   const inner = (lines: Line[], breadth: number, length: number) => lines.filter((line) => line.at > breadth * edge && line.at < breadth * (1 - edge) && !(line.from <= 2 && line.to >= length - 2));
   const nearX = Math.max(6, width * 0.025);
   const nearY = Math.max(6, height * 0.025);
-  const lyingLines = inner(across.lines, height, width);
-  const standingLines = inner(down.lines, width, height);
-  const rows = lyingLines.map((row) => trimmed(lying, row, across.slope, standingLines.filter((one) => row.at > one.from - nearY && row.at < one.to + nearY).map((one) => one.at + (row.at - height / 2) * down.slope)));
-  const columns = standingLines.map((column) => trimmed(standing, column, down.slope, lyingLines.filter((one) => column.at > one.from - nearX && column.at < one.to + nearX).map((one) => one.at + (column.at - width / 2) * across.slope)));
+  const rows = inner(across.lines, height, width).map((line) => trimmed(lying, line, across.slope));
+  const columns = inner(down.lines, width, height).map((line) => trimmed(standing, line, down.slope));
   // On a turned page the ends of parallel lines move along with the other direction.
   const alike = (a: Line, b: Line, near: number, skew: number) => {
     const moved = (a.at - b.at) * skew;

@@ -154,13 +154,23 @@ function readList(words: readonly Word[], marks: readonly Point[], side: Side, h
   const labels = (marked ? atMarks : words.map((word) => ({ at: centre(word), guesses: word.guesses }))).sort((a, b) => a.at - b.at);
   const law = findLaw(labels, marked ? 0.8 : 1.6);
   if (!law) return null;
-  const agreeing = [...law.texts].sort(([a], [b]) => a - b);
-  const legible = labels.filter((label) => label.guesses.length).length;
+  const shape = (value: number) => (law.log ? Math.log10(value) : value);
+  const texts = new Map(law.texts);
+  if (marked) {
+    // The corners of a box rarely have marks of their own, but they have numbers.
+    for (const word of words) {
+      const here = law.a + law.b * centre(word);
+      const known = [...texts.keys()].some((place) => Math.abs(place - centre(word)) <= reach);
+      const fitting = known ? undefined : word.guesses.find((guess) => (!law.log || guess.value > 0) && Math.abs(shape(guess.value) - here) <= Math.abs(law.b) * 1.6);
+      if (fitting) texts.set((shape(fitting.value) - law.a) / law.b, fitting);
+    }
+  }
+  const agreeing = [...texts].sort(([a], [b]) => a - b);
+  const legible = Math.max(texts.size, labels.filter((label) => label.guesses.length).length);
   const [first, last] = [agreeing[0], agreeing[agreeing.length - 1]];
   let at: [number, number] = [first[0], last[0]];
   if (!marked) {
     // The middle of a word is only right to a pixel. All of them together know better.
-    const shape = (value: number) => (law.log ? Math.log10(value) : value);
     const mean = (pick: (one: [number, Guess]) => number) => agreeing.reduce((sum, one) => sum + pick(one), 0) / agreeing.length;
     const [place, worth] = [mean((one) => one[0]), mean((one) => shape(one[1].value))];
     const b = mean((one) => (one[0] - place) * (shape(one[1].value) - worth)) / mean((one) => (one[0] - place) ** 2);
@@ -168,7 +178,7 @@ function readList(words: readonly Word[], marks: readonly Point[], side: Side, h
   }
   // From the foot upwards, as the pins of the axis go.
   const turned = side === "y";
-  return { from: (turned ? last : first)[1].text, to: (turned ? first : last)[1].text, at: turned ? [at[1], at[0]] : at, log: law.log, agree: law.agree, legible };
+  return { from: (turned ? last : first)[1].text, to: (turned ? first : last)[1].text, at: turned ? [at[1], at[0]] : at, log: law.log, agree: texts.size, legible };
 }
 
 /** Reads the numbers of both axes. An axis is null when they are not legible beyond doubt. */

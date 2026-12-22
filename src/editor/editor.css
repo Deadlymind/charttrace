@@ -487,6 +487,10 @@
   font-weight: 600;
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.instrument dd > [data-long] {
+  font-size: 19px;
 }
 .instrument .ink {
   align-items: center;
@@ -966,16 +970,23 @@
   fill: var(--red);
   opacity: 0.85;
 }
+.curve {
+  gap: 14px;
+}
 .curve-pick {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 16px;
 }
 .curve-pick .field {
-  flex: 1;
+  flex: 1 1 200px;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
   font-size: 16px;
 }
 .curve-pick .field + .field {
-  flex: 0 0 92px;
+  flex: 0 1 auto;
 }
 .equation {
   padding: 12px 14px;
@@ -991,14 +1002,21 @@
   font-size: 18px;
 }
 .predict {
-  display: grid;
-  gap: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+.predict .field {
+  flex: 0 1 190px;
+  font-size: 16px;
 }
 .predict output {
-  min-height: 26px;
+  min-height: 40px;
   font-size: 19px;
   font-weight: 600;
-  text-align: end;
+  line-height: 40px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1312,6 +1330,14 @@
 @media (max-width: 619px) {
   .pin-value {
     display: none;
+  }
+  .pin-tag {
+    padding: 0 7px;
+    font-size: 14px;
+  }
+  .pin[data-flat] .pin-tag,
+  .pin[data-flat][data-side="left"] .pin-tag {
+    top: 1px;
   }
 }
 /* A phone on its side has no height to give away. */

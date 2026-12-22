@@ -109,7 +109,7 @@ export function Curve({ work, scales, onFit }: Props) {
             )}
           </dl>
           <div className="predict">
-            <label className="field-line">
+            <label className="field">
               <span>Value of the curve at X</span>
               <input className="input" inputMode={dates ? "text" : "decimal"} placeholder={dates ? writeDay(start) : undefined} value={at} onChange={(event) => setAt(event.target.value)} />
             </label>

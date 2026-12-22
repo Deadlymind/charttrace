@@ -22,7 +22,7 @@ const questions: { question: string; answer: string[] }[] = [
   },
   {
     question: "Does it read the numbers on the axes?",
-    answer: ["It tries to. ChartTrace compares the printed digits with those of many typefaces and only fills in the values if at least three of them fit one even scale. Slanted, tiny or handwritten numbers are left to you."],
+    answer: ["It tries to, and in a clear picture it mostly succeeds. ChartTrace compares the printed digits with those of many typefaces. Thousands, percentages and currency signs are fine too.", "It fills in a value only if at least three printed numbers fit one even scale, so a single slip does no harm. Slanted, tiny or handwritten numbers are left to you."],
   },
   {
     question: "Can an axis carry dates?",

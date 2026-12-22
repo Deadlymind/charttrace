@@ -92,8 +92,12 @@ export function Instrument({ cross, work, loaded, scale, selected, scales }: Pro
   useEffect(() => {
     const tell = (over: Point | null) => {
       const place = over ?? restingPlace(work, selected);
-      if (x.current) x.current.textContent = readout(scales.x, place);
-      if (y.current) y.current.textContent = readout(scales.y, place);
+      for (const [element, scale] of [[x.current, scales.x], [y.current, scales.y]] as const) {
+        if (!element) continue;
+        element.textContent = readout(scale, place);
+        // Dates and long numbers stay on one line.
+        element.toggleAttribute("data-long", element.textContent.length > 8);
+      }
       if (!loaded || !chip.current || !name.current) return;
       const found = probe(loaded.pixels, place, plotArea(axes, loaded.pixels), clamp(6 / scale, 6, 14));
       chip.current.style.background = found ? hex(found.ink) : "transparent";

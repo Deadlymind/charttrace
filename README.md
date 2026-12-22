@@ -1,19 +1,53 @@
+![An old printed chart in the editor of ChartTrace: the four pins stand on its axes, one line has been read, and its numbers are listed beside it.](.github/screenshot.jpg)
+
 # ChartTrace
 
-[Open ChartTrace](https://charttrace.deadlymind.com) · [More free tools](https://deadlymind.com/en/loadout)
+**[charttrace.deadlymind.com](https://charttrace.deadlymind.com)**
 
-Recover an approximate data series from a chart image. Set two known values on each axis, then trace points by hand or sample a line by colour. Check the points and save a CSV.
+ChartTrace reads the numbers back out of a picture of a chart. Open a screenshot or a scan, compare the four values it found on the axes, click a line, and save the table.
 
-## Running locally
+It is one of the free tools in [Loadout](https://deadlymind.com/en/loadout). It runs in the browser, in English and 19 other languages, and works offline after the first visit.
 
-Use Node.js 26.15.1 and npm 12. Run `npm ci` and `npm run dev`, then open http://localhost:3000.
+## What it does
 
-## Quality checks
+- **Finds the axes.** Four pins go to the first and last printed number of each axis. The numbers are read as well: years, decimals, thousands, percentages, currencies, powers of ten. Logarithmic axes are recognised, and pages that were scanned askew may stay that way.
+- **Reads lines** from end to end by their colour: over the grid, through crossings, across the gaps of dashes. Points come at even steps, every so many pixels, or only where the line bends.
+- **Reads bars**, upright, lying, stacked or side by side, and **dots**, also when they touch. One click finds all of them.
+- **Reads dates.** Type a date at two pins, and the table has a row for the first of every month, or whatever step you choose.
+- **Checks itself.** The tracing paper lays the result over the original. The check measures the distance between the two along the whole line, shows where it is largest, and says what one pixel is worth on your chart.
+- **Fits a curve**: straight line, polynomial, exponential, logarithm or power, with its equation, R² and a formula for a spreadsheet.
+- **Leaves you the last word.** Points can be added, dragged, nudged with the arrow keys, typed in and removed. Everything can be undone.
+- **Saves** CSV, TSV or JSON, or sends the table to [ChartSnap](https://chartsnap.deadlymind.com), which draws a new chart from it. A project file keeps the picture together with the work. Up to six series fit in one table.
 
-Run `npm run check` for Biome lint, strict TypeScript, Vitest and a production static build. The tool and its tests live in `src/tool`. The shell, metadata and theme live in `src/app`.
+It cannot read pie charts, radar charts, maps or anything drawn in perspective, and it does not open PDF files. Times of day on an axis are not supported.
 
-## Privacy and deployment
+## Privacy
 
-All processing happens in the browser. There is no application server, account, analytics SDK or file upload. Fonts ship with the site. Shared or downloaded files may contain your content.
+Pictures are opened, read and saved by the page itself. There is no upload, no account, no tracking and no server that could receive a chart. The editor keeps your last chart in the storage of your browser, and the privacy page has a button that deletes it.
 
-Serve the contents of `out/` at the website root. On a push to main, GitHub Actions checks the project and publishes the static site archive and SHA-256 checksum to the live release. No deployment secrets are needed.
+## How it works
+
+Everything that looks at pixels lives in [`src/engine`](src/engine), as plain functions on an array of bytes. They run in a worker, know nothing about the page, and are tested against drawings whose numbers are known.
+
+- **Between the pixels.** The edge of a printed stroke is a row of half-covered pixels. How much of each is covered says where the line really lies, so its middle is found to about a tenth of a pixel ([`line.ts`](src/engine/line.ts)).
+- **Crossings.** Where two lines of one colour meet, only the outline of the blot is known. The tracer keeps to the edge it came in by until the blot is thinnest, and leaves by the edge that carries on in the same direction. What fills a whole row or column of the picture is the grid and never the line.
+- **Corners.** A line drawn from point to point is cut into straight pieces, and the pieces are extended until they meet. That gives back the points it was drawn from, without the rounding of the corner.
+- **Axes.** The picture is squeezed into profiles along both directions, and all tilts up to three degrees are tried: with the right one, the lines of the grid add up to sharp peaks. Marks, dashes, frames and digits are then told apart by how evenly their ink is spread ([`frame.ts`](src/engine/frame.ts)).
+- **Numbers beside the axes.** There is no trained model to download. The page draws digits in the typefaces of its own system, compares them with the printed ones, and accepts a reading only if at least three numbers fit one even scale, linear or logarithmic ([`signs.ts`](src/engine/signs.ts), [`labels.ts`](src/engine/labels.ts)). A misread digit falls out of the pattern and does no harm.
+- **Dots that touch.** The place where a dot of the usual size covers the most ink is a dot. Its ink is taken away, and the search goes on until too little is left for another one ([`dots.ts`](src/engine/dots.ts)).
+- **Nothing is staged.** The old prints on the home page are drawn from numbers that are listed in [`prints.ts`](src/prints/prints.ts), turned into pixels, aged with stains and dust, and read with the same code as your own picture. The errors shown beside them are measured in your browser.
+
+The rest is a static site: Next.js, React and TypeScript, without any other library for the charts, the pictures or the numbers.
+
+## Development
+
+You need Node.js 26 and npm 12.
+
+```sh
+npm ci
+npm run dev      # http://localhost:3000
+npm run check    # lint, types, unit tests and the static build in out/
+npm run e2e      # browser tests against that build
+```
+
+`src/engine` reads pictures, `src/prints` draws the samples, `src/editor` is the workspace, `src/home` the first page, and `src/kit` is shared with the other Loadout apps. A push to `main` checks everything and publishes `out/`.

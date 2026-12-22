@@ -147,21 +147,65 @@ function cut(blob: Area, inkAt: Ink, limit: number): Area[] {
   });
 }
 
+const boxOf = (parts: readonly Area[]): Area => ({ left: Math.min(...parts.map((part) => part.left)), top: Math.min(...parts.map((part) => part.top)), right: Math.max(...parts.map((part) => part.right)), bottom: Math.max(...parts.map((part) => part.bottom)) });
+
+/**
+ * A small per cent sign is a blot that resembles nothing. What stays is its
+ * build: ink at the upper left and at the lower right, none in the other two
+ * corners. Returns how many of the last signs belong to it.
+ */
+function percentAt(parts: readonly Area[], inkAt: Ink): number {
+  const tall = Math.max(...parts.map(heightOf));
+  for (const count of [3, 2, 1]) {
+    if (parts.length <= count) continue;
+    const box = boxOf(parts.slice(-count));
+    const [width, height] = [widthOf(box), heightOf(box)];
+    if (width < height * 0.8 || width > height * 1.9 || height < tall * 0.9) continue;
+    const inkIn = (left: number, top: number, right: number, bottom: number) => {
+      let [sum, all] = [0, 0];
+      for (let y = Math.round(box.top + top * height); y < Math.round(box.top + bottom * height); y += 1) {
+        for (let x = Math.round(box.left + left * width); x < Math.round(box.left + right * width); x += 1) {
+          sum += inkAt(x, y);
+          all += 1;
+        }
+      }
+      return all ? sum / all : 0;
+    };
+    const corners = Math.max(inkIn(0, 0.7, 0.24, 1), inkIn(0.8, 0, 1, 0.3));
+    const rings = Math.min(inkIn(0, 0, 0.42, 0.55), inkIn(0.58, 0.45, 1, 1));
+    if (corners < 0.14 && rings > 0.26 && inkIn(0.4, 0.4, 0.6, 0.6) > 0.26) return count;
+  }
+  return 0;
+}
+
 /** Reads one word: the few most likely numbers, or nothing when some sign of it cannot be part of a number. */
 export function readWord(pieces: readonly Area[], inkAt: Ink, glyphs: readonly Glyph[], limit = 0.45): Guess[] {
   const costOf = (part: Area) => likeness(glyphCells(part, inkAt), widthOf(part) / heightOf(part), glyphs)[0]?.cost ?? 9;
-  const parts = signsOf(pieces).flatMap((part) => {
+  const whole = signsOf(pieces);
+  if (!whole.length || whole.length > 12) return [];
+  const percent = percentAt(whole, inkAt);
+  const divided = whole.flatMap((part) => {
     // Wider than any digit: a per cent sign, or two digits that touch.
     if (widthOf(part) < heightOf(part) * 0.9 || heightOf(part) < 5) return [part];
     const halves = cut(part, inkAt, limit);
     return halves.length && halves.reduce((sum, half) => sum + costOf(half), 0) / halves.length < costOf(part) ? halves : [part];
   });
-  if (!parts.length || parts.length > 12) return [];
+  const guesses = readSigns(divided, inkAt, glyphs);
+  if (percent) guesses.push(...readSigns([...whole.slice(0, -percent), boxOf(whole.slice(-percent))], inkAt, glyphs, "%"));
+  return guesses.sort((a, b) => a.cost - b.cost);
+}
+
+/** Reads signs that stand side by side. `end` is the last of them when that is known already. */
+function readSigns(parts: readonly Area[], inkAt: Ink, glyphs: readonly Glyph[], end = ""): Guess[] {
   const tall = Math.max(...parts.map(heightOf));
   const foot = median(parts.filter((part) => heightOf(part) > tall * 0.7).map((part) => part.bottom));
   const head = foot - tall;
   let texts: { text: string; raised: string; cost: number }[] = [{ text: "", raised: "", cost: 0 }];
   for (const [index, part] of parts.entries()) {
+    if (end && index === parts.length - 1) {
+      texts = texts.map((one) => ({ ...one, text: one.text + end, cost: one.cost + 0.2 }));
+      break;
+    }
     const [width, height] = [widthOf(part), heightOf(part)];
     const middle = (part.top + part.bottom) / 2;
     let guesses: Likeness[];
