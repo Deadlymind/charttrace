@@ -4,6 +4,8 @@ import { clamp, type Point } from "@/engine/types";
 /** A place in the picture is on screen at `place * scale + (x, y)`. */
 export type View = { scale: number; x: number; y: number };
 export type Size = { width: number; height: number };
+/** The table. `foot` is the height at its lower edge that lies under buttons. */
+export type Room = Size & { foot?: number };
 
 const closest = 40;
 
@@ -11,10 +13,11 @@ export const toScreen = ({ scale, x, y }: View, place: Point): Point => ({ x: pl
 export const toPicture = ({ scale, x, y }: View, place: Point): Point => ({ x: (place.x - x) / scale, y: (place.y - y) / scale });
 
 /** The whole picture, in the middle of the table, with some paper around it. Small pictures are enlarged, but not without end. */
-export function fitView(picture: Size, stage: Size): View {
-  const edge = Math.min(40, Math.max(14, Math.min(stage.width, stage.height) * 0.05));
-  const scale = clamp(Math.min((stage.width - 2 * edge) / picture.width, (stage.height - 2 * edge) / picture.height), 0.02, 4);
-  return { scale, x: Math.round((stage.width - picture.width * scale) / 2), y: Math.round((stage.height - picture.height * scale) / 2) };
+export function fitView(picture: Size, stage: Room): View {
+  const high = stage.height - (stage.foot ?? 0);
+  const edge = Math.min(40, Math.max(14, Math.min(stage.width, high) * 0.05));
+  const scale = clamp(Math.min((stage.width - 2 * edge) / picture.width, (high - 2 * edge) / picture.height), 0.02, 4);
+  return { scale, x: Math.round((stage.width - picture.width * scale) / 2), y: Math.round((high - picture.height * scale) / 2) };
 }
 
 /** Keeps a good part of the picture on the table. */

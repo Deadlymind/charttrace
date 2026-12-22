@@ -21,7 +21,7 @@ const listen = (tell: () => void) => {
   query.addEventListener("change", tell);
   return () => query.removeEventListener("change", tell);
 };
-export const useNarrow = (): boolean => useSyncExternalStore(listen, () => window.matchMedia(small).matches, () => false);
+const useNarrow = (): boolean => useSyncExternalStore(listen, () => window.matchMedia(small).matches, () => false);
 
 export type Hats = {
   print: Print;

@@ -15,7 +15,7 @@ export function obstacle(work: Work): Obstacle | null {
   return filled.every((one) => isReady(one, scales)) ? null : "axes";
 }
 
-export function namedRows(work: Work): Named[] {
+function namedRows(work: Work): Named[] {
   const scales = scalesOf(work.axes);
   const names = uniqueNames(work.series.map(seriesName));
   return work.series.flatMap((series, index) => {

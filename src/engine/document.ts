@@ -109,7 +109,7 @@ export const valueSide = (series: Series): Side => (series.kind === "bars" && se
 export const isReady = (series: Series, scales: Scales): boolean => (series.kind === "bars" ? scales[valueSide(series)].ok : scales.x.ok && scales.y.ok);
 
 /** The places on a line where X has certain values, also when the axes are tilted. */
-export function pointsAtValues(path: Path, scale: Scale, values: readonly number[]): Point[] {
+function pointsAtValues(path: Path, scale: Scale, values: readonly number[]): Point[] {
   const low = pathStart(path);
   const high = pathEnd(path);
   const partAt = (x: number) => scale.part({ x, y: heightAt(path, clamp(x, low, high)) ?? 0 });

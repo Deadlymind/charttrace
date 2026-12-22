@@ -502,20 +502,31 @@ test.describe("editor", () => {
 
   for (const theme of ["light", "dark"] as const) {
     test(`every panel is accessible in ${theme}`, async ({ page }) => {
-      await page.setViewportSize(sizes.desktop);
+      test.slow();
       await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
-      await openEditor(page);
       const serious = async () => {
         const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
         return violations.filter(({ impact }) => impact === "serious" || impact === "critical").map((found) => `${found.id}: ${found.nodes[0]?.target.join(" ")} ${found.nodes[0]?.any[0]?.message ?? ""}`);
       };
-      for (const name of ["Line", "Check", "Curve"]) {
-        await page.getByRole("tab", { name }).click();
-        expect(await serious(), name).toEqual([]);
+      for (const size of ["desktop", "phone"] as const) {
+        await page.setViewportSize(sizes[size]);
+        await openEditor(page);
+        for (const name of ["Line", "Check", "Curve"]) {
+          await page.getByRole("tab", { name }).click();
+          expect(await serious(), `${name}, ${size}`).toEqual([]);
+        }
+        for (const name of ["Samples", "Project"]) {
+          await page.getByRole("button", { name }).click();
+          expect(await serious(), `${name}, ${size}`).toEqual([]);
+          if (size === "phone") await shoot(page, `charttrace-phone-${name.toLowerCase()}-${theme}`);
+          await page.keyboard.press("Escape");
+        }
+        await page.getByRole("radio", { name: "Axes" }).check();
+        expect(await serious(), `Axes, ${size}`).toEqual([]);
+        if (size === "desktop") await shoot(page, `charttrace-axes-${theme}`);
+        await page.getByRole("radio", { name: "Line" }).check();
+        await page.getByRole("tab", { name: "Numbers" }).click();
       }
-      await page.getByRole("radio", { name: "Axes" }).check();
-      expect(await serious(), "Axes").toEqual([]);
-      await shoot(page, `charttrace-axes-${theme}`);
     });
   }
 });
@@ -629,4 +640,18 @@ test("longer languages and other screens have room", async ({ page }) => {
     await look(`axes ${name}`, name === "low" ? "charttrace-long-axes" : undefined);
   }
   expect(wide).toEqual([]);
+});
+
+test("reads from right to left", async ({ page }) => {
+  for (const size of ["desktop", "phone"] as const) {
+    await page.setViewportSize(sizes[size]);
+    for (const [route, name] of [["/", "home"], ["/editor/", "editor"]] as const) {
+      await page.goto(`${route}?lang=ar`);
+      await page.waitForFunction(() => document.documentElement.dir === "rtl");
+      if (route === "/editor/") await expect(page.locator(".points tbody tr")).toHaveCount(12);
+      await settle(page);
+      expect(await overflow(page), `${name} ${size}`).toEqual([]);
+      await shoot(page, `charttrace-ar-${name}-${size}`);
+    }
+  }
 });

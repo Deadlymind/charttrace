@@ -16,7 +16,7 @@ export const pages = [
 ];
 
 /** The app's sign: a loupe over a curve. The same drawing as in the tab of the browser. */
-export const Mark = ({ size = 30 }: { size?: number }) => <img src="/icon.svg" alt="" width={size} height={size} className="mark" />;
+const Mark = ({ size = 30 }: { size?: number }) => <img src="/icon.svg" alt="" width={size} height={size} className="mark" />;
 
 function ThemeButton() {
   const { resolvedTheme, setTheme } = useTheme();
@@ -46,7 +46,7 @@ function Frame({ children }: { children: React.ReactNode }) {
         {editing ? "Skip to workspace" : "Skip to content"}
       </a>
       <header className="top">
-        <div className={editing ? "top-row top-row-wide" : "top-row"}>
+        <div className={editing ? "top-row top-row-full" : "top-row wide"}>
           <a href="/" className="brand" translate="no">
             <Mark />
             {product.name}

@@ -12,7 +12,7 @@ import { Glass, readout } from "./Glass";
 import { paintScene } from "./paint";
 import { Pins } from "./Pins";
 import type { Editor } from "./useEditor";
-import { fitView, holdView, revealView, type Size, toPicture, toScreen, type View, zoomView } from "./view";
+import { fitView, holdView, revealView, type Room, toPicture, toScreen, type View, zoomView } from "./view";
 import { activeOf, movePoint, setPin, type Work } from "./work";
 import { titleOf } from "./words";
 
@@ -50,6 +50,7 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
   const { picture } = work;
   const described = useId();
   const frame = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
   const holder = useRef<HTMLDivElement>(null);
   const marks = useRef<HTMLCanvasElement>(null);
   const surface = useRef<HTMLDivElement>(null);
@@ -58,7 +59,7 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
   const tagY = useRef<HTMLOutputElement>(null);
   const pointers = useRef(new Map<number, Point>());
   const drag = useRef<Drag | null>(null);
-  const [size, setSize] = useState<Size>({ width: 0, height: 0 });
+  const [size, setSize] = useState<Room>({ width: 0, height: 0 });
   // Null as long as nobody has moved the picture: it then always fits the table.
   const [moved, setMoved] = useState<{ picture: string; view: View } | null>(null);
   const [touching, setTouching] = useState(false);
@@ -75,7 +76,11 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
   useLayoutEffect(() => {
     const element = frame.current;
     if (!element) return;
-    const watch = new ResizeObserver(([{ contentRect }]) => setSize({ width: contentRect.width, height: contentRect.height }));
+    const watch = new ResizeObserver(([{ contentRect }]) => {
+      // On small screens the buttons lie on the table, and the picture ends above them.
+      const covered = element.getBoundingClientRect().bottom - (bar.current?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY);
+      setSize({ width: contentRect.width, height: contentRect.height, foot: covered > 4 ? covered : 0 });
+    });
     watch.observe(element);
     return () => watch.disconnect();
   }, []);
@@ -395,7 +400,7 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
           {spoken}
         </p>
       </div>
-      <div className="stage-bar">
+      <div ref={bar} className="stage-bar">
         <div className="zoom" data-ltr>
           <button type="button" className="icon-button" aria-label={t("Zoom out")} onClick={() => zoom(1 / 1.4)}>
             <Minus size={18} strokeWidth={2} aria-hidden="true" />

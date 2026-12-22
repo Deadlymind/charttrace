@@ -1,4 +1,4 @@
-![An old printed chart in the editor of ChartTrace: the four pins stand on its axes, one line has been read, and its numbers are listed beside it.](.github/screenshot.jpg)
+![A loupe lies on an old printed chart. The numbers it has read stand in a table beside the true ones, and a new chart is drawn from them below.](.github/screenshot.jpg)
 
 # ChartTrace
 

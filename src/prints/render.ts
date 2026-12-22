@@ -17,7 +17,7 @@ export type Scan = {
 const kept = new Map<string, Promise<Scan>>();
 
 /** The fonts of the page have to be there before anything is written on a canvas. */
-export async function loadFonts(): Promise<void> {
+async function loadFonts(): Promise<void> {
   if (!document.fonts?.load) return;
   const faces = [fontOf("display", 20, "italic 600"), fontOf("display", 20, "500"), fontOf("display", 20, "700"), fontOf("text", 20, "500"), fontOf("text", 20, "700")];
   await Promise.race([Promise.all(faces.map((face) => document.fonts.load(face).catch(() => []))), new Promise((resolve) => setTimeout(resolve, 2500))]);

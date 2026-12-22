@@ -1002,21 +1002,23 @@
   font-size: 18px;
 }
 .predict {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
   gap: 6px 16px;
 }
-.predict .field {
-  flex: 0 1 190px;
-  font-size: 16px;
+.predict label {
+  display: contents;
+}
+.predict label > span {
+  grid-column: 1 / -1;
+  font-weight: 600;
 }
 .predict output {
-  min-height: 40px;
   font-size: 19px;
   font-weight: 600;
-  line-height: 40px;
+  text-align: end;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 

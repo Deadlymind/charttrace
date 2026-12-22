@@ -22,6 +22,14 @@ describe("view", () => {
     expect(place.y).toBeCloseTo(654, 9);
   });
 
+  test("leaves room for the buttons at the lower edge", () => {
+    const view = fitView(picture, { width: 900, height: 500, foot: 52 });
+    const [top, end] = [toScreen(view, { x: 0, y: 0 }).y, toScreen(view, { x: 0, y: 800 }).y];
+    expect(top).toBeGreaterThan(10);
+    expect(end).toBeLessThan(500 - 52 - 10);
+    expect(Math.abs(top - (448 - end))).toBeLessThanOrEqual(1);
+  });
+
   test("keeps the place under the pointer while zooming", () => {
     const view = fitView(picture, stage);
     const at = { x: 480, y: 300 };

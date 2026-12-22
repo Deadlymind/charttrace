@@ -21,7 +21,7 @@ type Props = {
 const hex = (ink: Rgb) => `#${ink.map((part) => Math.round(part).toString(16).padStart(2, "0")).join("")}`;
 
 /** Where the glass rests while no pointer is over the picture. */
-export function restingPlace(work: Work, selected: number | null): Point {
+function restingPlace(work: Work, selected: number | null): Point {
   const { points } = activeOf(work);
   return points[selected ?? Math.floor(points.length / 2)] ?? work.axes.pins.find((pin) => pin !== null) ?? { x: work.picture.width / 2, y: work.picture.height / 2 };
 }

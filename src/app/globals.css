@@ -378,11 +378,8 @@ input[type="radio"] {
   align-items: center;
   gap: 8px 28px;
   min-height: 64px;
-  width: min(100% - 38px, 1280px);
-  margin-inline: auto;
 }
-.top-row-wide {
-  width: 100%;
+.top-row-full {
   padding-inline: 20px;
   min-height: 56px;
 }
@@ -406,7 +403,7 @@ input[type="radio"] {
   flex-wrap: wrap;
   gap: 0 24px;
 }
-.top-links a {
+.top .top-links a {
   padding: 10px 0;
   color: var(--ink);
   font-size: 16px;
@@ -424,7 +421,8 @@ input[type="radio"] {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-inline-start: auto;
+  /* The last sign, not its button, ends where the page ends. */
+  margin-inline: auto -10px;
 }
 .top-tools .ld-lang {
   height: 40px;
@@ -480,8 +478,9 @@ input[type="radio"] {
   .top-row {
     min-height: 56px;
     gap: 6px;
-    width: calc(100% - 24px);
-    padding-inline: 0;
+  }
+  .top-row-full {
+    padding-inline: 14px;
   }
   .brand {
     font-size: 21px;
