@@ -46,6 +46,7 @@ export function Curve({ work, scales, onFit }: Props) {
   if (!series.points.length) return <p className="panel-empty">{t("No points yet. Pick a tool and click in the picture.")}</p>;
   const x = readNumber(at);
   const y = fit && Number.isFinite(x) ? fit.at(x) : Number.NaN;
+  const [law, where] = fit ? equation(fit).split(", ") : [];
   const pace = fit?.kind === "exponential" && fit.terms[1] !== 0 ? Math.LN2 / Math.abs(fit.terms[1]) : null;
   return (
     <div className="curve">
@@ -76,7 +77,8 @@ export function Curve({ work, scales, onFit }: Props) {
       {fit ? (
         <>
           <p className="equation" data-user-content="" dir="ltr">
-            {equation(fit)}
+            {law}
+            {where && <span>{where}</span>}
           </p>
           <dl className="facts">
             <div>

@@ -1,5 +1,5 @@
 "use client";
-import { Copy, Download } from "lucide-react";
+import { ChevronDown, Copy, Download } from "lucide-react";
 import type { Format, Layout } from "@/engine/table";
 import { t } from "@/i18n";
 import { fileName, SendMenu } from "@/kit";
@@ -10,50 +10,85 @@ import type { Work } from "./work";
 import { titleOf } from "./words";
 
 const formats: readonly Format[] = ["csv", "tsv", "json"];
+const layouts: readonly Layout[] = ["rows", "columns"];
 const saveWords: Record<Format, string> = { csv: "Save CSV", tsv: "Save TSV", json: "Save JSON" };
 
-type Props = { work: Work; look: Look; onLook: (look: Look) => void; onSave: () => void; onCopy: () => void };
+type Props = {
+  work: Work;
+  look: Look;
+  /** On small screens the choice of format is one menu, and copying and sending are icons. */
+  compact: boolean;
+  onLook: (look: Look) => void;
+  onSave: () => void;
+  onCopy: () => void;
+};
 
 /** The way out: always at the foot of the panel. */
-export function Export({ work, look, onLook, onSave, onCopy }: Props) {
+export function Export({ work, look, compact, onLook, onSave, onCopy }: Props) {
   useLocale();
   const { format, layout } = look;
   const stop = obstacle(work);
   const several = work.series.filter((one) => one.points.length).length > 1;
+  const layoutName = (one: Layout) => (one === "rows" ? t("One row for each point") : t("One column for each series"));
   return (
-    <section className="export" aria-label={t("Save the table")}>
-      <div className="export-kind">
-        <div className="formats" role="radiogroup" aria-label={t("File format")}>
-          {formats.map((one) => (
-            <label key={one} translate="no">
-              <input type="radio" name="format" checked={format === one} onChange={() => onLook({ ...look, format: one })} />
-              {one.toUpperCase()}
-            </label>
-          ))}
-        </div>
-        {several && format !== "json" && (
-          <select className="input" aria-label={t("Arrangement of the table")} value={layout} onChange={(event) => onLook({ ...look, layout: event.target.value as Layout })}>
-            <option value="rows">{t("One row for each point")}</option>
-            <option value="columns">{t("One column for each series")}</option>
+    <section className="export" data-compact={compact || undefined} aria-label={t("Save the table")}>
+      {compact ? (
+        <span className="format-menu" translate="no">
+          {format.toUpperCase()}
+          <ChevronDown size={16} strokeWidth={2.2} aria-hidden="true" />
+          <select
+            aria-label={t("File format")}
+            value={`${format} ${layout}`}
+            onChange={(event) => {
+              const [kind, order] = event.target.value.split(" ");
+              onLook({ format: kind as Format, layout: order as Layout });
+            }}
+          >
+            {formats.flatMap((one) =>
+              // JSON keeps the series apart anyway.
+              (several && one !== "json" ? layouts : [layout]).map((order) => (
+                <option key={`${one} ${order}`} value={`${one} ${order}`}>
+                  {several && one !== "json" ? `${one.toUpperCase()}: ${layoutName(order)}` : one.toUpperCase()}
+                </option>
+              )),
+            )}
           </select>
-        )}
-      </div>
-      <div className="export-buttons">
-        <button type="button" className="button save" disabled={stop !== null} aria-describedby={stop ? "export-stop" : undefined} onClick={onSave}>
-          <Download size={19} strokeWidth={2} aria-hidden="true" />
-          {saveWords[format]}
-        </button>
-        <button type="button" className="button" disabled={stop !== null} onClick={onCopy}>
-          <Copy size={18} strokeWidth={1.9} aria-hidden="true" />
-          Copy
-        </button>
-        <SendMenu
-          like={{ name: "table.csv", type: mimeTypes.csv }}
-          make={() => [new File([tableOf(work, "csv", "columns")], fileName(titleOf(work), "csv"), { type: mimeTypes.csv })]}
-          className="button"
-          disabled={stop !== null}
-        />
-      </div>
+        </span>
+      ) : (
+        <>
+          {several && format !== "json" && (
+            <select className="input layout" aria-label={t("Arrangement of the table")} value={layout} onChange={(event) => onLook({ ...look, layout: event.target.value as Layout })}>
+              {layouts.map((one) => (
+                <option key={one} value={one}>
+                  {layoutName(one)}
+                </option>
+              ))}
+            </select>
+          )}
+          <div className="formats" role="radiogroup" aria-label={t("File format")}>
+            {formats.map((one) => (
+              <label key={one} translate="no">
+                <input type="radio" name="format" checked={format === one} onChange={() => onLook({ ...look, format: one })} />
+                {one.toUpperCase()}
+              </label>
+            ))}
+          </div>
+        </>
+      )}
+      <button type="button" className="button save" disabled={stop !== null} aria-describedby={stop ? "export-stop" : undefined} onClick={onSave}>
+        <Download size={19} strokeWidth={2} aria-hidden="true" />
+        {saveWords[format]}
+      </button>
+      <button type="button" className="button copy" disabled={stop !== null} onClick={onCopy}>
+        <Copy size={18} strokeWidth={1.9} aria-hidden="true" />
+        Copy
+      </button>
+      <SendMenu
+        like={{ name: "table.csv", type: mimeTypes.csv }}
+        make={() => [new File([tableOf(work, "csv", "columns")], fileName(titleOf(work), "csv"), { type: mimeTypes.csv })]}
+        className="button send"
+        disabled={stop !== null}
+      />
       {stop && (
         <p id="export-stop" className="export-stop">
           {stop === "points" ? t("There are no points to save yet.") : t("The points have no values yet. Set the axes first.")}

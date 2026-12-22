@@ -21,7 +21,7 @@ import { projectEnding, writeProject } from "./project";
 import { SeriesList } from "./SeriesList";
 import { Stage, type StageHandle } from "./Stage";
 import { TopBar } from "./TopBar";
-import { useEditor } from "./useEditor";
+import { type Tab, useEditor } from "./useEditor";
 import { activeOf, addSeries, movePoint, removePoints, setPin, type Work } from "./work";
 import { titleOf, type Tool, toolName, tools } from "./words";
 import "./editor.css";
@@ -54,7 +54,6 @@ const icons: Record<Tool, ReactNode> = {
   hand: <Pencil size={21} strokeWidth={1.9} aria-hidden="true" />,
 };
 
-type Tab = "tool" | "numbers" | "check" | "curve";
 const tabs: readonly Tab[] = ["tool", "numbers", "check", "curve"];
 
 /** What to do next, as long as nothing else has to be said. */
@@ -70,8 +69,7 @@ function advice(work: Work, tool: Tool): string {
 export function Editor() {
   useLocale();
   const editor = useEditor();
-  const { work, scales, look, setLook, tool, pickTool, selected, setSelected, note, history, edit, openFile, openPrint, lost, addAt } = editor;
-  const [tab, setTab] = useState<Tab>("numbers");
+  const { work, scales, look, setLook, tab, setTab, tool, pickTool, selected, setSelected, note, history, edit, openFile, openPrint, lost, addAt } = editor;
   const [tracing, setTracing] = useState(0);
   const [fit, setFit] = useState<Fit | null>(null);
   const [scale, setScale] = useState(1);
@@ -220,7 +218,7 @@ export function Editor() {
               {tab === "check" && <Check editor={editor} work={work} scales={scales} tracing={tracing} onTracing={setTracing} onReveal={reveal} />}
               {tab === "curve" && <Curve work={work} scales={scales} onFit={setFit} />}
             </div>
-            <Export work={work} look={look} onLook={setLook} onSave={saveTable} onCopy={copyTable} />
+            <Export work={work} look={look} compact={!wide} onLook={setLook} onSave={saveTable} onCopy={copyTable} />
           </>
         )}
       </div>

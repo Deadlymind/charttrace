@@ -338,7 +338,7 @@
   position: absolute;
   inset: auto auto calc(12px + var(--lift)) 11px;
   display: flex;
-  gap: 7px;
+  gap: 4px;
   padding: 3px 10px;
   background: #1d50bf;
   color: #ffffff;
@@ -687,6 +687,12 @@
   gap: 18px;
   align-content: start;
 }
+.numbers {
+  gap: 10px;
+}
+.numbers > .field-line {
+  margin-block-start: 8px;
+}
 .check p,
 .curve p,
 .options p {
@@ -842,29 +848,39 @@
 }
 .axes-cross {
   grid-area: 1 / 2 / 3 / 3;
+  display: grid;
+  place-items: center;
+  margin-inline-start: 4px;
   border: solid var(--blue);
   border-width: 0 0 2px 2px;
-  margin-inline-start: 4px;
-  background: linear-gradient(to top right, transparent calc(50% - 1px), var(--rule) calc(50% - 1px), var(--rule) calc(50% + 1px), transparent calc(50% + 1px)) 0 0 / 82% 84% no-repeat;
+}
+.axes-cross .button {
+  max-width: calc(100% - 16px);
+  white-space: normal;
+  line-height: 1.25;
 }
 
 /* Numbers */
 .point-form {
   display: flex;
-  align-items: end;
-  gap: 10px;
-  min-height: 62px;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
 }
 .point-form > p {
-  align-self: center;
+  flex: 1;
 }
-.cell {
+.point-form .cell + .cell {
   flex: 1;
   min-width: 0;
-  display: grid;
-  gap: 2px;
-  font-size: 15px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-weight: 600;
+}
+.cell .input {
+  flex: 1;
+  width: 0;
 }
 .points {
   width: 100%;
@@ -915,10 +931,6 @@
   color: var(--blue);
   font-weight: 700;
 }
-.numbers .row {
-  gap: 8px;
-}
-
 /* Check and curve */
 .facts {
   display: grid;
@@ -972,6 +984,10 @@
   font-weight: 500;
   overflow-wrap: anywhere;
 }
+.equation > span {
+  display: block;
+  font-size: 18px;
+}
 .predict {
   display: grid;
   gap: 6px;
@@ -984,26 +1000,36 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The way out */
+/* The way out: formats above the save button, the two other ways beside them */
 .export {
   flex: none;
   display: grid;
-  gap: 12px;
+  grid-template: "layout layout" auto "formats copy" auto "save send" auto "stop stop" auto / minmax(0, 1fr) auto;
+  gap: 8px;
   padding: 14px 20px 16px;
   background: var(--plan);
   color: #ffffff;
 }
-.export :focus-visible,
-.export label:has(:focus-visible) {
-  outline-color: #ffffff;
+.export > .layout {
+  grid-area: layout;
 }
-.export-kind {
-  display: flex;
-  gap: 10px;
+.export > .formats {
+  grid-area: formats;
+}
+.export > .copy {
+  grid-area: copy;
+}
+.export > .save {
+  grid-area: save;
+}
+.export > .send {
+  grid-area: send;
+}
+.export :focus-visible {
+  outline-color: #ffffff;
 }
 .formats {
   display: flex;
-  flex: 1 0 auto;
   border: 1px solid rgb(255 255 255 / 0.75);
   border-radius: 3px;
 }
@@ -1012,8 +1038,7 @@
   flex: 1;
   display: grid;
   place-items: center;
-  min-width: 48px;
-  min-height: 34px;
+  min-height: 40px;
   font-size: 15px;
   font-weight: 600;
   cursor: pointer;
@@ -1021,7 +1046,8 @@
 .formats label + label {
   border-inline-start: 1px solid rgb(255 255 255 / 0.75);
 }
-.formats input {
+.formats input,
+.format-menu select {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -1033,39 +1059,35 @@
   background: #ffffff;
   color: #163f99;
 }
-.formats label:has(:focus-visible) {
+.formats label:has(:focus-visible),
+.format-menu:has(:focus-visible) {
   outline: 2.5px solid #ffffff;
   outline-offset: 2px;
 }
-.export .input {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 36px;
+.export > .layout {
+  min-height: 38px;
   border-color: rgb(255 255 255 / 0.75);
   background: transparent;
   font-size: 15px;
 }
-.export .input option {
-  color: #2a2932;
+.export option {
   background: #ffffff;
-}
-.export-buttons {
-  display: flex;
-  gap: 8px;
+  color: #2a2932;
 }
 .export .button {
-  min-height: 46px;
+  justify-content: center;
+  min-height: 42px;
   padding-inline: 14px;
-  border-color: rgb(255 255 255 / 0.8);
+  border-color: rgb(255 255 255 / 0.75);
   background: transparent;
   color: #ffffff;
+  white-space: nowrap;
 }
 .export .button:hover:not(:disabled) {
   background: rgb(255 255 255 / 0.16);
   color: #ffffff;
 }
 .export .save {
-  flex: 1;
   border-color: #ffffff;
   background: #ffffff;
   color: #163f99;
@@ -1080,6 +1102,7 @@
   color: rgb(255 255 255 / 0.78);
 }
 .export-stop {
+  grid-area: stop;
   font-size: 15px;
   line-height: 1.35;
 }
@@ -1092,16 +1115,15 @@
   .export {
     padding-inline: 16px;
   }
-  .export .button {
-    padding-inline: 11px;
-  }
 }
 
-/* Small screens: the picture on top, one row of tools, then one thing at a time. */
+/* Small screens: the page scrolls, the picture stays on top and the way out at the foot. */
 @media (max-width: 939px) {
   .desk {
-    grid-template: "bar" auto "middle" minmax(230px, 1.35fr) "rail" auto "panel" minmax(0, 1fr) / minmax(0, 1fr);
-    min-height: 600px;
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: calc(100svh - 57px);
   }
   .desk-bar {
     gap: 4px;
@@ -1115,8 +1137,8 @@
     gap: 0;
   }
   .desk-tools .button {
-    width: 42px;
-    min-height: 42px;
+    width: 44px;
+    min-height: 44px;
     padding: 0;
     border-color: transparent;
   }
@@ -1132,6 +1154,15 @@
   }
   .desk-undo {
     margin: 0;
+  }
+  .middle {
+    order: 1;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    height: clamp(300px, 50svh, 640px);
+    background: var(--paper);
+    border-bottom: 1px solid var(--drawer);
   }
   .note {
     min-height: 40px;
@@ -1152,16 +1183,21 @@
   }
   .zoom,
   .tracing-switch {
-    min-height: 42px;
+    min-height: 44px;
     border: 1px solid var(--edge);
     border-radius: 3px;
     background: var(--paper);
+  }
+  .zoom .icon-button {
+    width: 44px;
+    height: 42px;
   }
   .zoom output,
   .stage-size {
     display: none;
   }
   .rail {
+    order: 2;
     flex-direction: row;
   }
   .rail label {
@@ -1172,16 +1208,23 @@
     font-size: 13.5px;
   }
   .panel {
-    border: 0;
+    display: contents;
+  }
+  .tabs,
+  .tab-panel {
+    order: 3;
   }
   .tabs {
     padding-inline: 4px;
   }
   .tabs button {
-    min-height: 44px;
+    min-height: 46px;
   }
   .tab-panel {
-    padding: 14px 16px 20px;
+    flex: 1 0 auto;
+    min-height: 220px;
+    overflow: visible;
+    padding: 14px 16px 24px;
   }
   .tab-panel .series {
     margin: -14px -16px 16px;
@@ -1189,8 +1232,15 @@
   .series ul {
     max-height: none;
   }
+  .series .icon-button {
+    width: 44px;
+    height: 44px;
+  }
+  .series-add {
+    min-height: 44px;
+  }
   .points thead th {
-    top: -14px;
+    position: static;
   }
   .points th,
   .points td {
@@ -1199,49 +1249,78 @@
   .points th button {
     min-height: 41px;
   }
-  .choices > label:not(.field-line),
-  .checks label {
+  .point-form {
     min-height: 44px;
   }
-  .options,
-  .check,
-  .curve,
-  .numbers {
-    gap: 16px;
+  .point-form .icon-button,
+  .axis-field .icon-button {
+    width: 44px;
+    height: 44px;
+  }
+  .axis-field .input,
+  .panel .input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .axis-field .icon-button {
+    inset-inline-end: 0;
+  }
+  .panel .button.small {
+    min-height: 44px;
+  }
+  .choices > label:not(.field-line),
+  .checks label,
+  .exact summary {
+    min-height: 44px;
+  }
+  .exact summary {
+    align-content: center;
   }
   .export {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 8px;
+    order: 4;
+    position: sticky;
+    bottom: 0;
+    z-index: 6;
+    grid-template: "stop stop stop stop" auto "menu save copy send" auto / auto minmax(0, 1fr) 46px 46px;
     padding: 9px 12px;
   }
-  .export-kind {
-    grid-row: 1;
-  }
-  .formats label {
-    min-width: 0;
-    min-height: 44px;
-  }
-  .export-kind .input {
-    display: none;
-  }
-  .export-buttons .button:not(.save) {
-    width: 46px;
-    padding: 0;
-    font-size: 0;
-    gap: 0;
+  .format-menu {
+    grid-area: menu;
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 46px;
+    padding-inline: 14px 10px;
+    border: 1px solid rgb(255 255 255 / 0.75);
+    border-radius: 3px;
+    font-weight: 600;
   }
   .export .button {
     min-height: 46px;
   }
-  .export-stop {
-    grid-column: 1 / -1;
+  .export .copy,
+  .export .send {
+    gap: 0;
+    padding: 0;
+    font-size: 0;
   }
 }
-@media (pointer: coarse) {
-  .pin-tag {
-    padding-block: 9px;
+/* A phone on its side has no height to give away. */
+@media (max-width: 939px) and (max-height: 540px) {
+  .middle {
+    position: static;
+    height: max(260px, 88svh);
   }
-  .pin[data-flat] .pin-tag {
-    inset-block-start: -8px;
+  .export {
+    position: static;
+  }
+}
+/* A finger needs more room than the label shows. */
+@media (pointer: coarse) {
+  .pin-tag::after {
+    content: "";
+    position: absolute;
+    inset: -9px -4px;
   }
 }

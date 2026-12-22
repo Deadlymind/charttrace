@@ -24,6 +24,8 @@ import { activeOf, addPoint, mostSeries, newWork, type Picture, take, type Work,
 import type { Tool } from "./words";
 
 export type Look = { format: Format; layout: Layout };
+/** The four sheets of the panel. The first one belongs to the tool in hand. */
+export type Tab = "tool" | "numbers" | "check" | "curve";
 type Saved = { work: Work; look: Look };
 /** One line above the picture: what to do next, or what has just happened. */
 export type Note = { tone: "done" | "problem" | "busy"; words: () => string };
@@ -48,6 +50,9 @@ export function useEditor() {
   const [note, setNote] = useState<Note | null>(null);
   const [pixels, setPixels] = useState<{ of: string; loaded: Loaded } | null>(null);
   const [lost, setLost] = useState(false);
+  const [tab, setTab] = useState<Tab>("numbers");
+  /** Numbers for everything that is being opened. What was begun earlier must not cover what is already shown. */
+  const order = useRef({ begun: 0, shown: 0 });
 
   const latest = useRef(work);
   useEffect(() => {
@@ -104,16 +109,24 @@ export function useEditor() {
     };
   }, [picture, language]);
 
-  /** Shows other work. The work before stays in the history, one step back. */
+  const begin = useCallback(() => {
+    order.current.begun += 1;
+    return order.current.begun;
+  }, []);
+  /** Shows other work. The work before stays in the history, one step back. Returns false when something newer is on the table. */
   const show = useCallback(
-    (next: Work, view: { tool: Tool; look?: Look }) => {
+    (next: Work, view: { turn: number; tool: Tool; tab?: Tab; look?: Look }): boolean => {
+      if (view.turn < order.current.shown) return false;
+      order.current.shown = view.turn;
       if (latest.current) set(next);
       else reset(next);
       latest.current = next;
       setSelected(null);
       setChosen(null);
       setTool(view.tool);
+      setTab(view.tab ?? "numbers");
       if (view.look) setLook(view.look);
+      return true;
     },
     [set, reset],
   );
@@ -133,13 +146,15 @@ export function useEditor() {
       busy(() => t("Looking for the axes …"));
       const { key } = await load(of);
       const answer = await ask("axes", key, { glyphs: digits() });
+      // Something else may have been opened in the meantime.
+      if (latest.current?.picture.id !== of.id) return null;
       if (!answer) {
         if (!quiet) problem(() => t("No axes found. Put the four pins on them yourself."));
         return null;
       }
       const axes = axesFrom(answer);
       const open = axes.values.filter((value) => !value).length;
-      if (open === 0) done(() => t("Found the axes and read their numbers. Compare the four values with the picture."));
+      if (open === 0) done(() => t("Found the axes and read their numbers. Compare the four values with the picture, then choose what to read."));
       else if (open === 4) done(() => t("Found the axes. Type in the values printed at the four pins."));
       else done(() => t("Found the axes. Some numbers were not legible: type in the missing values."));
       return axes;
@@ -149,19 +164,21 @@ export function useEditor() {
 
   const openPicture = useCallback(
     async (file: File) => {
+      const turn = begin();
       busy(() => t("Opening {name} …", { name: file.name }));
       try {
         const next = await pictureOf(file, file.name || "chart.png");
         const first = !latest.current;
         const plain = newWork(next);
-        show(plain, { tool: "axes" });
+        if (!show(plain, { turn, tool: "axes", tab: "tool" })) return;
         const axes = await findAxes(next, true).catch(() => null);
+        if (latest.current?.picture.id !== next.id) return;
         if (!axes) {
           setChosen(0);
           done(() => t("Put the four pins on the axes: click where X₁ belongs."));
           return;
         }
-        const ready = withAxes(latest.current ?? plain, axes);
+        const ready = withAxes(latest.current, axes);
         // Finding the axes belongs to opening: one step back leads to the chart before.
         if (first && latest.current === plain) reset(ready);
         else {
@@ -169,16 +186,16 @@ export function useEditor() {
           set(ready);
         }
         latest.current = ready;
-        if (axes.values.every(Boolean)) setTool("line");
       } catch (reason) {
         refuse(file, reason);
       }
     },
-    [busy, done, findAxes, refuse, reset, set, show, undo],
+    [begin, busy, done, findAxes, refuse, reset, set, show, undo],
   );
 
   const openProject = useCallback(
     async (file: File) => {
+      const turn = begin();
       const project: Project | null = await file.text().then(readProject, () => null);
       if (!project) {
         toast.error(t("This is not a ChartTrace project."), { description: t("The file is damaged, or comes from another program. Choose a file that was saved here, or open a picture.") });
@@ -190,13 +207,12 @@ export function useEditor() {
         if ("print" in saved) next = pictureFromPrint(saved.print);
         else next = await pictureOf(await fromBase64(saved.bytes, saved.type), saved.name);
         if (next.width !== saved.width || next.height !== saved.height) throw new PictureError("broken");
-        show({ title, picture: next, axes, series, active, digits: exact }, { tool: series.find((one) => one.id === active)?.kind ?? "line", look: { format, layout } });
-        done(() => t("Opened {name}.", { name: file.name }));
+        if (show({ title, picture: next, axes, series, active, digits: exact }, { turn, tool: series.find((one) => one.id === active)?.kind ?? "line", look: { format, layout } })) done(() => t("Opened {name}.", { name: file.name }));
       } catch (reason) {
         refuse(file, reason);
       }
     },
-    [done, refuse, show],
+    [begin, done, refuse, show],
   );
 
   /** Opens whatever a visitor drops here. */
@@ -216,20 +232,20 @@ export function useEditor() {
   const openPrint = useCallback(
     async (id: PrintId, all: boolean) => {
       const print = printOf(id);
+      const turn = begin();
       busy(() => t("Reading {title} …", { title: t(print.title) }));
       const next = pictureFromPrint(id);
       try {
         const scan = await scanOf(print, 2);
         const series = (await readPrint(all ? print : { ...print, series: print.series.slice(0, 1) }, scan)).map((one) => ({ ...one, name: t(one.name) }));
-        show(newWork(next, axesOf(print, 2), series), { tool: series[0]?.kind ?? "line" });
+        if (!show(newWork(next, axesOf(print, 2), series), { turn, tool: series[0]?.kind ?? "line" })) return;
         if (all || print.series.length === 1) done(() => t("All of this print has been read. Move a point, or open a chart of your own."));
         else done(() => t("One series has been read. Click another one to add it."));
       } catch {
-        show(newWork(next, axesOf(print, 2)), { tool: print.series[0].kind });
-        problem(() => t("This print could not be read in your browser."));
+        if (show(newWork(next, axesOf(print, 2)), { turn, tool: print.series[0].kind, tab: "tool" })) problem(() => t("This print could not be read in your browser."));
       }
     },
-    [busy, done, problem, show],
+    [begin, busy, done, problem, show],
   );
 
   /** Takes over what was read with the loupe on the home page. */
@@ -242,14 +258,13 @@ export function useEditor() {
         const { x, y } = placeOn(print, 1894 + index, value);
         return [{ x: x * 2, y: y * 2 }];
       });
-      show(newWork(pictureFromPrint("hats"), axesOf(print, 2), [{ ...newSeries("hand"), name: t(name), points, joined: true }]), { tool: "line" });
+      show(newWork(pictureFromPrint("hats"), axesOf(print, 2), [{ ...newSeries("hand"), name: t(name), points, joined: true }]), { turn: begin(), tool: "line" });
       done(() => t("Here are the points you read with the loupe. Click the line to read it anew."));
     },
-    [done, show],
+    [begin, done, show],
   );
 
   // First what another page handed over, then the draft, then something to try.
-  const [restored, setRestored] = useState(false);
   const draft = useDraft<Saved>(
     draftName,
     useMemo(() => (work ? { work, look } : null), [work, look]),
@@ -258,8 +273,9 @@ export function useEditor() {
       reset(saved.work);
       latest.current = saved.work;
       if (saved.look) setLook(saved.look);
-      setTool(activeOf(saved.work).points.length ? activeOf(saved.work).kind : "axes");
-      setRestored(true);
+      const begunWork = activeOf(saved.work).points.length > 0;
+      setTool(begunWork ? activeOf(saved.work).kind : "axes");
+      setTab(begunWork ? "numbers" : "tool");
     },
     version,
   );
@@ -330,6 +346,9 @@ export function useEditor() {
         latest.current = next;
         setSelected(null);
         if (into) return;
+        // The first thing that is read replaces the instructions with the result.
+        const first = activeOf(before).kind !== kind || !activeOf(before).points.length;
+        setTab((shown) => (shown === "tool" && first ? "numbers" : shown));
         const count = activeOf(next).points.length;
         if (kind === "line") done(() => plural(count, "Read {count} point along the line. Click another line to add it.", "Read {count} points along the line. Click another line to add it."));
         else if (kind === "bars") done(() => plural(count, "Measured {count} bar. Click a bar of another colour to add it.", "Measured {count} bars. Click a bar of another colour to add them."));
@@ -370,5 +389,5 @@ export function useEditor() {
   // Undo can take away the point that was selected.
   const point = work && selected !== null && selected < activeOf(work).points.length ? selected : null;
   const loaded = work && pixels?.of === work.picture.id ? pixels.loaded : null;
-  return { history, work, scales, look, setLook, tool, pickTool, chosen, setChosen, selected: point, setSelected, note, setNote, done, problem, loaded, lost, restored, draft, edit, activate, openFile, openPrint, findAxes, read, readAgain, addAt };
+  return { history, work, scales, look, setLook, tab, setTab, tool, pickTool, chosen, setChosen, selected: point, setSelected, note, done, problem, loaded, lost, draft, edit, activate, openFile, openPrint, findAxes, read, readAgain, addAt };
 }

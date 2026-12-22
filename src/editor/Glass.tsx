@@ -80,7 +80,7 @@ export function Glass({ cross, work, loaded, scale, selected }: Props) {
     paint(cross.place);
     return cross.listen(paint);
   }, [cross, work, loaded, scale, selected]);
-  return <canvas ref={glass} className="glass" aria-hidden="true" />;
+  return <canvas ref={glass} className="glass" />;
 }
 
 /** The loupe with its reading, at the head of the panel. */

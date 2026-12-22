@@ -36,11 +36,11 @@ export function TakeAway({ hats, onOpen }: { hats: Hats; onOpen: () => void }) {
             ))}
           </div>
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long table has to be scrolled with the keyboard too */}
-          <div className="take-file" role="region" tabIndex={0} aria-label={t("The table as a file")}>
+          <section className="take-file" tabIndex={0} aria-label={t("The table as a file")}>
             <pre data-user-content dir="ltr">
               {text}
             </pre>
-          </div>
+          </section>
         </div>
         <div className="take-text">
           <h2>Take the numbers with you</h2>

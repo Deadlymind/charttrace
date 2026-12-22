@@ -68,7 +68,21 @@ function AxesOptions({ editor, work, scales }: Props) {
     <>
       <div className="axes-form" data-ltr>
         {[3, 2, 0, 1].map(field)}
-        <span className="axes-cross" aria-hidden="true" />
+        <div className="axes-cross">
+          <button
+            type="button"
+            className="button small"
+            disabled={note?.tone === "busy"}
+            onClick={async () => {
+              const found = await findAxes(work.picture).catch(() => null);
+              // Values that were typed in are worth more than ones that could not be read.
+              if (found) edit((now) => withAxes(now, { ...found, values: found.values.map((value, index) => value || now.axes.values[index]) }), "found");
+            }}
+          >
+            <ScanSearch size={17} strokeWidth={1.9} aria-hidden="true" />
+            Find the axes
+          </button>
+        </div>
       </div>
       {problems.length > 0 && (
         <ul className="trouble">
@@ -96,19 +110,6 @@ function AxesOptions({ editor, work, scales }: Props) {
           {turned ? t("Follow the tilt of the page, {angle}°", { angle: figure(Math.round(turned * 10) / 10) }) : t("Follow the tilt of the page")}
         </label>
       </div>
-      <button
-        type="button"
-        className="button small"
-        disabled={note?.tone === "busy"}
-        onClick={async () => {
-          const found = await findAxes(work.picture).catch(() => null);
-          // Values that were typed in are worth more than ones that could not be read.
-          if (found) edit((now) => withAxes(now, { ...found, values: found.values.map((value, index) => value || now.axes.values[index]) }), "found");
-        }}
-      >
-        <ScanSearch size={17} strokeWidth={1.9} aria-hidden="true" />
-        Find the axes
-      </button>
     </>
   );
 }

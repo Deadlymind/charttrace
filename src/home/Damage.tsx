@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { missesAgainst } from "@/engine/check";
 import { ask, newestOnly, openPicture } from "@/engine/reader";
 import { readValue, scaleOf } from "@/engine/scale";
-import type { Pixels } from "@/engine/types";
+import type { Pixels, Point } from "@/engine/types";
 import { t } from "@/i18n";
 import { axesOf, hats, hatsLost, placeOn } from "@/prints/prints";
 import { scanOf } from "@/prints/render";
@@ -41,7 +41,7 @@ export function Damage() {
   const [picture, setPicture] = useState<string | null>(null);
   const [poor, setPoor] = useState<Poor>({ blur: 3, width: most.width });
   const [found, setFound] = useState<Found | null>(null);
-  const [sweeps, setSweeps] = useState<ReadonlyMap<number, readonly { blur: number; average: number }[]>>(new Map());
+  const [sweeps, setSweeps] = useState<ReadonlyMap<number, readonly Point[]>>(new Map());
   const newest = useMemo(() => newestOnly(({ key, ...what }: Poor & { key: string }) => measure(key, what)), []);
 
   useEffect(() => {
@@ -78,11 +78,12 @@ export function Damage() {
     if (!picture) return;
     let gone = false;
     const wait = setTimeout(async () => {
-      const list: { blur: number; average: number }[] = [];
+      const list: Point[] = [];
       for (const blur of blurs) {
         if (gone) return;
         try {
-          list.push({ blur, average: (await measure(picture, { blur, width })).average });
+          const { read, average } = await measure(picture, { blur, width });
+          if (read) list.push({ x: blur, y: average });
         } catch {
           return;
         }
@@ -159,7 +160,7 @@ export function Damage() {
               </text>
             ))}
             {[...sweeps].map(([size, list]) => (
-              <path key={size} className={size === width ? "sweep now" : "sweep"} d={list.map(({ blur, average }, index) => `${index ? "L" : "M"}${plotX(blur)} ${plotY(average)}`).join("")} />
+              <path key={size} className={size === width ? "sweep now" : "sweep"} d={list.map(({ x, y }, index) => `${index && list[index - 1].x === x - 1 ? "L" : "M"}${plotX(x)} ${plotY(y)}`).join("")} />
             ))}
             {found && found.read > 0 && <circle cx={plotX(found.blur)} cy={plotY(found.average)} r="6.5" />}
           </svg>

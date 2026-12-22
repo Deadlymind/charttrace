@@ -1,0 +1,82 @@
+<style>
+  .card {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: 548px minmax(0, 1fr);
+    color: #2a2932;
+  }
+  .card-words {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 58px 0 54px 60px;
+    padding-inline: 60px 0;
+    background: #fffdfa;
+    border-inline-end: 2px solid #f4b58e;
+  }
+  .card-text {
+    width: 456px;
+    height: 372px;
+    font-family: var(--display);
+    font-size: 57px;
+    font-weight: 600;
+    line-height: 1.14;
+    letter-spacing: -0.012em;
+    text-wrap: balance;
+  }
+  .card-name {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    font-family: var(--display);
+    font-size: 40px;
+    font-weight: 600;
+    line-height: 1;
+  }
+  .card-print {
+    display: block;
+    width: 100%;
+    height: 630px;
+    direction: ltr;
+  }
+</style>
+<div class="card graph">
+  <div class="card-words">
+    <p class="card-text" data-fit>{{text}}</p>
+    <p class="card-name"><img src="/icon.svg" alt="" width="66" height="66" />{{name}}</p>
+  </div>
+  <svg class="card-print" viewBox="0 0 700 630" aria-hidden="true">
+    <defs>
+      <g id="card-sheet">
+        <path d="M0 0H880V440H0Z" fill="#e9d8ac" />
+        <path d="M9.5 9.5H870.5V430.5H9.5Z" fill="none" stroke="#3a2a1c" stroke-width="1.6" />
+        <path d="M80 72V392M120 72V392M160 72V392M200 72V392M240 72V392M280 72V392M320 72V392M360 72V392M400 72V392M440 72V392M480 72V392M520 72V392M560 72V392M600 72V392M640 72V392M680 72V392M720 72V392M760 72V392M800 72V392M840 72V392M80 392H840M80 328H840M80 264H840M80 200H840M80 136H840M80 72H840" fill="none" stroke="#c4a263" stroke-width="1.2" />
+        <path d="M79 72V393H840" fill="none" stroke="#3a2a1c" stroke-width="2.4" />
+        <path d="M80 330.6L120 310.1L160 317.1L200 287L240 262.1L280 271.7L320 237.8L360 215.4L400 188.5L440 112.3L480 166.7L520 201.3L560 180.2L600 210.2L640 224.3L680 254.4L720 246.7L760 280.6L800 303L840 290.9" fill="none" stroke="#33241a" stroke-width="4.4" stroke-linejoin="round" stroke-linecap="round" />
+      </g>
+      <clipPath id="card-glass"><circle cx="440" cy="112.3" r="57.39" /></clipPath>
+    </defs>
+    <g transform="translate(40 128) rotate(-3 440 220) scale(0.92)">
+      <path d="M5 8H885V448H5Z" fill="#2a2932" opacity="0.2" />
+      <use href="#card-sheet" />
+      <g transform="translate(440 112.3)">
+        <path d="M96 96L250 250" stroke="#2a2932" stroke-width="34" stroke-linecap="round" />
+        <path d="M122 122L134 134" stroke="#f0935a" stroke-width="34" />
+      </g>
+      <g transform="translate(440 112.3) scale(2.3) translate(-440 -112.3)" clip-path="url(#card-glass)">
+        <use href="#card-sheet" />
+      </g>
+      <g transform="translate(440 112.3)" fill="none">
+        <circle r="132" stroke="#2a2932" stroke-width="17" />
+        <path d="M0 -122V122M-122 0H122" stroke="#1d50bf" stroke-width="2.4" />
+        <circle r="13" stroke="#1d50bf" stroke-width="5" fill="#fffdfa" />
+      </g>
+      <g transform="translate(440 112.3) translate(-44 -204)">
+        <path d="M0 0H88V46H0Z" fill="#1d50bf" />
+        <text x="44" y="33" text-anchor="middle" fill="#ffffff" font-family="var(--text)" font-size="30" font-weight="600">437</text>
+      </g>
+    </g>
+  </svg>
+</div>

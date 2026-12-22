@@ -76,6 +76,38 @@ test("bars: below zero, lying, outlined, stacked and shoulder to shoulder", () =
   near(bars(histogram, { x: 330, y: 400 }).bars.map((bar) => bar.end.y), heights);
 });
 
+test("bars: an axis of nearly the same colour does not reach into the gaps", () => {
+  // Two bars for each month, with a gap before the first: the axis shows in the gap, and its soft edge looks like the bars.
+  const teal: Rgb = [46, 142, 149];
+  const grouped = sheet(1280, 880, [247, 241, 226]);
+  tops.forEach((top, index) => {
+    drawBox(grouped, 150 + index * 130, top, 184 + index * 130, 700, teal);
+    drawBox(grouped, 184 + index * 130, top - 60, 218 + index * 130, 700, orange);
+  });
+  drawBox(grouped, 110, 698.4, 1200, 701.6, [32, 50, 56]);
+  addNoise(grouped, 4.5);
+  const found = findBars(grouped, { x: 165, y: 650 }, { area: { left: 110, top: 40, right: 1200, bottom: 701 } });
+  if (typeof found === "string") throw Error(found);
+  near(found.bars.map((bar) => bar.width), tops.map(() => 34), 2.1);
+  near(found.bars.map((bar) => bar.end.x), tops.map((_, index) => 167 + index * 130), 1.1);
+  near(found.bars.map((bar) => bar.end.y), tops, 0.5);
+
+  for (const thick of [1, 2, 3]) {
+    const black = sheet(900, 500);
+    tops.forEach((top, index) => drawBox(black, 80 + index * 95, top, 140 + index * 95, 440, [20, 20, 20]));
+    drawBox(black, 60, 440, 860, 440 + thick, [20, 20, 20]);
+    const same = bars(black, { x: 100, y: 430 });
+    near(same.bars.map((bar) => bar.end.y), tops);
+    near(same.bars.map((bar) => bar.end.x), tops.map((_, index) => 110 + index * 95));
+  }
+
+  // A very low bar between two others stays one.
+  const histogram = sheet(700, 500);
+  const heights = [420, 380, 434, 300, 210, 260, 350, 410];
+  heights.forEach((top, index) => drawBox(histogram, 100 + index * 60, top, 160 + index * 60, 440, blue));
+  near(bars(histogram, { x: 330, y: 430 }).bars.map((bar) => bar.end.y), heights);
+});
+
 test("bars: paper and thin lines are not bars", () => {
   const pixels = sheet(300, 200);
   drawBox(pixels, 40, 40, 80, 180, blue);

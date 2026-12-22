@@ -28,7 +28,7 @@ function Thumb({ id }: { id: PrintId }) {
       gone = true;
     };
   }, [id, language]);
-  return <canvas ref={sheet} width={220} height={Math.round((220 * print.height) / print.width)} aria-hidden="true" />;
+  return <canvas ref={sheet} width={220} height={Math.round((220 * print.height) / print.width)} />;
 }
 
 /** Places a popover below its button, inside the window. */

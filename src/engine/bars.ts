@@ -59,14 +59,10 @@ function mend(pieces: Region[], upright: boolean, gap: number): Region[] {
   return whole;
 }
 
-/**
- * The bars of a histogram stand shoulder to shoulder and look like one flight
- * of stairs. Cuts it into its steps, and steps of double width into two bars.
- */
-function stairs(region: Region, upright: boolean): Region[] {
+/** Where the ink of a region begins and ends in every lane along the bars, from `low` on. */
+function lanesOf(region: Region, upright: boolean): { low: number; near: number[]; far: number[] } {
   const [low, high] = upright ? [region.left, region.right] : [region.top, region.bottom];
   const count = high - low;
-  if (count < 8) return [region];
   const near = new Array<number>(count).fill(Number.POSITIVE_INFINITY);
   const far = new Array<number>(count).fill(Number.NEGATIVE_INFINITY);
   for (let at = 0; at < region.runs.length; at += 3) {
@@ -81,6 +77,71 @@ function stairs(region: Region, upright: boolean): Region[] {
       far[y - low] = Math.max(far[y - low], to);
     }
   }
+  return { low, near, far };
+}
+
+/** The part of a region that lies in some of its lanes. */
+function between(region: Region, upright: boolean, from: number, to: number): Region {
+  const part: Region = { left: Number.POSITIVE_INFINITY, top: Number.POSITIVE_INFINITY, right: 0, bottom: 0, size: 0, runs: [] };
+  for (let at = 0; at < region.runs.length; at += 3) {
+    const y = region.runs[at];
+    if (!upright && (y < from || y >= to)) continue;
+    const start = upright ? Math.max(from, region.runs[at + 1]) : region.runs[at + 1];
+    const stop = upright ? Math.min(to, region.runs[at + 2]) : region.runs[at + 2];
+    if (stop <= start) continue;
+    part.left = Math.min(part.left, start);
+    part.right = Math.max(part.right, stop);
+    part.top = Math.min(part.top, y);
+    part.bottom = Math.max(part.bottom, y + 1);
+    part.size += stop - start;
+    part.runs.push(y, start, stop);
+  }
+  return part;
+}
+
+/**
+ * An axis in nearly the colour of the bars joins those that stand on it, or
+ * reaches from a bar into the gap beside it. Cuts such a region apart where
+ * nothing is left of it but the thin line. `away` tells how far a pixel is
+ * from the colour of the bars.
+ */
+function offTheAxis(region: Region, upright: boolean, away: (x: number, y: number) => number): Region[] {
+  const { low, near, far } = lanesOf(region, upright);
+  const lengths = near.map((from, lane) => far[lane] - from);
+  const limit = Math.min(12, Math.max(...lengths) * 0.3);
+  const thin = lengths.flatMap((length, lane) => (length <= limit ? [lane] : []));
+  // Single thin lanes are the soft sides of a bar.
+  if (thin.length < 3) return [region];
+  const thick = median(thin.map((lane) => lengths[lane]));
+  const strange = median(
+    thin.map((lane) => {
+      const middle = Math.floor((near[lane] + far[lane]) / 2);
+      return upright ? away(low + lane, middle) : away(middle, low + lane);
+    }),
+  );
+  // A line has a colour of its own, or is thin. Everything else is a very low bar.
+  if (thick > 3.5 && strange < 14) return [region];
+  const line = thick + 1.5;
+  const parts: Region[] = [];
+  let from = -1;
+  for (let lane = 0; lane <= lengths.length; lane += 1) {
+    const solid = lane < lengths.length && lengths[lane] > line;
+    if (solid && from < 0) from = lane;
+    if (solid || from < 0) continue;
+    parts.push(between(region, upright, low + from, low + lane));
+    from = -1;
+  }
+  return parts;
+}
+
+/**
+ * The bars of a histogram stand shoulder to shoulder and look like one flight
+ * of stairs. Cuts it into its steps, and steps of double width into two bars.
+ */
+function stairs(region: Region, upright: boolean): Region[] {
+  const { low, near, far } = lanesOf(region, upright);
+  const count = near.length;
+  if (count < 8) return [region];
   const spread = (list: readonly number[]) => Math.max(...list) - Math.min(...list);
   // One side has to be the common ground. The other one has the steps.
   const profile = spread(far.slice(1, -1)) <= 2 ? near : spread(near.slice(1, -1)) <= 2 ? far : null;
@@ -174,22 +235,36 @@ export function findBars(pixels: Pixels, seed: Point, { area, tolerance, upright
   const regions = regionsIn(area, matches).filter((region) => widthOf(region) >= 2 && region.size >= 6);
   // The click may have hit a grid line or a letter on the bar: the closest pixel of its colour counts.
   let model: Region | undefined;
+  let at = { x: sx, y: sy };
   for (let reach = 0; reach <= 4 && !model; reach += 1) {
-    for (let y = sy - reach; y <= sy + reach && !model; y += 1) for (let x = sx - reach; x <= sx + reach && !model; x += 1) if (inArea(area, x, y) && matches(x, y)) model = regions.find((region) => containsPixel(region, x, y));
+    for (let y = sy - reach; y <= sy + reach && !model; y += 1) {
+      for (let x = sx - reach; x <= sx + reach && !model; x += 1) {
+        if (!inArea(area, x, y) || !matches(x, y)) continue;
+        model = regions.find((region) => containsPixel(region, x, y));
+        at = { x, y };
+      }
+    }
   }
   if (!model) return "nothing";
   // The paper itself, or a field of colour behind the chart, is not a bar.
   if (model.size > widthOf(area) * heightOf(area) * 0.5) return "nothing";
   if (Math.min(widthOf(model), heightOf(model)) < 3) return "nothing";
 
-  const gap = clamp(Math.round(Math.min(widthOf(model), heightOf(model)) * 0.6), 3, 40);
+  const away = (x: number, y: number) => difference(colourAt(pixels, x, y), ink);
   const lookAt = (upright: boolean) => {
     const thickness = (region: Region) => (upright ? widthOf(region) : heightOf(region));
-    const whole = regions.flatMap((region) => (region === model || fillOf(region) > 0.55 ? stairs(region, upright) : [])).filter((region) => fillOf(region) > 0.55);
-    const pieces = mend(whole, upright, gap);
-    const under = pieces.filter((piece) => sx >= piece.left - 4 && sx < piece.right + 4 && sy >= piece.top - 4 && sy < piece.bottom + 4);
-    if (!under.length) return { bars: [], base: { at: 0, votes: 0 }, upright };
-    const wide = thickness(under.reduce((small, one) => (widthOf(one) * heightOf(one) < widthOf(small) * heightOf(small) ? one : small)));
+    /** How thick the bar under the click is, or 0. */
+    const clicked = (all: readonly Region[]) => {
+      const under = all.filter((piece) => sx >= piece.left - 4 && sx < piece.right + 4 && sy >= piece.top - 4 && sy < piece.bottom + 4);
+      return under.length ? thickness(under.reduce((small, one) => (widthOf(one) * heightOf(one) < widthOf(small) * heightOf(small) ? one : small))) : 0;
+    };
+    const whole = regions
+      .flatMap((region) => offTheAxis(region, upright, away))
+      .flatMap((region) => (fillOf(region) > 0.55 || containsPixel(region, at.x, at.y) ? stairs(region, upright) : []))
+      .filter((region) => widthOf(region) >= 2 && region.size >= 6 && fillOf(region) > 0.55);
+    const pieces = mend(whole, upright, clamp(Math.round(clicked(whole) * 0.6), 3, 40));
+    const wide = clicked(pieces);
+    if (!wide) return { bars: [], base: { at: 0, votes: 0 }, upright };
     // Bars of one chart are equally thick. A key next to the chart is not.
     const bars = pieces.filter((piece) => Math.abs(thickness(piece) - wide) <= Math.max(2.5, wide * 0.2));
     const base = agreed(bars.flatMap((bar) => (upright ? [bar.top, bar.bottom] : [bar.left, bar.right])));

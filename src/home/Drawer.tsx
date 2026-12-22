@@ -48,6 +48,9 @@ function Pencil({ print, result }: { print: Print; result: Result }) {
   );
 }
 
+/** An average that is very small is not zero. */
+const off = (average: number) => (average < 0.1 ? "< 0.1" : average.toFixed(1));
+
 type PieceProps = { id: Print["id"]; name: string; title: string; text: string; words: (miss: Miss) => string; /** How long to wait, in milliseconds, before it is read without being seen. */ patience: number };
 
 function Piece({ id, name, title, text, words, patience }: PieceProps) {
@@ -113,7 +116,7 @@ export function Drawer() {
             patience={2600}
             title={t("Several lines at once")}
             text={t("Click a line and ChartTrace follows its colour from end to end, over the grid and through the crossings.")}
-            words={({ count, average }) => plural(count, "{count} point, {average} umbrellas off on average", "{count} points, {average} umbrellas off on average", { average: average.toFixed(1) })}
+            words={({ count, average }) => plural(count, "{count} point, {average} umbrellas off on average", "{count} points, {average} umbrellas off on average", { average: off(average) })}
           />
           <Piece
             id="sermons"
@@ -121,7 +124,7 @@ export function Drawer() {
             patience={3100}
             title={t("Dots")}
             text={t("Click one dot and it finds the others. Dots that touch are told apart.")}
-            words={({ count, average }) => plural(count, "{count} dot, {average} minutes off on average", "{count} dots, {average} minutes off on average", { average: average.toFixed(1) })}
+            words={({ count, average }) => plural(count, "{count} dot, {average} minutes off on average", "{count} dots, {average} minutes off on average", { average: off(average) })}
           />
           <Piece
             id="biscuits"
@@ -129,7 +132,7 @@ export function Drawer() {
             patience={3600}
             title={t("Bars")}
             text={t("Click one bar and every bar of its colour is measured, to a fraction of a pixel.")}
-            words={({ count, average }) => plural(count, "{count} bar, {average} biscuits off on average", "{count} bars, {average} biscuits off on average", { average: average.toFixed(1) })}
+            words={({ count, average }) => plural(count, "{count} bar, {average} biscuits off on average", "{count} bars, {average} biscuits off on average", { average: off(average) })}
           />
           <Piece
             id="rabbits"
@@ -137,7 +140,7 @@ export function Drawer() {
             patience={4100}
             title={t("Logarithmic axes")}
             text={t("Every heavy line on this paper is ten times the one below it. ChartTrace counts along.")}
-            words={({ count, average }) => plural(count, "{count} point, {percent} % off on average", "{count} points, {percent} % off on average", { percent: (average * 100).toFixed(1) })}
+            words={({ count, average }) => plural(count, "{count} point, {percent} % off on average", "{count} points, {percent} % off on average", { percent: off(average * 100) })}
           />
         </div>
       </div>

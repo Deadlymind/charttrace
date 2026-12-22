@@ -63,6 +63,7 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
   const [moved, setMoved] = useState<{ picture: string; view: View } | null>(null);
   const [touching, setTouching] = useState(false);
   const [corner, setCorner] = useState<"left" | "right">("right");
+  const [over, setOver] = useState(false);
   const [spoken, setSpoken] = useState("");
   const speaking = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -107,6 +108,7 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
       const element = lines.current;
       if (!element) return;
       element.hidden = !place;
+      setOver(place !== null);
       if (!place) return;
       const { x, y } = toScreen(view, place);
       element.style.setProperty("--x", `${x}px`);
@@ -346,7 +348,7 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
             <div ref={holder} className="sheet-pixels" aria-hidden="true" />
           </div>
         )}
-        <canvas ref={marks} className="marks" aria-hidden="true" />
+        <canvas ref={marks} className="marks" />
         <div ref={lines} className="cross" hidden>
           <i className="cross-down" />
           <i className="cross-over" />
@@ -382,7 +384,7 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
           />
         )}
         {floating && (
-          <div className="glass-float" data-corner={corner} data-shown={touching || undefined}>
+          <div className="glass-float" data-corner={corner} data-shown={over || undefined}>
             <Glass cross={cross} work={work} loaded={loaded} scale={view.scale} selected={selected} />
           </div>
         )}

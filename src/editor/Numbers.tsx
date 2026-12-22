@@ -106,7 +106,15 @@ export function Numbers({ editor, work, scales, onReveal }: Props) {
             </button>
           </>
         ) : (
-          <p className="quiet">Select a point to change it.</p>
+          <>
+            <p className="quiet">Select a point to change it.</p>
+            <button type="button" className="icon-button" aria-label={t("Sort by X")} title={t("Sort by X")} onClick={() => edit((now) => sortPoints(now, series.id))}>
+              <ArrowDownUp size={18} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+            <button type="button" className="icon-button" aria-label={t("Clear points")} title={t("Clear points")} onClick={() => edit((now) => clearPoints(now, series.id))}>
+              <Eraser size={18} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+          </>
         )}
       </div>
       <table className="points">
@@ -130,23 +138,6 @@ export function Numbers({ editor, work, scales, onReveal }: Props) {
           {plural(readings.length - room, "Show {count} more point", "Show {count} more points")}
         </button>
       )}
-      <div className="row numbers-foot">
-        <button type="button" className="button small" onClick={() => edit((now) => sortPoints(now, series.id))}>
-          <ArrowDownUp size={16} strokeWidth={1.9} aria-hidden="true" />
-          Sort by X
-        </button>
-        <button
-          type="button"
-          className="button small"
-          onClick={() => {
-            setSelected(null);
-            edit((now) => clearPoints(now, series.id));
-          }}
-        >
-          <Eraser size={16} strokeWidth={1.9} aria-hidden="true" />
-          Clear points
-        </button>
-      </div>
       <label className="field-line">
         <span>Significant digits</span>
         <select className="input" value={String(digits)} onChange={(event) => edit((now) => ({ ...now, digits: event.target.value === "auto" ? "auto" : Number(event.target.value) }))}>

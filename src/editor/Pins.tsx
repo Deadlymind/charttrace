@@ -1,5 +1,5 @@
 "use client";
-import { useRef } from "react";
+import { useId, useRef } from "react";
 import type { Point } from "@/engine/types";
 import { t } from "@/i18n";
 import type { Axes } from "@/engine/scale";
@@ -29,9 +29,10 @@ function labelAt(index: number, pins: readonly Point[], size: Size): { side: "le
 
 /** The four pins of the axes. Each can be dragged, or moved with the arrow keys. */
 export function Pins({ axes, view, size, chosen, onMove, onPick, onLook }: Props) {
+  const help = useId();
   const drag = useRef<{ x: number; y: number; from: Point; moved: boolean } | null>(null);
   const spots = axes.pins.map((pin) => pin && toScreen(view, pin));
-  return axes.pins.map((pin, index) => {
+  const pins = axes.pins.map((pin, index) => {
     const spot = spots[index];
     if (!pin || !spot) return null;
     const name = pinNames[index];
@@ -46,7 +47,7 @@ export function Pins({ axes, view, size, chosen, onMove, onPick, onLook }: Props
         data-flat={lift === 0 || undefined}
         data-chosen={chosen === index || undefined}
         style={{ left: spot.x, top: spot.y, "--lift": `${lift}px` } as React.CSSProperties}
-        aria-label={value ? t("Pin {name} at {value}. The arrow keys move it.", { name, value }) : t("Pin {name}, no value yet. The arrow keys move it.", { name })}
+        aria-describedby={help}
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -88,11 +89,18 @@ export function Pins({ axes, view, size, chosen, onMove, onPick, onLook }: Props
           onLook(place);
         }}
       >
-        <span className="pin-tag" data-user-content="" aria-hidden="true">
-          <b>{name}</b>
-          {value}
+        <span className="pin-tag" data-user-content="">
+          <b>{name}</b> {value}
         </span>
       </button>
     );
   });
+  return (
+    <>
+      {pins}
+      <p id={help} className="unseen">
+        {t("A pin on the axis. The arrow keys move it by one pixel, with Shift by ten.")}
+      </p>
+    </>
+  );
 }

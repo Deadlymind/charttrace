@@ -1,7 +1,7 @@
 // The main journeys through ChartTrace: the loupe on the home page, and the
 // editor from a picture to the saved numbers. The charts are made up, so every
 // reading is compared with the numbers it was drawn from.
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { type Download, expect, type Page, test } from "@playwright/test";
 import { png } from "./samples";
@@ -61,7 +61,7 @@ test.describe("home", () => {
     const box = await page.locator(".print").boundingBox();
     if (!box) throw Error("no print");
     for (const [index, value] of hats.entries()) await page.mouse.move(box.x + 80 + index * 40, box.y + 392 - (value / 500) * 320, { steps: 4 });
-    await expect(page.getByText(/hats off on average/)).toBeVisible();
+    await expect(page.locator(".verdict")).toContainText("hats off on average");
     near(await readings(page), hats, 4);
     await shoot(page, "charttrace-home-read");
     await page.getByRole("button", { name: "Open this in the editor" }).click();
@@ -84,22 +84,30 @@ test.describe("home", () => {
       await expect(loupe).toHaveAttribute("aria-valuenow", String(year));
     }
     await expect(loupe).toHaveAttribute("aria-valuetext", /^1913: 1\d\d hats$/);
-    await expect(page.getByText(/hats off on average/)).toBeVisible();
+    await expect(page.locator(".verdict")).toContainText("hats off on average");
     near(await readings(page), hats, 4);
     await page.getByRole("button", { name: "Start again" }).click();
     await expect(page.getByText("1 of 20 years read")).toBeVisible();
   });
 
-  test("the drawer and the poor picture are read while one watches", async ({ page }) => {
+  test("the prints in the drawer are read while one watches", async ({ page }) => {
     await page.setViewportSize(sizes.desktop);
     await page.goto("/");
     await settle(page);
-    await page.getByRole("button", { name: "Read the rest" }).click();
-    for (const [words, most] of [[/^36 points, ([\d.]+) umbrellas/, 1], [/^3\d dots, ([\d.]+) minutes/, 0.6], [/^24 bars, ([\d.]+) biscuits/, 1], [/^11 points, ([\d.]+) %/, 6]] as const) {
+    for (const [words, most] of [[/^36 points, (?:< )?([\d.]+) umbrellas/, 1], [/^3\d dots, (?:< )?([\d.]+) minutes/, 0.6], [/^24 bars, (?:< )?([\d.]+) biscuits/, 1], [/^11 points, (?:< )?([\d.]+) %/, 6]] as const) {
       const found = page.locator(".piece-result").filter({ hasText: words });
       await expect(found).toBeVisible({ timeout: 20_000 });
       expect(Number(words.exec((await found.textContent()) ?? "")?.[1])).toBeLessThan(most);
     }
+    await page.locator(".pieces").evaluate((pieces) => pieces.scrollIntoView());
+    await shoot(page, "charttrace-drawer");
+  });
+
+  test("a poor picture is read worse, and that is said", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await page.goto("/");
+    await settle(page);
+    await page.locator(".damage").evaluate((part) => part.scrollIntoView());
     const verdict = page.locator(".damage-result");
     const blur = page.getByRole("spinbutton", { name: "Blur, pixels" });
     const average = async () => Number.parseFloat((await verdict.textContent()) ?? "");
@@ -108,10 +116,6 @@ test.describe("home", () => {
     await blur.fill("7");
     await expect.poll(average, { timeout: 15_000 }).toBeGreaterThan(3);
     await expect.poll(() => page.locator(".sweep.now").getAttribute("d").then((d) => d?.match(/[ML]/g)?.length), { timeout: 20_000 }).toBe(9);
-    await page.locator(".drawer").scrollIntoViewIfNeeded();
-    await page.locator("#workspace").evaluate((main) => main.querySelector(".pieces")?.scrollIntoView());
-    await shoot(page, "charttrace-drawer");
-    await page.locator(".damage").evaluate((part) => part.scrollIntoView());
     await shoot(page, "charttrace-damage");
     await shoot(page, "charttrace-home-full", true);
   });
@@ -120,7 +124,7 @@ test.describe("home", () => {
     await page.goto("/");
     await settle(page);
     await page.getByRole("button", { name: "Read the rest" }).click();
-    await expect(page.getByText(/hats off on average/)).toBeVisible();
+    await expect(page.locator(".verdict")).toContainText("hats off on average");
     const lines = (await textOf(await saved(page, "Save CSV"))).split("\r\n");
     expect(lines[0]).toBe("x,y");
     expect(lines).toHaveLength(21);
@@ -187,7 +191,7 @@ test.describe("editor", () => {
     await page.keyboard.press("ControlOrMeta+Z");
     await expect.poll(value).toBe(before);
 
-    await page.getByRole("button", { name: "Point 5" }).click();
+    await page.getByRole("button", { name: "Point 5", exact: true }).click();
     const field = page.locator(".point-form").getByRole("textbox", { name: "Y" });
     await field.fill("77.5");
     await field.press("Enter");
@@ -223,6 +227,21 @@ test.describe("editor", () => {
     expect(problems).toEqual([]);
   });
 
+  test("a picture that arrives while the sample is being read stays on the table", async ({ page }) => {
+    // Slow fonts hold back the sample.
+    await page.route("**/*.woff2", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1800));
+      await route.continue();
+    });
+    await page.goto("/editor/", { waitUntil: "domcontentloaded" });
+    await expect(note(page)).toContainText("Reading Umbrellas");
+    await page.locator("input[type=file]").setInputFiles(ownChart());
+    await expect(page.getByText("720 × 400 px")).toBeVisible();
+    await page.waitForTimeout(3500);
+    await expect(page.getByText("720 × 400 px")).toBeVisible();
+    await expect(page.locator(".pin")).toHaveCount(4);
+  });
+
   test("says what is wrong with a file or a click", async ({ page }) => {
     await page.setViewportSize(sizes.desktop);
     await openEditor(page);
@@ -232,7 +251,7 @@ test.describe("editor", () => {
     await expect(page.locator(".series-count")).toHaveText("12 points");
     await page.locator("input[type=file]").setInputFiles({ name: "old.charttrace", mimeType: "application/json", buffer: Buffer.from('{"app":"other"}') });
     await expect(page.getByText("This is not a ChartTrace project.")).toBeVisible();
-    const empty = await umbrellaAt(page, 1934, 8);
+    const empty = await umbrellaAt(page, 1926.5, 110);
     await page.mouse.click(empty.x, empty.y);
     await expect(note(page)).toContainText("No line found here");
     await shoot(page, "charttrace-no-line");
@@ -323,7 +342,7 @@ test.describe("editor", () => {
     await expect(page.locator(".series li")).toHaveCount(2);
     await expect(note(page)).toContainText("Read 12 points");
     await page.getByRole("radio", { name: "Axes" }).check();
-    const pin = page.getByRole("button", { name: /^Pin X₁ at 1925/ });
+    const pin = page.getByRole("button", { name: "X₁ 1925", exact: true });
     const before = await pin.boundingBox();
     await pin.focus();
     await page.keyboard.press("Shift+ArrowRight");
@@ -388,10 +407,33 @@ test.describe("on a phone", () => {
     await touch("touchStart", from);
     for (let step = 0; step <= 76; step += 1) await touch("touchMove", from + ((to - from) * step) / 76);
     await touch("touchEnd", to);
-    await expect(page.getByText(/hats off on average/)).toBeVisible();
+    await expect(page.locator(".verdict")).toContainText("hats off on average");
     near(await readings(page), hats, 7);
     await shoot(page, "charttrace-phone-home-read");
   });
+});
+
+// For the bench on the desk: the prints exactly as the browser draws them.
+test("keep the scans", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize(sizes.desktop);
+  await page.goto("/");
+  await settle(page);
+  await expect(page.locator(".piece-result").filter({ hasText: "off on average" })).toHaveCount(4, { timeout: 30_000 });
+  const blur = page.getByRole("spinbutton", { name: "Blur, pixels" });
+  await blur.fill("0");
+  await page.waitForTimeout(1500);
+  for (const [name, place] of [["hats-2", ".print > canvas"], ["umbrellas-2", ".piece-lines canvas"], ["sermons-2", ".piece-dots canvas"], ["biscuits-2", ".piece-bars canvas"], ["rabbits-2", ".piece-log canvas"], ["hats-1", ".damage-picture canvas"]]) {
+    const data = await page.locator(place).evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL("image/png"));
+    writeFileSync(`e2e/.shots/scan-${name}.png`, Buffer.from(data.split(",")[1], "base64"));
+  }
+  const told: string[] = [];
+  for (const strength of [0, 1, 2, 3, 4, 5, 6, 7, 8]) {
+    await blur.fill(String(strength));
+    await page.waitForTimeout(900);
+    told.push(`${strength}: ${await page.locator(".damage-result").textContent()}`);
+  }
+  writeFileSync("e2e/.shots/damage.txt", told.join("\n"));
 });
 
 test("the saved work can be cleared", async ({ page }) => {

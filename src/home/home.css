@@ -25,7 +25,7 @@
 }
 .hero-graph {
   border-top: 1px solid var(--rule);
-  padding-block: 39px 80px;
+  padding-block: 31px 80px;
 }
 .hero-stage {
   display: grid;
@@ -180,7 +180,7 @@
 
 .hero-side {
   display: grid;
-  gap: 20px;
+  gap: 16px;
 }
 .readings {
   width: 100%;
@@ -188,7 +188,7 @@
   background: var(--paper);
   border: 1px solid var(--rule);
   font-size: 16px;
-  line-height: 24px;
+  line-height: 22px;
   font-variant-numeric: tabular-nums;
 }
 .readings th,
