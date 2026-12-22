@@ -2,7 +2,8 @@ import { expect, test } from "vitest";
 import { checkLine, lineError } from "./check";
 import { probe } from "./colour";
 import { addNoise, drawBox, drawLine, sheet } from "./drawing";
-import { corners, followLine, heightAt, type Path, pointsAt, pointsEvery, readAt, strokeAt } from "./line";
+import { followLine, readAt, strokeAt } from "./line";
+import { corners, heightAt, type Path, pointsAt, pointsEvery } from "./path";
 import { type Point, type Rgb, wholeArea } from "./types";
 
 const ink: Rgb = [30, 30, 34];

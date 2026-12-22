@@ -84,12 +84,11 @@ export type Probe = {
   tolerance: number;
 };
 
-const around = (area: Area, x: number, y: number, reach: number): Area => ({
-  left: Math.max(area.left, x - reach),
-  top: Math.max(area.top, y - reach),
-  right: Math.min(area.right, x + reach + 1),
-  bottom: Math.min(area.bottom, y + reach + 1),
-});
+/** The whole pixels around one. How far a finger reaches is rarely a whole number. */
+function around(area: Area, x: number, y: number, reach: number): Area {
+  const far = Math.ceil(reach);
+  return { left: Math.max(area.left, x - far), top: Math.max(area.top, y - far), right: Math.min(area.right, x + far + 1), bottom: Math.min(area.bottom, y + far + 1) };
+}
 
 /** How much of an area has this colour. */
 function share(pixels: Pixels, area: Area, colour: Rgb, step: number): number {

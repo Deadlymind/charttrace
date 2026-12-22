@@ -10,7 +10,7 @@ const questions: { question: string; answer: string[] }[] = [
   },
   {
     question: "Which charts can it read?",
-    answer: ["Line charts, area charts, bar charts and histograms, scatter charts, and anything else that has two straight axes, if you set the points by hand. Axes can be linear or logarithmic, and the page may lie a little askew."],
+    answer: ["Line charts, area charts, bar charts and histograms, scatter charts, and anything else that has two straight axes, if you set the points by hand. Axes can be linear or logarithmic, and the page may lie a little askew.", "Of an area that lies on another one, and of bars that stand on others, you get the upper edge: the sum of everything below it. ChartTrace says so when it sees one."],
   },
   {
     question: "What can it not read?",
@@ -22,7 +22,7 @@ const questions: { question: string; answer: string[] }[] = [
   },
   {
     question: "Does it read the numbers on the axes?",
-    answer: ["It tries to, and in a clear picture it mostly succeeds. ChartTrace compares the printed digits with those of many typefaces. Thousands, percentages and currency signs are fine too.", "It fills in a value only if at least three printed numbers fit one even scale, so a single slip does no harm. Slanted, tiny or handwritten numbers are left to you."],
+    answer: ["It tries to, and in a clear picture it mostly succeeds. ChartTrace compares the printed digits with those of many typefaces. Thousands, percentages and currency signs are fine too.", "It fills in a value only if at least three printed numbers fit one even scale, so a single slip does not decide. It can still be wrong: compare the four values with the picture before you go on. Slanted, tiny or handwritten numbers are left to you."],
   },
   {
     question: "Can an axis carry dates?",

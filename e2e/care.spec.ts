@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { type Page, test } from "@playwright/test";
-import { nameOf, report, routes, settle, sizes } from "./site";
+import { covered, nameOf, report, routes, settle, sizes, watch } from "./site";
 import { resolveFile } from "./serve.mjs";
 
 const pages = routes().slice(0, 8);
@@ -101,6 +101,70 @@ test("shows its own words in full", async ({ page }) => {
     }
   }
   report("care-words", [...found].map(([what, where]) => `${where}: ${what}`));
+});
+
+test("lets everything be pressed", async ({ page }) => {
+  test.setTimeout(240_000);
+  const found = new Map<string, string>();
+  for (const size of ["phone", "desktop"] as const) {
+    await page.setViewportSize(sizes[size]);
+    for (const route of pages) {
+      await page.goto(route);
+      await settle(page, 800);
+      for (const one of await covered(page)) if (!found.has(one)) found.set(one, `${size} ${route}`);
+    }
+  }
+  report("care-covered", [...found].map(([what, where]) => `${where}: ${what}`));
+});
+
+// The pages are built without knowing the device. What it changes, such as ⌘ instead of Ctrl, has to come later.
+test("opens on a Mac without an error", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" }));
+  const problems = watch(page);
+  const found = new Set<string>();
+  for (const route of pages) {
+    await page.goto(route);
+    await settle(page, 300);
+    for (const problem of problems.splice(0)) found.add(`${route}: ${problem}`);
+  }
+  report("care-mac", [...found]);
+});
+
+/** The app's own pages that can be reached from the header right now, open menus included. */
+const reachable = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLAnchorElement>("header a[href^='/'], :popover-open a[href^='/'], dialog[open] a[href^='/'], [role=menu] a[href^='/']")]
+      .filter((link) => {
+        const { width, height, left, right } = link.getBoundingClientRect();
+        return link.checkVisibility({ opacityProperty: true, visibilityProperty: true } as CheckVisibilityOptions) && width > 4 && height > 4 && right > 0 && left < innerWidth;
+      })
+      .map((link) => new URL(link.href).pathname)
+      .filter((path) => path !== "/"),
+  );
+// On a phone the pages fold into a menu. It is quickly built and rarely opened by its maker.
+test("offers its pages on a phone too", async ({ page }) => {
+  const found: string[] = [];
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await settle(page, 300);
+  const wide = [...new Set(await reachable(page))];
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await settle(page, 300);
+  const menu = page.locator("header").getByRole("button", { name: /menu|pages/i }).first();
+  if (await menu.count()) {
+    await menu.click();
+    await page.waitForTimeout(400);
+  }
+  const narrow = await reachable(page);
+  for (const path of wide) if (!narrow.includes(path)) found.push(`${path} is in the header of a wide window, but not on a phone`);
+  const [first] = narrow;
+  if (first) {
+    const link = page.locator("header, :popover-open, dialog[open], [role=menu]").locator(`a[href^='${first}']:visible`).last();
+    const opened = link.click({ timeout: 5000 }).then(() => page.waitForURL(`**${first}`, { timeout: 8000 }));
+    await opened.catch(() => found.push(`${first} did not open from the menu`));
+  }
+  report("care-pages", found);
 });
 
 type Field = { at: number; label: string; kind: "colour" | "number"; type: string; shown: string };

@@ -51,7 +51,7 @@ export const apps: readonly App[] = [
 
   { id: "foldlab", name: "FoldLab", group: "spatial", at: "/editor/", does: "Preview custom boxes in 3D and print the folding pattern.", takes: { image: "Print it on a box", svg: "Print it on a box" } },
   { id: "roomcraft", name: "RoomCraft", group: "spatial", at: "/editor/", does: "Plan a room, arrange furniture and view it in 3D." },
-  { id: "scenestage", name: "SceneStage", group: "spatial", at: "/editor/", does: "Stage a 3D product shot from a GLB model.", takes: { model: "Stage a product shot" } },
+  { id: "scenestage", name: "SceneStage", group: "spatial", at: "/editor/", does: "Stage a 3D product shot from a GLB model.", takes: { model: "Stage a product shot", image: "Put it on a product" } },
   { id: "paperworld", name: "PaperWorld", group: "spatial", at: "/editor/", does: "Create printable papercraft models with fold guides.", takes: { mesh: "Unfold it into paper" } },
 
   { id: "pdfkit", name: "PDFKit Tools", group: "documents", at: "/merge-pdf/", does: "Merge, split, rotate, convert and watermark PDF files.", takes: { pdf: "Merge, split or rotate it" } },
@@ -181,7 +181,8 @@ export function kindsOf(file: { name: string; type: string }): Kind[] {
 
 /** Apps that can do something with this file, with what they would do. */
 export function takersOf(file: { name: string; type: string }, except?: string): { app: App; does: string }[] {
-  const kinds = kindsOf(file);
+  // A chat comes from a phone. A ZIP or text file that an app has just made never is one.
+  const kinds = kindsOf(file).filter((kind) => kind !== "chat");
   return apps.flatMap((app) => {
     if (app.id === except) return [];
     const kind = kinds.find((one) => app.takes?.[one]);

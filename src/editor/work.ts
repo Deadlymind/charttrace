@@ -4,7 +4,7 @@ import type { Bars } from "@/engine/bars";
 import { dotError, lineError } from "@/engine/check";
 import { type Digits, emptyAxes, barPoints, newSeries, samplePath, scalesOf, type Series } from "@/engine/document";
 import type { Dots } from "@/engine/dots";
-import { heightAt, type Path } from "@/engine/line";
+import { heightAt, type Path } from "@/engine/path";
 import { type Axes, readValue } from "@/engine/scale";
 import { clamp, type Point } from "@/engine/types";
 import type { PrintId } from "@/prints/prints";
@@ -63,7 +63,11 @@ export function removeSeries(work: Work, id: string): Work {
 /** Sets the points of a traced line anew, wherever its settings say. */
 export function resample(series: Series, axes: Axes): Series {
   if (!series.path) return series;
-  const points = samplePath(series.path, series.spacing, scalesOf(axes).x, series.seed?.x ?? series.path.left);
+  // An axis with names has one value for each of them, and nothing in between.
+  const { x } = scalesOf(axes);
+  const named = axes.names?.side === "x" && series.spacing.by === "units" && x.ok;
+  // The middle of a word is not exactly where its point is.
+  const points = samplePath(series.path, named ? { by: "units", step: 1 } : series.spacing, x, series.seed?.x ?? series.path.left, named ? Math.max(1.5, 0.15 / Math.abs(x.worth(0.5))) : undefined);
   return { ...series, points, labels: undefined, edited: false };
 }
 
@@ -137,8 +141,8 @@ export function take(work: Work, found: Found, tolerance: number | null, into?: 
   let fresh: Series;
   if (found.kind === "line") fresh = resample({ ...base, path: found.path, error: lineError(found.path), ink: found.path.ink, used: found.path.tolerance }, next.axes);
   else if (found.kind === "dots") {
-    const { points, parted, radius, look } = found.dots;
-    fresh = { ...base, points, radius, error: dotError(points.length, parted), ink: look.ink, used: look.tolerance };
+    const { points, parted, radius, look, doubts } = found.dots;
+    fresh = { ...base, points, radius, ...(doubts.length ? { doubts } : {}), error: dotError(points.length, parted), ink: look.ink, used: look.tolerance };
   } else {
     const read = barPoints(found.bars, others);
     // Names that were already typed in stay with their bars.

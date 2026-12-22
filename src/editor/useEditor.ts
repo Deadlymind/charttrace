@@ -5,11 +5,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { newSeries, scalesOf, type Series } from "@/engine/document";
 import { probe } from "@/engine/colour";
 import { ask, newestOnly } from "@/engine/reader";
-import { type Axes, plotArea } from "@/engine/scale";
+import { doubtsOf } from "@/engine/doubts";
+import { type Axes, otherReading, plotArea, readNumber } from "@/engine/scale";
 import type { Format, Layout } from "@/engine/table";
 import type { Point } from "@/engine/types";
 import { plural, t } from "@/i18n";
-import { readableSize, readKey, removeKey, toast, useDraft } from "@/kit";
+import { readableSize, readKey, removeKey, toast, useDraft, useHistory } from "@/kit";
 import { glyphs } from "@/prints/glyphs";
 import { axesOf, hatsLost, isPrintId, placeOn, type PrintId, printOf } from "@/prints/prints";
 import { readPrint } from "@/prints/read";
@@ -18,16 +19,15 @@ import { useLocale } from "@/use-locale";
 import { draftName, type Handover, handoverKey, largestPicture } from "./handover";
 import { fromBase64, type Loaded, load, PictureError, pictureFromPrint, pictureOf } from "./pictures";
 import { type Project, projectEnding, readProject } from "./project";
-import { useWork } from "./useWork";
 import { activeOf, addPoint, mostSeries, newWork, type Picture, take, takeAxes, type Work } from "./work";
-import type { Tool } from "./words";
+import { doubtText, figure, type Tool } from "./words";
 
 export type Look = { format: Format; layout: Layout };
 /** The four sheets of the panel. The first one belongs to the tool in hand. */
 export type Tab = "tool" | "numbers" | "check" | "curve";
 type Saved = { work: Work; look: Look };
 /** One line above the picture: what to do next, or what has just happened. */
-export type Note = { tone: "done" | "problem" | "busy"; words: () => string };
+export type Note = { tone: "done" | "problem" | "busy" | "doubt"; words: () => string };
 
 const version = 1;
 
@@ -35,8 +35,8 @@ export type Editor = ReturnType<typeof useEditor>;
 
 export function useEditor() {
   const language = useLocale();
-  const history = useWork();
-  const { value: work, set, reset, undo, choose } = history;
+  const history = useHistory<Work | null>(null);
+  const { value: work, set, amend, reset, undo } = history;
   const [look, setLook] = useState<Look>({ format: "csv", layout: "rows" });
   const [tool, setTool] = useState<Tool>("line");
   const [chosen, setChosen] = useState<number | null>(null);
@@ -58,6 +58,7 @@ export function useEditor() {
   const done = useCallback((words: () => string) => setNote({ tone: "done", words }), []);
   const problem = useCallback((words: () => string) => setNote({ tone: "problem", words }), []);
   const busy = useCallback((words: () => string) => setNote({ tone: "busy", words }), []);
+  const doubt = useCallback((words: () => string) => setNote({ tone: "doubt", words }), []);
 
   /** A change by the visitor. The message about the step before is then out of date. */
   const edit = useCallback(
@@ -77,11 +78,12 @@ export function useEditor() {
   const activate = useCallback(
     (id: string) => {
       setSelected(null);
-      choose(id);
+      // Which series is chosen is no change to the work: no step to undo, and what can be redone stays.
+      amend((now) => now && { ...now, active: id });
       const kind = latest.current?.series.find((one) => one.id === id);
       if (kind?.points.length) setTool(kind.kind);
     },
-    [choose],
+    [amend],
   );
 
   // The pixels belong to the picture. They are loaded again after undo, or in another language.
@@ -151,11 +153,14 @@ export function useEditor() {
   const tellAxes = useCallback(
     ({ axes }: Work) => {
       const open = axes.values.filter((value) => !value.trim()).length;
-      if (open === 0) done(() => t("Found the axes and read their numbers. Compare the four values with the picture, then choose what to read."));
+      const unclear = axes.values.find((value) => otherReading(value));
+      if (unclear) doubt(() => t("Found the axes. {text} can mean {one} or {other}: choose below the four values.", { text: unclear, one: figure(readNumber(unclear)), other: otherReading(unclear) ?? "" }));
+      else if (open === 0 && axes.names) done(() => t("Found the axes. The names on the axis are counted from 1 to {last}. Compare the other values with the picture.", { last: axes.values[axes.names?.side === "x" ? 1 : 2] }));
+      else if (open === 0) done(() => t("Found the axes and read their numbers. Compare the four values with the picture, then choose what to read."));
       else if (open === 4) done(() => t("Found the axes. Type in the values printed at the four pins."));
       else done(() => t("Found the axes. Some numbers were not legible: type in the missing values."));
     },
-    [done],
+    [done, doubt],
   );
 
   /** Places the pins anew, for a picture that is already on the table. */
@@ -374,14 +379,16 @@ export function useEditor() {
         const first = activeOf(before).kind !== kind || !activeOf(before).points.length;
         setTab((shown) => (shown === "tool" && first ? "numbers" : shown));
         const count = activeOf(next).points.length;
-        if (kind === "line") done(() => plural(count, "Read {count} point along the line. Click another line to add it.", "Read {count} points along the line. Click another line to add it."));
+        const [unsure] = doubtsOf(activeOf(next), next.axes);
+        if (unsure) doubt(() => `${plural(count, "Read {count} point.", "Read {count} points.")} ${doubtText(unsure, activeOf(next), next)}`);
+        else if (kind === "line") done(() => plural(count, "Read {count} point along the line. Click another line to add it.", "Read {count} points along the line. Click another line to add it."));
         else if (kind === "bars") done(() => plural(count, "Measured {count} bar. Click a bar of another colour to add it.", "Measured {count} bars. Click a bar of another colour to add them."));
         else done(() => plural(count, "Found {count} dot. Click a dot of another colour to add it.", "Found {count} dots. Click a dot of another colour to add them."));
       } catch {
         problem(() => t("The picture could not be read. Reload the page and try again."));
       }
     },
-    [busy, done, problem, set],
+    [busy, done, doubt, problem, set],
   );
 
   /** For sliders: reads the active series again, always with the newest setting only. */
@@ -409,9 +416,18 @@ export function useEditor() {
     [set],
   );
 
+  /** One step back or on. What was said about the step before is then out of date. */
+  const steps = useMemo(() => {
+    const quiet = (step: () => void) => () => {
+      step();
+      setNote(null);
+    };
+    return { ...history, undo: quiet(history.undo), redo: quiet(history.redo) };
+  }, [history]);
+
   const scales = useMemo(() => work && scalesOf(work.axes), [work]);
   // Undo can take away the point that was selected.
   const point = work && selected !== null && selected < activeOf(work).points.length ? selected : null;
   const loaded = work && pixels?.of === work.picture.id ? pixels.loaded : null;
-  return { history, work, scales, look, setLook, tab, setTab, tool, pickTool, chosen, setChosen, selected: point, setSelected, note, done, problem, loaded, lost, draft, edit, activate, openFile, openPrint, suggestAxes, read, readAgain, addAt };
+  return { history: steps, work, scales, look, setLook, tab, setTab, tool, pickTool, chosen, setChosen, selected: point, setSelected, note, done, problem, loaded, lost, draft, edit, activate, openFile, openPrint, suggestAxes, read, readAgain, addAt };
 }

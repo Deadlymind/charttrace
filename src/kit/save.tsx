@@ -14,7 +14,10 @@ export const currentApp = (): string => current;
 
 /** A safe file name: no path characters, no control characters, not too long. */
 export function fileName(title: string, ending: string, fallback = "untitled"): string {
-  const clean = title
+  const last = ending.replace(/^\./, "");
+  // The name of an opened file often serves as the title: "Take 1.wav" stays "Take 1.wav".
+  const bare = title.toLowerCase().endsWith(`.${last.toLowerCase()}`) ? title.slice(0, -last.length - 1) : title;
+  const clean = bare
     .normalize("NFC")
     // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this removes
     .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, " ")
@@ -22,7 +25,7 @@ export function fileName(title: string, ending: string, fallback = "untitled"): 
     .replace(/^[. ]+|[. ]+$/g, "")
     .slice(0, 80)
     .trim();
-  return `${clean || fallback}.${ending.replace(/^\./, "")}`;
+  return `${clean || fallback}.${last}`;
 }
 
 export const readableSize = (bytes: number): string => {
@@ -49,8 +52,9 @@ export async function deliver(app: App, files: File[] | Promise<File[]>): Promis
     const result = await sendTo(app, files, current);
     if (result === "blocked") toast.error(k("The browser blocked the new tab."), { description: k("Allow pop-ups for this site, or save the file and open it in {app}.", { app: app.name }) });
     if (result === "silent") toast.error(k("{app} did not answer.", { app: app.name }), { description: k("Save the file and open it there instead.") });
-  } catch {
-    toast.error(k("The file could not be made."));
+  } catch (error) {
+    // Someone who stopped it knows.
+    if ((error as Error | undefined)?.name !== "AbortError") toast.error(k("The file could not be made."));
   }
 }
 

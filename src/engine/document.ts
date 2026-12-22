@@ -1,9 +1,11 @@
 // What the editor works on: the axes, the series and what their points are worth.
 import type { Bars } from "./bars";
 import { barError } from "./check";
+import type { DotsDoubt } from "./dots";
 import { daysBetween, daysIn, pointSteps, stepNear, writeDay } from "./dates";
-import { heightAt, type Path, corners, pathEnd, pathStart, pointsAt, pointsEvery } from "./line";
+import { corners, heightAt, type Path, pathEnd, pathStart, pointsAt, pointsEvery } from "./path";
 import { type Axes, multiples, readValue, roundStep, type Scale, type NoScale, scaleOf, tidyOn } from "./scale";
+import { polynomial } from "./squares";
 import { clamp, median, type Point, type Rgb, type Side } from "./types";
 
 export type Kind = "line" | "bars" | "dots" | "hand";
@@ -36,8 +38,14 @@ export type Series = {
   /** Thickness of each bar, in the order of the points, and the line they all stand on. */
   widths?: readonly number[];
   base?: number | null;
+  /** Some of the bars stand on others, as in stacked columns. */
+  floating?: boolean;
   /** Radius of the dots, in pixels. */
   radius?: number;
+  /** What the reader was not sure of among the dots. */
+  doubts?: readonly DotsDoubt[];
+  /** Someone has compared the series with the picture. Doubts are then settled. */
+  checked?: boolean;
   /** Points were moved, added or deleted by hand. They are then left alone when the axes change. */
   edited?: boolean;
   /** Points set by hand that belong to a line are joined up. */
@@ -109,15 +117,15 @@ export const valueSide = (series: Series): Side => (series.kind === "bars" && se
 /** Whether a series can be read: bars only need the axis their values are on. */
 export const isReady = (series: Series, scales: Scales): boolean => (series.kind === "bars" ? scales[valueSide(series)].ok : scales.x.ok && scales.y.ok);
 
-/** The places on a line where X has certain values, also when the axes are tilted. */
-function pointsAtValues(path: Path, scale: Scale, values: readonly number[]): Point[] {
+/** The places on a line where X has certain values, also when the axes are tilted. Up to `slack` pixels beyond its ends the line keeps its last height. */
+function pointsAtValues(path: Path, scale: Scale, values: readonly number[], slack = 1.5): Point[] {
   const low = pathStart(path);
   const high = pathEnd(path);
   const partAt = (x: number) => scale.part({ x, y: heightAt(path, clamp(x, low, high)) ?? 0 });
   return values.flatMap((value) => {
     const wanted = scale.partOf(value);
     // The scale runs evenly from one end of the line to the other, but for the tilt.
-    let [a, b] = [low - 1.5, high + 1.5];
+    let [a, b] = [low - slack, high + slack];
     const rising = partAt(b) > partAt(a);
     if (wanted < Math.min(partAt(a), partAt(b)) || wanted > Math.max(partAt(a), partAt(b))) return [];
     for (let round = 0; round < 40 && b - a > 1e-4; round += 1) {
@@ -126,7 +134,7 @@ function pointsAtValues(path: Path, scale: Scale, values: readonly number[]): Po
       else b = middle;
     }
     const x = (a + b) / 2;
-    return pointsAt(path, [x]);
+    return pointsAt(path, [clamp(x, low - 1.5, high + 1.5)]).map(({ y }) => ({ x, y }));
   });
 }
 
@@ -142,7 +150,7 @@ export function handyStep(path: Path, scale: Scale): number {
 }
 
 /** Sets points along a traced line. Falls back to pixels while X has no scale. */
-export function samplePath(path: Path, spacing: Spacing, x: Scale | NoScale, through: number): Point[] {
+export function samplePath(path: Path, spacing: Spacing, x: Scale | NoScale, through: number, slack?: number): Point[] {
   if (spacing.by === "corners") return corners(path);
   if (spacing.by === "units" && x.ok) {
     if (x.log) {
@@ -154,15 +162,24 @@ export function samplePath(path: Path, spacing: Spacing, x: Scale | NoScale, thr
       return pointsAtValues(path, x, values);
     }
     const step = spacing.step > 0 ? spacing.step : handyStep(path, x);
-    const ends = [pathStart(path) - 1, pathEnd(path) + 1].map((at) => readValue(x, { x: at, y: heightAt(path, clamp(at, pathStart(path), pathEnd(path))) ?? 0 }));
+    const ends = [pathStart(path) - (slack ?? 1), pathEnd(path) + (slack ?? 1)].map((at) => readValue(x, { x: at, y: heightAt(path, clamp(at, pathStart(path), pathEnd(path))) ?? 0 }));
     const values = x.dates ? daysBetween(ends[0], ends[1], stepNear(step, pointSteps)) : multiples(ends[0], ends[1], step);
-    if (values.length) return pointsAtValues(path, x, values).sort((a, b) => a.x - b.x);
+    if (values.length) return pointsAtValues(path, x, values, slack).sort((a, b) => a.x - b.x);
   }
   return pointsEvery(path, spacing.by === "pixels" ? spacing.step : 12, through);
 }
 
+/** Whether some bars stand on others. On a page that is a little askew all of them stand on one line, though not at one height. */
+function areFloating({ bars, base, upright }: Bars): boolean {
+  const feet = bars.map(({ foot }) => (upright ? foot : { x: foot.y, y: foot.x }));
+  if (base !== null && feet.every(({ y }) => Math.abs(y - base) <= 6)) return false;
+  const line = polynomial(feet.map(({ x }) => x), feet.map(({ y }) => y), 1);
+  const [first, last] = [feet[0], feet[feet.length - 1]];
+  return !line || feet.length < 4 || feet.some(({ x, y }) => Math.abs(line.at(x) - y) > 2.5) || Math.abs(line.at(last.x) - line.at(first.x)) > 0.07 * Math.abs(last.x - first.x);
+}
+
 /** Turns found bars into the points of a series. Bars that stand where another series has bars take over their names. */
-export function barPoints(found: Bars, others: readonly Series[]): Pick<Series, "points" | "labels" | "lying" | "error" | "widths" | "base"> {
+export function barPoints(found: Bars, others: readonly Series[]): Pick<Series, "points" | "labels" | "lying" | "error" | "widths" | "base" | "floating"> {
   const points = found.bars.map((bar) => bar.end);
   const along = (point: Point) => (found.upright ? point.x : point.y);
   const gap = points.length > 1 ? Math.min(...points.slice(1).map((point, index) => Math.abs(along(point) - along(points[index])))) : 40;
@@ -174,7 +191,7 @@ export function barPoints(found: Bars, others: readonly Series[]): Pick<Series, 
     }
     return null;
   });
-  return { points, labels, lying: !found.upright, error: barError(found.softness), widths: found.bars.map((bar) => bar.width), base: found.base };
+  return { points, labels, lying: !found.upright, error: barError(found.softness), widths: found.bars.map((bar) => bar.width), base: found.base, ...(areFloating(found) ? { floating: true } : {}) };
 }
 
 /** Gives a bar a name. Bars of other series with the same place in the row follow. */

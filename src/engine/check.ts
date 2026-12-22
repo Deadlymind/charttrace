@@ -1,6 +1,6 @@
 // The fit check: how far the result lies from the drawing it was read from, and
 // how far off a single reading may be.
-import type { Path } from "./line";
+import type { Path } from "./path";
 import { polynomial } from "./squares";
 import { median, type Point } from "./types";
 

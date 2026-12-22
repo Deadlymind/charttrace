@@ -3,7 +3,7 @@ import { Maximize, Minus, Plus, SquareDashed } from "lucide-react";
 import { type PointerEvent, type Ref, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { Scales } from "@/engine/document";
 import type { Fit } from "@/engine/fit";
-import { heightAt } from "@/engine/line";
+import { heightAt } from "@/engine/path";
 import { clamp, type Point } from "@/engine/types";
 import { t } from "@/i18n";
 import { useLocale } from "@/use-locale";

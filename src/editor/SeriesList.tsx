@@ -1,16 +1,17 @@
 "use client";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2, TriangleAlert } from "lucide-react";
+import { doubtsOf } from "@/engine/doubts";
 import { plural, t } from "@/i18n";
 import { useLocale } from "@/use-locale";
 import { inkOf } from "./paint";
 import type { Editor } from "./useEditor";
 import { addSeries, changeSeries, mostSeries, removeSeries, type Work } from "./work";
-import { seriesName } from "./words";
+import { doubtText, seriesName } from "./words";
 
 /** All series of the chart. Clicks and settings belong to the one that is chosen here. */
 export function SeriesList({ editor, work }: { editor: Editor; work: Work }) {
   useLocale();
-  const { edit, activate, setSelected } = editor;
+  const { edit, activate, setSelected, setTab } = editor;
   const names = work.series.map(seriesName);
   const full = work.series.length >= mostSeries;
   return (
@@ -19,6 +20,7 @@ export function SeriesList({ editor, work }: { editor: Editor; work: Work }) {
         {work.series.map((series, index) => {
           const active = series.id === work.active;
           const twice = names.indexOf(names[index]) !== index;
+          const [doubt] = doubtsOf(series, work.axes);
           return (
             <li key={series.id} data-active={active || undefined}>
               <label className="series-pick">
@@ -37,6 +39,20 @@ export function SeriesList({ editor, work }: { editor: Editor; work: Work }) {
                 onFocus={() => activate(series.id)}
                 onChange={(event) => edit((now) => changeSeries(now, series.id, (one) => ({ ...one, name: event.target.value })), `name-${series.id}`)}
               />
+              {doubt && (
+                <button
+                  type="button"
+                  className="icon-button series-doubt"
+                  aria-label={t("Check {name}", { name: names[index] })}
+                  title={doubtText(doubt, series, work)}
+                  onClick={() => {
+                    activate(series.id);
+                    setTab("check");
+                  }}
+                >
+                  <TriangleAlert size={18} strokeWidth={2} aria-hidden="true" />
+                </button>
+              )}
               <span className="series-count">{plural(series.points.length, "{count} point", "{count} points")}</span>
               <button
                 type="button"

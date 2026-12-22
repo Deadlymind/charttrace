@@ -3,7 +3,7 @@ import { Crosshair, RefreshCw, ScanSearch } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { daysIn, pointSteps, stepNear } from "@/engine/dates";
 import { handyStep, type Scales, type Series, type Spacing } from "@/engine/document";
-import { type NoScale, readEnds, type Scale, tiltOf } from "@/engine/scale";
+import { type NoScale, otherReading, readEnds, readNumber, type Scale, tiltOf } from "@/engine/scale";
 import type { Point } from "@/engine/types";
 import { plural, t } from "@/i18n";
 import { NumberField } from "@/number-field";
@@ -86,6 +86,19 @@ function AxesOptions({ editor, work, scales }: Props) {
           </button>
         </div>
       </div>
+      {axes.values.map((value, index) => {
+        const other = otherReading(value);
+        return (
+          other && (
+            <div className="doubts" key={pinNames[index]}>
+              <p className="trouble">{t("{text} at {pin} counts as {number}.", { text: value, pin: pinNames[index], number: figure(readNumber(value)) })}</p>
+              <button type="button" className="button small" onClick={() => edit((now) => setValue(now, index, other))}>
+                {t("Take it as {number}", { number: other })}
+              </button>
+            </div>
+          )
+        );
+      })}
       {problems.length > 0 && (
         <ul className="trouble" data-waiting={waiting || undefined}>
           {problems.map((one) => (

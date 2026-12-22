@@ -1,16 +1,17 @@
 "use client";
-import { Crosshair, Plus } from "lucide-react";
+import { Check as Tick, Crosshair, Plus } from "lucide-react";
 import { useMemo } from "react";
 import { checkLine, type LineCheck } from "@/engine/check";
 import { type Scales, type Series, valueSide } from "@/engine/document";
+import { doubtsOf } from "@/engine/doubts";
 import type { Scale } from "@/engine/scale";
 import type { Point } from "@/engine/types";
 import { plural, t } from "@/i18n";
 import { useLocale } from "@/use-locale";
 import { Slider } from "./Options";
 import type { Editor } from "./useEditor";
-import { activeOf, type Work } from "./work";
-import { rough } from "./words";
+import { activeOf, changeSeries, type Work } from "./work";
+import { doubtText, rough } from "./words";
 
 const plot = { width: 340, height: 74 };
 
@@ -50,8 +51,22 @@ export function Check({ editor, work, scales, tracing, onTracing, onReveal }: Pr
   const check = useMemo(() => checkOf(series), [series]);
   const scale = scales[valueSide(series)];
   const place = series.points[Math.floor(series.points.length / 2)] ?? { x: work.picture.width / 2, y: work.picture.height / 2 };
+  const doubts = doubtsOf(series, work.axes);
   return (
     <div className="check">
+      {doubts.length > 0 && (
+        <div className="doubts">
+          <ul className="trouble">
+            {doubts.map((doubt) => (
+              <li key={doubt}>{doubtText(doubt, series, work)}</li>
+            ))}
+          </ul>
+          <button type="button" className="button small" onClick={() => editor.edit((now) => changeSeries(now, series.id, (one) => ({ ...one, checked: true })))}>
+            <Tick size={17} strokeWidth={2.1} aria-hidden="true" />
+            I have checked it
+          </button>
+        </div>
+      )}
       <Slider label={t("Tracing paper over the original")} value={Math.round(tracing * 100)} min={0} max={100} unit="%" onChange={(value) => onTracing(value / 100)} />
       <p className="quiet">The chart is drawn anew from the numbers. Where it covers the original, they are right.</p>
       {scale.ok ? (

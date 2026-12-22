@@ -108,6 +108,8 @@ function between(region: Region, upright: boolean, from: number, to: number): Re
 function offTheAxis(region: Region, upright: boolean, away: (x: number, y: number) => number): Region[] {
   const { low, near, far } = lanesOf(region, upright);
   const lengths = near.map((from, lane) => far[lane] - from);
+  // Nothing but a piece of the axis between two bars.
+  if (Math.max(...lengths) <= 3.5 && median(lengths.map((_, lane) => (upright ? away(low + lane, Math.floor((near[lane] + far[lane]) / 2)) : away(Math.floor((near[lane] + far[lane]) / 2), low + lane)))) >= 14) return [];
   const limit = Math.min(12, Math.max(...lengths) * 0.3);
   const thin = lengths.flatMap((length, lane) => (length <= limit ? [lane] : []));
   // Single thin lanes are the soft sides of a bar.
@@ -222,6 +224,27 @@ function endOf(pixels: Pixels, bar: Area, upright: boolean, way: 1 | -1, look: L
   return { at: median(lanes.map((lane) => lane.at)), soft: median(lanes.map((lane) => lane.soft)) };
 }
 
+/** As far from the ink as a pixel of the same bar is in a clean picture. */
+const closely = 28;
+
+/**
+ * Whether the bar under the click has one even colour. Then the picture is
+ * clean, and bars of a similar colour can be told from it.
+ */
+function asWhole(pixels: Pixels, seed: Point, ink: Rgb, area: Area, loose: number): boolean {
+  if (loose <= closely) return false;
+  const bar = regionsIn(area, matcher(pixels, ink, closely)).find((region) => containsPixel(region, Math.floor(seed.x), Math.floor(seed.y)));
+  if (!bar || widthOf(bar) < 5 || heightOf(bar) < 5 || fillOf(bar) < 0.98) return false;
+  let [sum, count] = [0, 0];
+  for (let y = bar.top + 1; y < bar.bottom - 1; y += 1) {
+    for (let x = bar.left + 1; x < bar.right - 1; x += 1) {
+      sum += difference(colourAt(pixels, x, y), ink);
+      count += 1;
+    }
+  }
+  return sum < count * 1.5;
+}
+
 /** All bars that have the colour under the click, from left to right or from top to bottom. */
 export function findBars(pixels: Pixels, seed: Point, { area, tolerance, upright: wanted }: BarsOptions): Bars | BarsProblem {
   const sx = Math.floor(seed.x);
@@ -230,7 +253,8 @@ export function findBars(pixels: Pixels, seed: Point, { area, tolerance, upright
   const ink = fillAt(pixels, seed, area);
   const paper = commonColour(pixels, area, Math.max(1, Math.round(Math.min(widthOf(area), heightOf(area)) / 300)), ink);
   const contrast = difference(ink, paper);
-  const look: Look = { ink, paper, tolerance: tolerance ?? Math.round(clamp(contrast * 0.36, 10, 90)) };
+  const loose = Math.round(clamp(contrast * 0.36, 10, 90));
+  const look: Look = { ink, paper, tolerance: tolerance ?? (asWhole(pixels, seed, ink, area, loose) ? closely : loose) };
   const matches = matcher(pixels, ink, look.tolerance);
   const regions = regionsIn(area, matches).filter((region) => widthOf(region) >= 2 && region.size >= 6);
   // The click may have hit a grid line or a letter on the bar: the closest pixel of its colour counts.

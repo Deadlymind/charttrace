@@ -14,6 +14,10 @@ export type Axes = {
   tilted: boolean;
   /** The frame of the chart, when it is known. Marks outside of it do not count. */
   frame: Area | null;
+  /** Into how many equal parts the printed words divide the way between the two pins of an axis. 0 when that is not known. */
+  parts?: readonly [x: number, y: number];
+  /** An axis with words instead of numbers. Its values count them, from 1 on. The list is what they say, as far as it was typed. */
+  names?: { side: Side; list: readonly string[] };
 };
 
 /** Why an axis cannot be used yet. */
@@ -49,6 +53,17 @@ export function readNumber(text: string): number {
   // One comma is a decimal comma, unless exactly three digits follow a short group: 1,200.
   const text2 = /^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(plain) ? plain.replace(/,/g, "") : /^[+-]?\d{1,3}(\.\d{3}){2,}(,\d+)?$/.test(plain) ? plain.replace(/\./g, "").replace(",", ".") : plain.replace(",", ".");
   return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text2) ? Number(text2) : Number.NaN;
+}
+
+/**
+ * What else a number may mean: 1.234 is a little more than one in English, and
+ * more than a thousand in German. Null when there is only one way to read it.
+ */
+export function otherReading(text: string): string | null {
+  const plain = latinDigits(text).trim();
+  if (!/^[+-]?[1-9]\d{0,2}[.,]\d{3}$/.test(plain)) return null;
+  const whole = plain.replace(/[.,]/, "");
+  return readNumber(plain) === Number(whole) ? plain.replace(",", ".") : whole;
 }
 
 /** Reads the values of an axis. As soon as one of them is a date, the other may be a plain year. */

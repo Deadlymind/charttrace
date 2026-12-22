@@ -1,6 +1,6 @@
 // Finds the dots of a scatter chart. The dot that was clicked shows what all
 // the others look like: filled, hollow, square or crossed.
-import { colourAt, cover, matcher, type Probe, probe } from "./colour";
+import { colourAt, cover, difference, matcher, type Probe, probe } from "./colour";
 import { containsPixel, fillOf, heightOf, type Region, regionsIn, widthOf } from "./regions";
 import { type Area, clamp, type Pixels, type Point } from "./types";
 
@@ -12,7 +12,11 @@ export type Dots = {
   /** How many of the points were pulled out of dots that touch each other. */
   parted: number;
   look: Probe;
+  /** What was seen that may be a dot, or none. */
+  doubts: DotsDoubt[];
 };
+/** `touching`: dots that lie on top of each other were told apart, or one is mostly hidden. `hollow`: the same with rings, which cannot be told apart. `key`: a dot with a word beside it was left out. */
+export type DotsDoubt = "touching" | "hollow" | "key";
 export type DotsProblem = "nothing" | "not-a-dot";
 
 /** The middle of a region, with its half-covered rim weighed in. */
@@ -85,6 +89,22 @@ export function part(region: Region, radius: number, single: number): Point[] {
   return points;
 }
 
+/** Whether a word is printed right beside a dot, as in the key of a chart. */
+function hasWord(pixels: Pixels, dot: Point, radius: number, area: Area, look: Probe): boolean {
+  const own = matcher(pixels, look.ink, clamp(look.contrast * 0.45, 14, 150));
+  const [from, to] = [Math.ceil(dot.x + radius + 2), Math.min(area.right, Math.ceil(dot.x + radius + 14 + 6 * radius))];
+  const [top, bottom] = [Math.max(area.top, Math.floor(dot.y - Math.max(5, radius))), Math.min(area.bottom, Math.ceil(dot.y + Math.max(5, radius)))];
+  let [letters, before] = [0, false];
+  for (let x = from; x < to; x += 1) {
+    let found = 0;
+    for (let y = top; y < bottom; y += 1) if (!own(x, y) && difference(colourAt(pixels, x, y), look.paper) > 110) found += 1;
+    const now = found > 1;
+    if (now && !before) letters += 1;
+    before = now;
+  }
+  return letters >= 4;
+}
+
 /** All dots that look like the one under the click. */
 export function findDots(pixels: Pixels, seed: Point, { area, tolerance }: DotsOptions): Dots | DotsProblem {
   const look = probe(pixels, seed, area);
@@ -106,19 +126,28 @@ export function findDots(pixels: Pixels, seed: Point, { area, tolerance }: DotsO
   const solid = fillOf(sample) > 0.6;
   const wide = (widthOf(sample) + heightOf(sample)) / 2;
   const radius = solid ? Math.sqrt(usual / Math.PI) : wide / 2;
-  const points: Point[] = [];
-  let parted = 0;
+  const found: Point[] = [];
+  let [parted, unsure, lost] = [0, 0, 0];
   for (const region of regions) {
     // Dust, or a dot that is mostly hidden.
-    if (region.size < usual * 0.42) continue;
-    const big = region.size > usual * 1.5 || widthOf(region) > wide * 1.38 || heightOf(region) > wide * 1.38;
-    if (!big) points.push(centreOf(pixels, region, look));
-    else if (solid && region.size < usual * 60) {
-      const several = part(region, radius, usual);
-      points.push(...several);
-      parted += several.length;
+    if (region.size < usual * 0.42) {
+      if (solid && usual > 20 && region.size > usual * 0.15) unsure += 1;
+      continue;
     }
+    const big = region.size > usual * 1.5 || widthOf(region) > wide * 1.38 || heightOf(region) > wide * 1.38;
+    if (!big) {
+      // Something else lies over a part of it.
+      if (solid && usual > 20 && region.size < usual * 0.8) unsure += 1;
+      found.push(centreOf(pixels, region, look));
+    } else if (solid && region.size < usual * 60) {
+      const several = part(region, radius, usual);
+      found.push(...several);
+      parted += several.length;
+    } else if (!solid && region.size < usual * 12) lost += 1;
   }
-  points.sort((a, b) => a.x - b.x || a.y - b.y);
-  return points.length ? { points, radius, parted, look } : "nothing";
+  // One dot with a word beside it explains the colour. Several of them have names, and are part of the chart.
+  const keys = found.length > 3 ? found.filter((dot) => hasWord(pixels, dot, radius, area, look)) : [];
+  const points = found.filter((dot) => keys.length !== 1 || dot !== keys[0]).sort((a, b) => a.x - b.x || a.y - b.y);
+  const doubts: DotsDoubt[] = [...(lost ? (["hollow"] as const) : unsure || parted > points.length * 0.25 ? (["touching"] as const) : []), ...(keys.length === 1 ? (["key"] as const) : [])];
+  return points.length ? { points, radius, parted, look, doubts } : "nothing";
 }

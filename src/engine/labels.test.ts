@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { drawBox, sheet } from "./drawing";
-import { findAxes } from "./frame";
-import { findLaw, readNumbers } from "./labels";
+import { findAxes, greyOf } from "./frame";
+import { findLaw, readLabels } from "./labels";
 import { type Glyph, glyphCells, numbersIn, readWord, signsOf } from "./signs";
 import { suggestAxes } from "./suggest";
 import type { Pixels, Rgb } from "./types";
@@ -47,13 +47,14 @@ function chart(x: string[], y: string[]): Pixels {
 const read = (pixels: Pixels) => {
   const axes = findAxes(pixels);
   if (!axes) throw Error("no axes");
-  return readNumbers(pixels, axes, glyphs);
+  const page = { grey: greyOf(pixels), width: pixels.width, height: pixels.height };
+  return { x: readLabels(page, axes, glyphs, "x"), y: readLabels(page, axes, glyphs, "y") };
 };
 
 test("reads the numbers on both axes", () => {
   const { x, y } = read(chart(["1890", "1895", "1900", "1905", "1910"], ["-20", "0", "20", "40", "60"]));
-  expect(x).toMatchObject({ from: "1890", to: "1910", log: false, agree: 5, legible: 5, far: false });
-  expect(y).toMatchObject({ from: "-20", to: "60", log: false, agree: 5, legible: 5, far: false });
+  expect(x).toMatchObject({ from: "1890", to: "1910", log: false, agree: 5, words: 5, far: false });
+  expect(y).toMatchObject({ from: "-20", to: "60", log: false, agree: 5, words: 5, far: false });
 });
 
 test("reads decimals, and notices a logarithmic axis", () => {
@@ -64,7 +65,7 @@ test("reads decimals, and notices a logarithmic axis", () => {
 
 test("a number that does not fit the others is left out", () => {
   const { x } = read(chart(["1", "2", "3", "4", "8"], ["0", "1", "2"]));
-  expect(x).toMatchObject({ from: "1", to: "4", agree: 4, legible: 5 });
+  expect(x).toMatchObject({ from: "1", to: "4", agree: 4, words: 5 });
   expect(x?.at.map(Math.round)).toEqual([100, 640]);
 });
 
@@ -126,6 +127,8 @@ test("the pins stand where a number is printed, not at the edge of the box", () 
 });
 
 test("numbers that follow no scale are left to the visitor", () => {
-  expect(read(chart(["7", "2", "9", "1", "4"], ["0", "1", "2"])).x).toBeNull();
+  // The pins still stand at the first and the last of them, but nothing is typed in.
+  const { x } = read(chart(["7", "2", "9", "1", "4"], ["0", "1", "2"]));
+  expect(x).toMatchObject({ from: "", to: "" });
   expect(findLaw([])).toBeNull();
 });

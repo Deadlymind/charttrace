@@ -1,5 +1,6 @@
 // Words that several parts of the editor share.
 import type { Kind, Series } from "@/engine/document";
+import { type Doubt, doubtsOf, namesAlong } from "@/engine/doubts";
 import { writeDay } from "@/engine/dates";
 import type { NoScale, Scale, ScaleProblem } from "@/engine/scale";
 import type { Side } from "@/engine/types";
@@ -28,6 +29,31 @@ export function axisProblem(side: Side, problem: ScaleProblem): string {
     range: t("The values at {a} and {b} are too far apart.", { a, b }),
     dates: t("An axis with dates cannot be logarithmic."),
   }[problem];
+}
+
+/** What the reader is not sure of, and what to compare with the picture. */
+export function doubtText(doubt: Doubt, series: Series, { axes }: Work): string {
+  return {
+    early: t("The line may go on beyond the last point. Compare its ends with the picture."),
+    hidden: t("A part of this line lies behind something else. Compare that part with the picture."),
+    upper: t("This area lies on top of another one. Its upper edge was read, which is the sum of both."),
+    floating: t("Some of these bars stand on others. The values say where each bar ends, not how long it is."),
+    count: t("Names on the axis: {names}. Bars found: {bars}. A bar of zero has no ink, and a key can look like a bar.", { names: namesAlong(axes, series.lying ? "y" : "x"), bars: series.points.length }),
+    gap: t("There is a gap in the row of bars. A bar of zero has no ink: add it by hand."),
+    ground: t("These bars do not start at zero. Compare their ends with the picture."),
+    touching: t("Some dots touch or cover each other. Count them in the picture."),
+    hollow: t("Rings that touch each other cannot be told apart. Count them in the picture."),
+    key: t("A dot with a word beside it was left out, because it looks like the key of the chart."),
+  }[doubt];
+}
+
+/** The first series that somebody should look at again, with the reason. */
+export function firstDoubt(work: Work): { id: string; name: string; text: string } | null {
+  for (const [index, series] of work.series.entries()) {
+    const [doubt] = doubtsOf(series, work.axes);
+    if (doubt) return { id: series.id, name: seriesName(series, index), text: doubtText(doubt, series, work) };
+  }
+  return null;
 }
 
 /** A value for people: no more digits than it has, and a real minus sign. */

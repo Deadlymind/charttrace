@@ -106,6 +106,76 @@ async function officeChart(page: Page, kind: "png" | "jpeg") {
   return { name: `shares.${kind}`, mimeType: `image/${kind}`, buffer: Buffer.from(data, "base64") };
 }
 
+/** Columns as a spreadsheet draws them: three series side by side, names below, and a year in which one of them is zero. */
+const regions = { "#4472c4": [40, 25, 0, 35, 45], "#ed7d31": [22, 34, 18, 41, 12], "#a5a5a5": [31, 12, 27, 20, 38] };
+async function columnChart(page: Page) {
+  const data = await page.evaluate((regions) => {
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [640, 340];
+    const pen = canvas.getContext("2d");
+    if (!pen) throw Error("no canvas");
+    pen.fillStyle = "white";
+    pen.fillRect(0, 0, 640, 340);
+    pen.font = "12px Arial, sans-serif";
+    pen.textBaseline = "middle";
+    for (let value = 0; value <= 50; value += 10) {
+      pen.fillStyle = "#d9d9d9";
+      pen.fillRect(60, 280 - value * 5, 550, 1);
+      pen.fillStyle = "#595959";
+      pen.textAlign = "right";
+      pen.fillText(String(value), 50, 281 - value * 5);
+    }
+    pen.textAlign = "center";
+    ["North", "South", "West", "East", "Centre"].forEach((name, index) => {
+      pen.fillText(name, 115 + index * 110, 297);
+    });
+    Object.entries(regions).forEach(([colour, values], series) => {
+      pen.fillStyle = colour;
+      values.forEach((value, index) => {
+        if (value) pen.fillRect(115 + index * 110 - 39 + series * 27, 280 - value * 5, 24, value * 5);
+      });
+    });
+    return canvas.toDataURL("image/png").split(",")[1];
+  }, regions);
+  return { name: "regions.png", mimeType: "image/png", buffer: Buffer.from(data, "base64") };
+}
+
+/** Reads two of the three series, one of them with a missing column, and settles the doubt about it. */
+async function readColumns(page: Page, press: (x: number, y: number) => Promise<void>, picture: string) {
+  await openEditor(page);
+  await page.locator("input[type=file]").setInputFiles(await columnChart(page));
+  // The five names are counted. They are no numbers that a value could be read from.
+  await expect(note(page)).toContainText("counted from 1 to 5", { timeout: 20_000 });
+  await expect(page.getByRole("textbox", { name: "Value at Y₂" })).toHaveValue("50");
+  await page.getByRole("radio", { name: "Bars" }).check();
+  const pressAt = async (x: number, y: number) => {
+    const box = await page.locator(".sheet").boundingBox();
+    if (!box) throw Error("no picture");
+    await press(box.x + (x * box.width) / 640, box.y + (y * box.height) / 340);
+  };
+  const doubt = page.locator(".export-doubt");
+  // Grey is close to the colour of the axis, which is no bar.
+  await pressAt(142, 230);
+  await expect(note(page)).toContainText("Measured 5 bars.");
+  await expect(doubt).toHaveCount(0);
+  await pressAt(88, 230);
+  await expect(note(page)).toHaveAttribute("data-tone", "doubt");
+  await expect(note(page)).toContainText("Read 4 points. Names on the axis: 5. Bars found: 4.");
+  await expect(doubt).toContainText("Bars found: 4.");
+  await settle(page);
+  await shoot(page, picture);
+  // What was said goes with the step that it was about.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(note(page)).not.toContainText("Bars found");
+  await expect(doubt).toHaveCount(0);
+  await page.getByRole("button", { name: "Redo" }).click();
+  await doubt.getByRole("button", { name: "Check" }).click();
+  await page.getByRole("button", { name: "I have checked it" }).click();
+  await expect(doubt).toHaveCount(0);
+  const lines = (await textOf(await saved(page, "Save CSV"))).trim().split("\r\n");
+  near(lines.slice(1).map((line) => Number(line.split(",").at(-1))), [...regions["#a5a5a5"], 40, 25, 35, 45], 0.2);
+}
+
 test.describe("home", () => {
   test("the loupe reads the print and hands the points to the editor", async ({ page }) => {
     await page.setViewportSize(sizes.desktop);
@@ -389,6 +459,11 @@ test.describe("editor", () => {
       const years = points.filter(({ x }: { x: number }) => Number.isInteger(x));
       near(years.map(({ y }: { y: number }) => y), shares, 0.35);
     }
+  });
+
+  test("reads the columns of a spreadsheet, and says that one is missing until somebody has looked", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await readColumns(page, (x, y) => page.mouse.click(x, y), "charttrace-doubt");
   });
 
   test("finds the axes of every sample and reads the numbers beside them", async ({ page }) => {
@@ -690,6 +765,10 @@ test.describe("on a phone", () => {
     expect(await covers(page, ".k-toast", ".export")).toBe(false);
     await shoot(page, "charttrace-phone-saved");
     expect(problems).toEqual([]);
+  });
+
+  test("a doubt about the columns of a spreadsheet can be read and settled", async ({ page }) => {
+    await readColumns(page, (x, y) => page.touchscreen.tap(x, y), "charttrace-phone-doubt");
   });
 
   test("the first screen has its size before the scripts arrive", async ({ browser, baseURL }) => {

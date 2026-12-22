@@ -2,8 +2,8 @@
 // tick marks, also on a page that lies a little askew.
 import { type Area, clamp, median, type Pixels, type Point } from "./types";
 
-/** A long straight line. `at` is its position half way through the picture, `from` and `to` are its ends. */
-type Line = { at: number; from: number; to: number; strength: number };
+/** A long straight line. `at` is its position half way through the picture, `from` and `to` are its ends, `first` and `last` how far it may go on behind something large. */
+type Line = { at: number; from: number; to: number; first: number; last: number; strength: number };
 /** The picture seen in one direction: `length` along the lines, `breadth` across them. */
 type View = { grey: Uint8Array; paper: number; length: number; breadth: number; along: number; across: number; reach: number };
 
@@ -15,9 +15,19 @@ export type FoundAxes = {
   marks: { x: Point[]; y: Point[] };
   /** How far the page is turned, in degrees clockwise. */
   tilt: number;
+  /** The frame on the page before it was turned: see `straightened`. */
+  box: Area;
+  /** There is only one long line. How far the chart reaches away from it is a guess. */
+  guessed: boolean;
 };
 
-function greyOf({ data, width, height }: Pixels): Uint8Array {
+/** Turns a place around the top left corner of the picture, so that lines on a tilted page run straight. */
+export function straightened({ x, y }: Point, tilt: number): Point {
+  const [cos, sin] = [Math.cos((tilt * Math.PI) / 180), Math.sin((tilt * Math.PI) / 180)];
+  return { x: x * cos + y * sin, y: y * cos - x * sin };
+}
+
+export function greyOf({ data, width, height }: Pixels): Uint8Array {
   const grey = new Uint8Array(width * height);
   for (let at = 0, from = 0; at < grey.length; at += 1, from += 4) grey[at] = (data[from] * 77 + data[from + 1] * 150 + data[from + 2] * 29) >> 8;
   return grey;
@@ -25,22 +35,33 @@ function greyOf({ data, width, height }: Pixels): Uint8Array {
 
 /**
  * How much a pixel looks like part of a thin line: it differs from the pixels
- * on both sides of the line, in the same direction. The edge of a bar does not.
+ * on both sides of the line, in the same direction. The edge of a bar does not,
+ * and the gap between two bars is paper that shows between them.
  */
-function thin({ grey, along, across, breadth, reach }: View, a: number, c: number): number {
+function thin({ grey, paper, along, across, breadth, reach }: View, a: number, c: number): number {
   if (c < reach || c >= breadth - reach) return 0;
   const at = a * along + c * across;
-  const one = grey[at] - grey[at - reach * across];
-  const two = grey[at] - grey[at + reach * across];
+  const [before, after] = [grey[at - reach * across], grey[at + reach * across]];
+  const one = grey[at] - before;
+  const two = grey[at] - after;
   if (one > 0 !== two > 0) return 0;
+  const least = Math.min(Math.abs(before - paper), Math.abs(after - paper));
+  if (least > 24 && Math.abs(grey[at] - paper) < least) return 0;
   return Math.abs(one) < Math.abs(two) ? one : two;
 }
 
-/** Whether a line at this place would be hidden behind something large, such as a bar. */
-function hidden({ grey, paper, along, across, breadth, reach }: View, a: number, c: number): boolean {
-  if (c < reach || c >= breadth - reach) return false;
-  const at = a * along + c * across;
-  return Math.abs(grey[at] - paper) > 20 && Math.abs(grey[at - reach * across] - paper) > 20 && Math.abs(grey[at + reach * across] - paper) > 20;
+/** How far the shade of a place is from the paper. */
+const inkAt = ({ grey, paper, along, across, breadth }: View, a: number, c: number): number => (c < 0 || c >= breadth ? 0 : Math.abs(grey[a * along + c * across] - paper));
+
+/** Whether a place lies in something large, such as a bar or an area, or at its edge. Signs are not that thick. */
+const buried = (view: View, a: number, c: number): boolean => inkAt(view, a, c) > 20 && [-1, 1].some((way) => [1, 2, 3].every((far) => inkAt(view, a, c + way * far * view.reach) > 40));
+
+/** Whether a line at this place would be hidden behind something, or runs along the foot of something large. */
+function hidden(view: View, a: number, c: number): boolean {
+  const { breadth, reach } = view;
+  if (c < reach || c >= breadth - reach || inkAt(view, a, c) <= 20) return false;
+  const least = Math.min(inkAt(view, a, c - reach), inkAt(view, a, c + reach));
+  return least > 20 || (least < 6 && buried(view, a, c));
 }
 
 /** Whether there is nothing but paper here and on both sides. */
@@ -82,9 +103,10 @@ function longLines(view: View): { lines: Line[]; slope: number; faint: number } 
   const most = Math.ceil(length * 0.053);
   const sharpness = (shift: number) => {
     let total = 0;
-    for (let c = most; c < breadth - most; c += 1) {
+    // From edge to edge: the axis of a wide chart lies close to the edge of the picture.
+    for (let c = 0; c < breadth; c += 1) {
       let sum = 0;
-      for (let block = 0; block < blocks; block += 1) sum += clamp(profile[block][c + Math.round(((block - middle) / blocks) * shift)], -60, 60);
+      for (let block = 0; block < blocks; block += 1) sum += clamp(profile[block][c + Math.round(((block - middle) / blocks) * shift)] ?? 0, -60, 60);
       total += sum * sum;
     }
     return total;
@@ -108,7 +130,7 @@ function longLines(view: View): { lines: Line[]; slope: number; faint: number } 
     for (const near of [at, at - 1, at + 1]) strongest = Math.max(strongest, Math.abs(profile[block][near] ?? 0));
     return strongest;
   };
-  const lines: Line[] = [];
+  const lines: Omit<Line, "first" | "last">[] = [];
   for (let c = 0; c < breadth; c += 1) {
     // The longest stretch of blocks that hold a piece of the line. Two blocks may be missing in between, and any number behind bars.
     let [from, to, strength] = [0, 0, 0];
@@ -127,7 +149,8 @@ function longLines(view: View): { lines: Line[]; slope: number; faint: number } 
         continue;
       }
       if (start < 0) [start, seen] = [block, []];
-      seen.push(here);
+      // Behind bars it shows only here and there. That does not make it a paler line.
+      seen.push(here / Math.max(0.3, 1 - (covered[block][placeIn(block, c)] ?? 0)));
       last = block;
       missed = 0;
     }
@@ -179,7 +202,7 @@ function longLines(view: View): { lines: Line[]; slope: number; faint: number } 
     // The ends, to the pixel: from the middle outwards until the ink stops for good.
     const spread = noise > 0.25 ? 3 : 1;
     const long = Math.max(24, length * 0.05);
-    const end = (from: number, way: 1 | -1) => {
+    const end = (from: number, way: 1 | -1): { stop: number; far: number } => {
       /** Stretches of ink on the way out, each with the hole before it. */
       const pieces = [{ start: from, stop: from, hole: 0 }];
       let hole = 0;
@@ -209,11 +232,18 @@ function longLines(view: View): { lines: Line[]; slope: number; faint: number } 
         last = next;
       }
       const { stop } = pieces[last];
+      // Behind an area it may go on as far as the area does.
+      let far = stop;
+      for (let a = stop + way, bare = 0; a >= 0 && a < length && bare <= 3; a += way) {
+        if (buried(view, a, placeAt(a))) [far, bare] = [a, 0];
+        else if (empty(view, a, placeAt(a))) bare += 1;
+      }
       // The average over a few pixels reaches one pixel too far.
-      return stop === from ? stop : stop - way;
+      return { stop: stop === from ? stop : stop - way, far };
     };
     const inside = Math.round((line.from + line.to) / 2);
-    return [{ ...line, at: moment / weight, from: end(inside, -1), to: end(inside, 1) + 1 }];
+    const [low, high] = [end(inside, -1), end(inside, 1)];
+    return [{ ...line, at: moment / weight, from: low.stop, to: high.stop + 1, first: Math.min(low.stop, low.far), last: Math.max(high.stop, high.far) + 1 }];
   });
   // With the lines known, the slope can be measured between pixels: every line counts, block by block.
   let [up, down] = [0, 0];
@@ -289,7 +319,8 @@ function trimmed(view: View, line: Line, slope: number): Line {
     while (!isEven(edge(step))) step += 1;
     return step;
   };
-  return { ...line, from: line.from + cut((step) => first + step, (step) => first + step), to: line.to - cut((step) => last - step - size, (step) => last - step - 1) };
+  const [less, more] = [cut((step) => first + step, (step) => first + step), cut((step) => last - step - size, (step) => last - step - 1)];
+  return { ...line, from: line.from + less, to: line.to - more, first: less ? line.from + less : line.first, last: more ? line.to - more : line.last };
 }
 
 /**
@@ -386,11 +417,27 @@ export function findAxes(pixels: Pixels): FoundAxes | null {
   const nearY = Math.max(6, height * 0.025);
   const rows = inner(across.lines, height, width).map((line) => trimmed(lying, line, across.slope));
   const columns = inner(down.lines, width, height).map((line) => trimmed(standing, line, down.slope));
-  // On a turned page the ends of parallel lines move along with the other direction.
+  // On a turned page the ends of parallel lines move along with the other direction. An end that lies behind an area can be anywhere there.
   const alike = (a: Line, b: Line, near: number, skew: number) => {
     const moved = (a.at - b.at) * skew;
-    return Math.abs(a.from - b.from - moved) <= near && Math.abs(a.to - b.to - moved) <= near;
+    return a.first - b.from - moved <= near && b.first - a.from + moved <= near && b.to - a.last + moved <= near && a.to - b.last - moved <= near;
   };
+
+  /**
+   * The grid that a line belongs to: lines of the same length at even
+   * distances. A rule under the title may be as long, but it has another shade.
+   */
+  const gridOf = (line: Line, all: Line[], near: number, skew: number): Line[] => {
+    const same = all.filter((other) => alike(other, line, near, skew));
+    const usual = median(same.filter((other) => other !== line).map((other) => other.strength));
+    const shades = same.filter((other) => other === line || (other.strength < usual * 2.2 && other.strength > usual * 0.45));
+    const places = regular(shades.map((other) => other.at).sort((a, b) => a - b));
+    return shades.filter((other) => places.includes(other.at));
+  };
+  const rungs = new Map(rows.map((row) => [row, gridOf(row, rows, nearX, down.slope)]));
+  const posts = new Map(columns.map((column) => [column, gridOf(column, columns, nearY, across.slope)]));
+  /** Whether a grid goes on beyond the ends of a line. That line is then the side of a bar, and no axis. */
+  const goesOn = (grid: Line[], line: Line, near: number) => grid.some((other) => other.at < line.from - near || other.at > line.to + near);
 
   type Candidate = { x: Line; y: Line; rows: Line[]; columns: Line[]; score: number };
   const candidates: Candidate[] = [];
@@ -400,6 +447,7 @@ export function findAxes(pixels: Pixels): FoundAxes | null {
       const cx = y.at + (x.at - height / 2) * down.slope;
       const cy = x.at + (y.at - width / 2) * across.slope;
       if (cx < x.from - nearX || cx > x.to + nearX || cy < y.from - nearY || cy > y.to + nearY) continue;
+      if (goesOn(rungs.get(x) ?? [], y, nearY) || goesOn(posts.get(y) ?? [], x, nearX)) continue;
       const own = rows.filter((row) => alike(row, x, nearX, down.slope) && row.at >= y.from - nearY && row.at <= y.to + nearY);
       const other = columns.filter((column) => alike(column, y, nearY, across.slope) && column.at >= x.from - nearX && column.at <= x.to + nearX);
       const foot = Math.abs(cy - y.to) <= nearY;
@@ -434,23 +482,36 @@ export function findAxes(pixels: Pixels): FoundAxes | null {
   });
   measured.sort((a, b) => b.score - a.score);
   let found = measured[0];
+  let guessed = false;
   if (!found) {
     // Many charts only have lines in one direction. Their ends mark the other one.
-    const flat = rows.length >= columns.length;
-    const lines = flat ? rows : columns;
-    if (!lines.length) return null;
-    const group = lines.map((line) => lines.filter((other) => alike(line, other, flat ? nearX : nearY, flat ? down.slope : across.slope))).reduce((most, one) => (one.length > most.length ? one : most));
+    const largest = (all: Line[], near: number, skew: number) =>
+      all.map((line) => ((grid) => (grid.length > 2 ? grid : all.filter((other) => alike(line, other, near, skew))))(gridOf(line, all, near, skew))).reduce((most, one) => (one.length > most.length ? one : most), []);
+    const [lyingLines, standingLines] = [largest(rows, nearX, down.slope), largest(columns, nearY, across.slope)];
+    const seen = (group: Line[], room: number) => group.reduce((sum, line) => sum + line.to - line.from, 0) / room;
+    const flat = seen(lyingLines, width) >= seen(standingLines, height);
+    const group = flat ? lyingLines : standingLines;
+    if (!group.length) return null;
     const places = group.map((line) => line.at).sort((a, b) => a - b);
-    const from = median(group.map((line) => line.from));
-    const to = median(group.map((line) => line.to));
+    // The ends that can be seen best: those that nothing lies in front of.
+    const open = (pick: (line: Line) => number, far: (line: Line) => number) => {
+      const free = group.filter((line) => Math.abs(pick(line) - far(line)) <= 3);
+      return median((free.length ? free : group).map(free.length ? pick : far));
+    };
+    const from = open((line) => line.from, (line) => line.first);
+    const to = open((line) => line.to, (line) => line.last);
     const single = places.length < 2;
-    const box = { at: flat ? from : to, from: single ? (flat ? height * 0.08 : from) : places[0], to: places[places.length - 1], strength: 0 };
-    const axis: Line = { at: flat ? places[places.length - 1] : places[0], from, to, strength: 0 };
+    guessed = single;
+    const lineOf = (at: number, start: number, stop: number): Line => ({ at, from: start, to: stop, first: start, last: stop, strength: 0 });
+    // Lines are measured in the middle of the picture. On a turned page they are higher or lower at the axis.
+    const crossings = places.map((at) => at + (flat ? (from - width / 2) * across.slope : (to - height / 2) * down.slope));
+    const box = lineOf(flat ? from : to, single ? (flat ? height * 0.08 : from) : crossings[0], crossings[crossings.length - 1]);
+    const axis = lineOf(flat ? places[places.length - 1] : places[0], from, to);
     const view = flat ? lying : standing;
     const { slope, faint } = flat ? across : down;
     const ticks = regular(tickMarks(view, axis, slope, faint, flat ? 1 : -1));
     const marks = ticks.length ? ticks : [from, to];
-    const own = single ? [box.from, box.to] : places;
+    const own = single ? [box.from, box.to] : crossings;
     found = flat ? { x: axis, y: { ...box, at: from }, rows: group, columns: [], score: 0, marks: { x: marks, y: own } } : { x: { ...box, at: to }, y: axis, rows: [], columns: group, score: 0, marks: { x: own, y: marks } };
   }
   const slopeX = across.slope;
@@ -459,13 +520,16 @@ export function findAxes(pixels: Pixels): FoundAxes | null {
   const onY = (y: number): Point => ({ x: found.y.at + (y - height / 2) * slopeY, y });
   const marks = { x: found.marks.x.map(onX), y: found.marks.y.map(onY).reverse() };
   const box = [...marks.x, ...marks.y, onX(found.x.from), onX(found.x.to), onY(found.y.from), onY(found.y.to)];
-  const frame = {
-    left: Math.floor(Math.min(...box.map((point) => point.x))),
-    top: Math.floor(Math.min(...box.map((point) => point.y))),
-    right: Math.ceil(Math.max(...box.map((point) => point.x))),
-    bottom: Math.ceil(Math.max(...box.map((point) => point.y))),
-  };
+  // On a turned page the fourth corner reaches further than the other three.
+  const [foot, head, wide] = [onX(found.x.from), onY(found.y.from), onX(found.x.to)];
+  if (Math.abs(slopeX) > 0.002) box.push({ x: head.x + wide.x - foot.x, y: head.y + wide.y - foot.y });
+  // Bars may hide the end of the axis. The rest of the grid shows how far it goes.
+  if (found.rows.length > 2) box.push(onX(median(found.rows.map((row) => row.to))));
+  if (found.columns.length > 2) box.push(onY(median(found.columns.map((column) => column.from))));
+  const around = (points: Point[]): Area => ({ left: Math.min(...points.map(({ x }) => x)), top: Math.min(...points.map(({ y }) => y)), right: Math.max(...points.map(({ x }) => x)), bottom: Math.max(...points.map(({ y }) => y)) });
+  const outer = around(box);
+  const frame = { left: Math.floor(outer.left), top: Math.floor(outer.top), right: Math.ceil(outer.right), bottom: Math.ceil(outer.bottom) };
   if (frame.right - frame.left < 20 || frame.bottom - frame.top < 20) return null;
   const tilt = (Math.atan(rows.length ? slopeX : -slopeY) * 180) / Math.PI;
-  return { frame, pins: [marks.x[0], marks.x[marks.x.length - 1], marks.y[0], marks.y[marks.y.length - 1]], marks, tilt };
+  return { frame, pins: [marks.x[0], marks.x[marks.x.length - 1], marks.y[0], marks.y[marks.y.length - 1]], marks, tilt, box: around(box.map((point) => straightened(point, tilt))), guessed };
 }

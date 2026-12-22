@@ -7,7 +7,7 @@ import { useLocale } from "@/use-locale";
 import { mimeTypes, obstacle, tableOf } from "./exporting";
 import type { Look } from "./useEditor";
 import type { Work } from "./work";
-import { titleOf } from "./words";
+import { firstDoubt, titleOf } from "./words";
 
 const formats: readonly Format[] = ["csv", "tsv", "json"];
 const layouts: readonly Layout[] = ["rows", "columns"];
@@ -21,13 +21,16 @@ type Props = {
   onLook: (look: Look) => void;
   onSave: () => void;
   onCopy: () => void;
+  /** Shows what is not certain about a series. */
+  onCheck: (id: string) => void;
 };
 
 /** The way out: always at the foot of the panel. */
-export function Export({ work, look, compact, onLook, onSave, onCopy }: Props) {
+export function Export({ work, look, compact, onLook, onSave, onCopy, onCheck }: Props) {
   useLocale();
   const { format, layout } = look;
   const stop = obstacle(work);
+  const doubt = stop ? null : firstDoubt(work);
   const several = work.series.filter((one) => one.points.length).length > 1;
   const layoutName = (one: Layout) => (one === "rows" ? t("One row for each point") : t("One column for each series"));
   return (
@@ -75,9 +78,10 @@ export function Export({ work, look, compact, onLook, onSave, onCopy }: Props) {
           </div>
         </>
       )}
-      <button type="button" className="button save" disabled={stop !== null} aria-describedby={stop ? "export-stop" : undefined} onClick={onSave}>
+      <button type="button" className="button save" disabled={stop !== null} aria-describedby={stop || doubt ? "export-stop" : undefined} aria-label={compact ? t(saveWords[format]) : undefined} onClick={onSave}>
         <Download size={19} strokeWidth={2} aria-hidden="true" />
-        {saveWords[format]}
+        {/* Three symbols and a long word do not fit next to each other on a phone. */}
+        {compact ? "Save" : saveWords[format]}
       </button>
       <button type="button" className="button copy" disabled={stop !== null} onClick={onCopy}>
         <Copy size={18} strokeWidth={1.9} aria-hidden="true" />
@@ -89,6 +93,18 @@ export function Export({ work, look, compact, onLook, onSave, onCopy }: Props) {
         className="button send"
         disabled={stop !== null}
       />
+      {doubt && (
+        <p id="export-stop" className="export-stop export-doubt">
+          <span>
+            <b data-user-content="">{doubt.name}</b>
+            {": "}
+            {doubt.text}
+          </span>
+          <button type="button" onClick={() => onCheck(doubt.id)}>
+            Check
+          </button>
+        </p>
+      )}
       {stop && (
         <p id="export-stop" className="export-stop">
           {stop === "points" ? t("There are no points to save yet.") : t("The points have no values yet. Set the axes first.")}

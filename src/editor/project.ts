@@ -2,7 +2,8 @@
 // is read from a file is checked piece by piece, because files can be broken,
 // old, or something else altogether.
 import type { Digits, Kind, Series, Spacing } from "@/engine/document";
-import type { Path } from "@/engine/line";
+import type { DotsDoubt } from "@/engine/dots";
+import type { LineDoubt, Path } from "@/engine/path";
 import type { Axes } from "@/engine/scale";
 import type { Point, Rgb } from "@/engine/types";
 import type { Format, Layout } from "@/engine/table";
@@ -35,7 +36,7 @@ export function writeProject(work: Work, look: { format: Format; layout: Layout 
     title: work.title,
     picture: { name, width, height, ...("print" in source ? { print: source.print } : { type: source.file.type, bytes }) },
     axes: { ...work.axes, pins: work.axes.pins.map((pin) => pin && spot(pin)) },
-    series: work.series.map(({ points, seed, path, ...rest }) => ({ ...rest, points: points.map(spot), seed: seed && spot(seed), path: path && { ...path, centres: path.centres.map(short), bends: path.bends.map(spot) } })),
+    series: work.series.map(({ points, seed, path, ...rest }) => ({ ...rest, points: points.map(spot), seed: seed && spot(seed), path: path && { ...path, centres: path.centres.map(short), bends: path.bends.map(spot), marks: path.marks?.map(spot) } })),
     active: work.active,
     digits: work.digits,
     ...look,
@@ -84,7 +85,10 @@ function pathOf(value: unknown): Path {
   const centres = list(one.centres, 20_000).map((height) => number(height));
   need(centres.length > 0);
   const bends = list(one.bends, centres.length).map(point);
-  return { left: number(one.left), centres, bends, thickness: number(one.thickness, 0), ink: rgb(one.ink), paper: rgb(one.paper), tolerance: number(one.tolerance, 0, 500) };
+  const marks = maybe(one.marks, (value) => list(value, centres.length + 2).map(point));
+  const field = maybe(one.field, (value) => oneOf(value, ["ground", "stacked"] as const));
+  const doubts = maybe(one.doubts, (value) => list(value, 9).map((part) => oneOf<LineDoubt>(part, ["early", "hidden"])));
+  return { left: number(one.left), centres, bends, thickness: number(one.thickness, 0), ink: rgb(one.ink), paper: rgb(one.paper), tolerance: number(one.tolerance, 0, 500), ...(marks && { marks }), ...(field && { field }), ...(doubts && { doubts }) };
 }
 
 function spacingOf(value: unknown): Spacing {
@@ -128,6 +132,9 @@ function seriesOf(value: unknown): Series {
     lying: maybe(one.lying, flag),
     edited: maybe(one.edited, flag),
     joined: maybe(one.joined, flag),
+    floating: maybe(one.floating, flag),
+    checked: maybe(one.checked, flag),
+    doubts: maybe(one.doubts, (value) => list(value, 9).map((part) => oneOf<DotsDoubt>(part, ["touching", "hollow", "key"]))),
   };
   return Object.assign(series, Object.fromEntries(Object.entries(extra).filter(([, part]) => part !== undefined)));
 }
@@ -148,6 +155,15 @@ export function readProject(content: string): Project | null {
       const { left, top, right, bottom } = object(value);
       return { left: number(left), top: number(top), right: number(right), bottom: number(bottom) };
     });
+    const parts = maybe(axes.parts, (value) => {
+      const [x, y] = list(value, 2).map((part) => number(part, 0, 10_000));
+      need(y !== undefined);
+      return [x, y] as const;
+    });
+    const names = maybe(axes.names, (value) => {
+      const one = object(value);
+      return { side: oneOf(one.side, ["x", "y"] as const), list: list(one.list, 10_000).map((word) => text(word)) };
+    });
     const series = list(all.series, mostSeries).map(seriesOf);
     need(series.length > 0 && new Set(series.map(({ id }) => id)).size === series.length);
     const active = text(all.active, 80);
@@ -155,7 +171,7 @@ export function readProject(content: string): Project | null {
     return {
       title: text(all.title),
       picture: isPrintId(picture.print) ? { ...size, print: picture.print } : { ...size, type: text(picture.type, 60), bytes: picture.bytes as string },
-      axes: { pins, values, logs: [flag(logs[0]), flag(logs[1])], tilted: flag(axes.tilted), frame: frame ?? null },
+      axes: { pins, values, logs: [flag(logs[0]), flag(logs[1])], tilted: flag(axes.tilted), frame: frame ?? null, ...(parts && { parts }), ...(names && { names }) },
       series,
       active: series.some(({ id }) => id === active) ? active : series[0].id,
       digits: all.digits === "auto" ? "auto" : number(all.digits, 1, 17),

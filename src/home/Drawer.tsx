@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readingsOf, scalesOf, type Series } from "@/engine/document";
-import { heightAt } from "@/engine/line";
+import { heightAt } from "@/engine/path";
 import type { Point } from "@/engine/types";
 import { plural, t } from "@/i18n";
 import { axesOf, type Print, printOf } from "@/prints/prints";

@@ -1,0 +1,50 @@
+// What a reading is not sure of. A wrong number that nobody questions is the
+// worst result, so everything that is known to go wrong is looked for and said.
+import { scalesOf, type Series, valueSide } from "./document";
+import type { DotsDoubt } from "./dots";
+import type { LineDoubt } from "./path";
+import { type Axes, readValue } from "./scale";
+import { median } from "./types";
+
+/**
+ * `upper`: the edge of an area that lies on another one. `floating`: bars that
+ * stand on other bars. `count`: more or fewer bars than names. `gap`: a place
+ * in the row without a bar. `ground`: bars that start neither at zero nor at
+ * the axis.
+ */
+export type Doubt = LineDoubt | DotsDoubt | "upper" | "floating" | "count" | "gap" | "ground";
+
+/** How many words stand along an axis, or 0 when it has numbers. */
+export const namesAlong = (axes: Axes, side: "x" | "y"): number => (axes.names?.side === side && axes.parts ? axes.parts[side === "x" ? 0 : 1] + 1 : 0);
+
+function barDoubts(series: Series, axes: Axes): Doubt[] {
+  const doubts: Doubt[] = [];
+  const side = series.lying ? "y" : "x";
+  if (series.floating) doubts.push("floating");
+  const row = series.points.map((point) => point[side]).sort((a, b) => a - b);
+  const gaps = row.slice(1).map((at, index) => at - row[index]);
+  const names = namesAlong(axes, side);
+  if (names && names !== row.length) doubts.push("count");
+  else if (gaps.length > 2 && Math.max(...gaps) > 1.6 * median(gaps)) doubts.push("gap");
+  const scale = scalesOf(axes)[valueSide(series)];
+  const { base, points } = series;
+  if (scale.ok && !scale.log && !series.floating && typeof base === "number") {
+    const foot = series.lying ? { x: base, y: points[0].y } : { x: points[0].x, y: base };
+    const atZero = Math.abs(readValue(scale, foot)) < Math.abs(scale.worth(scale.part(foot))) * 3;
+    // An axis that does not begin at zero is cut off at the frame, or at the first number.
+    const [one, two] = axes.pins.slice(series.lying ? 0 : 2);
+    const first = one && two && (series.lying ? Math.min(one.x, two.x) : Math.max(one.y, two.y));
+    const starts = [first, series.lying ? axes.frame?.left : axes.frame?.bottom];
+    if (!atZero && !starts.some((start) => typeof start === "number" && Math.abs(start - base) < 3)) doubts.push("ground");
+  }
+  return doubts;
+}
+
+/** All doubts about a series that nobody has checked yet. */
+export function doubtsOf(series: Series, axes: Axes): Doubt[] {
+  if (series.checked || !series.points.length) return [];
+  if (series.kind === "bars") return barDoubts(series, axes);
+  if (series.kind === "dots") return [...(series.doubts ?? [])];
+  if (series.kind === "line" && series.path) return [...(series.path.field === "stacked" ? (["upper"] as const) : []), ...(series.path.doubts ?? [])];
+  return [];
+}
