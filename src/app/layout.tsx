@@ -1,27 +1,38 @@
-import { LanguageRuntime } from "./language";
-import type { Metadata } from "next";
-import "@fontsource-variable/dm-sans/index.css";
-import "@fontsource-variable/space-grotesk/index.css";
-import "./globals.css";
-import { product as p } from "./product";
+import type { Metadata, Viewport } from "next";
+import { Brygada_1918, Public_Sans } from "next/font/google";
+import { Arrive } from "@/kit/Arrive";
 import { Shell } from "./chrome";
+import { LanguageRuntime } from "./language";
+import { product } from "./product";
+import "./globals.css";
+
+const display = Brygada_1918({ subsets: ["latin", "latin-ext", "cyrillic", "vietnamese"], style: ["normal", "italic"], variable: "--font-display", display: "swap" });
+const text = Public_Sans({ subsets: ["latin", "latin-ext", "vietnamese"], variable: "--font-text", display: "swap" });
+
+const card = { url: "/social/en.png", width: 1200, height: 630, alt: product.headline };
+
 export const metadata: Metadata = {
-  metadataBase: new URL(p.url),
-  title: p.name + " — " + p.headline.replace(/\.$/, ""),
-  description: p.guide,
+  metadataBase: new URL(product.url),
+  title: `${product.name}: ${product.headline.toLowerCase()}`,
+  description: product.about,
   alternates: { canonical: "/" },
-  openGraph: {
-    title: p.name,
-    description: p.headline,
-    url: p.url,
-    type: "website",
-  },
-  twitter: { card: "summary_large_image" },
+  icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml", sizes: "any" }], apple: "/icons/apple.png" },
+  openGraph: { title: product.name, description: product.headline, url: product.url, siteName: product.name, type: "website", images: [card] },
+  twitter: { card: "summary_large_image", images: [card] },
 };
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#fffdfa" },
+    { media: "(prefers-color-scheme: dark)", color: "#1d1c24" },
+  ],
+};
+
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={`${display.variable} ${text.variable}`} suppressHydrationWarning>
       <body>
+        <Arrive />
         <Shell>{children}</Shell>
         <LanguageRuntime />
       </body>

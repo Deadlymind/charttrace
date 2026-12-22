@@ -1,0 +1,186 @@
+// What lies under a click: the ink that was meant, and the paper around it.
+import { type Area, clamp, inArea, type Pixels, type Point, type Rgb } from "./types";
+
+export function colourAt(pixels: Pixels, x: number, y: number): Rgb {
+  const at = (y * pixels.width + x) * 4;
+  return [pixels.data[at], pixels.data[at + 1], pixels.data[at + 2]];
+}
+
+export const difference = (a: Rgb, b: Rgb): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+/** Whether a pixel is close enough to a colour. The hot path of every reader. */
+export function matcher(pixels: Pixels, ink: Rgb, tolerance: number): (x: number, y: number) => boolean {
+  const { data, width } = pixels;
+  const [red, green, blue] = ink;
+  const limit = tolerance * tolerance;
+  return (x, y) => {
+    const at = (y * width + x) * 4;
+    const r = data[at] - red;
+    const g = data[at + 1] - green;
+    const b = data[at + 2] - blue;
+    return r * r + g * g + b * b <= limit;
+  };
+}
+
+/** How much of a pixel is covered with ink, from 0 to 1, judged by where its colour lies between paper and ink. */
+export function cover(colour: Rgb, paper: Rgb, ink: Rgb): number {
+  const r = ink[0] - paper[0];
+  const g = ink[1] - paper[1];
+  const b = ink[2] - paper[2];
+  const length = r * r + g * g + b * b;
+  if (length < 144) return 1;
+  return clamp(((colour[0] - paper[0]) * r + (colour[1] - paper[1]) * g + (colour[2] - paper[2]) * b) / length, 0, 1);
+}
+
+/** Colours closer than this are the same shade with a little noise. */
+const shade = 30;
+
+/** The most frequent colour in an area. Pixels close to `except` do not count. */
+export function commonColour(pixels: Pixels, area: Area, step = 1, except?: Rgb): Rgb {
+  const { data, width } = pixels;
+  const counts = new Uint32Array(4096);
+  const skip = except ? matcher(pixels, except, shade) : () => false;
+  for (let y = area.top; y < area.bottom; y += step) {
+    for (let x = area.left; x < area.right; x += step) {
+      if (skip(x, y)) continue;
+      const at = (y * width + x) * 4;
+      counts[((data[at] >> 4) << 8) | ((data[at + 1] >> 4) << 4) | (data[at + 2] >> 4)] += 1;
+    }
+  }
+  let best = 0xfff;
+  for (let key = 0; key < counts.length; key += 1) if (counts[key] > counts[best]) best = key;
+  // The average of the pixels in and around that step gives the exact shade.
+  return averageNear(pixels, area, [((best >> 8) & 15) * 16 + 8, ((best >> 4) & 15) * 16 + 8, (best & 15) * 16 + 8], step);
+}
+
+/** The average of all pixels in an area that are close to a colour. */
+function averageNear(pixels: Pixels, area: Area, colour: Rgb, step = 1, reach = 24): Rgb {
+  const close = matcher(pixels, colour, reach);
+  let [red, green, blue, total] = [0, 0, 0, 0];
+  for (let y = area.top; y < area.bottom; y += step) {
+    for (let x = area.left; x < area.right; x += step) {
+      if (!close(x, y)) continue;
+      const [r, g, b] = colourAt(pixels, x, y);
+      red += r;
+      green += g;
+      blue += b;
+      total += 1;
+    }
+  }
+  return total ? [red / total, green / total, blue / total] : colour;
+}
+
+export type Probe = {
+  /** The pixel that stands for the mark: in the core of the stroke, not on its soft edge. */
+  x: number;
+  y: number;
+  ink: Rgb;
+  /** The colour around the mark. */
+  paper: Rgb;
+  contrast: number;
+  /** The shorter side of the mark at this pixel, in pixels. */
+  thickness: number;
+  /** How far a pixel may be from the ink and still count, judged from the contrast. */
+  tolerance: number;
+};
+
+const around = (area: Area, x: number, y: number, reach: number): Area => ({
+  left: Math.max(area.left, x - reach),
+  top: Math.max(area.top, y - reach),
+  right: Math.min(area.right, x + reach + 1),
+  bottom: Math.min(area.bottom, y + reach + 1),
+});
+
+/** How much of an area has this colour. */
+function share(pixels: Pixels, area: Area, colour: Rgb, step: number): number {
+  const close = matcher(pixels, colour, shade);
+  let alike = 0;
+  let count = 0;
+  for (let y = area.top; y < area.bottom; y += step) {
+    for (let x = area.left; x < area.right; x += step) {
+      count += 1;
+      if (close(x, y)) alike += 1;
+    }
+  }
+  return count ? alike / count : 1;
+}
+
+/** Marks cover a small part of their surroundings. What covers more than this is paper, or a filled area. */
+const paperShare = 0.33;
+
+/**
+ * Finds the mark that was meant by a click. Hands are not exact, so a click on
+ * the paper next to a line counts for the line, up to `reach` pixels away.
+ * Returns null when there is only paper, or one large area of colour.
+ */
+export function probe(pixels: Pixels, seed: Point, area: Area, reach = 8): Probe | null {
+  let x = Math.floor(seed.x);
+  let y = Math.floor(seed.y);
+  if (!inArea(area, x, y)) return null;
+  const clicked = colourAt(pixels, x, y);
+  let window = around(area, x, y, 20);
+  let onPaper = share(pixels, window, clicked, 1) > paperShare;
+  if (onPaper) {
+    // A thick stroke fills a small window as well. Seen from further away it does not.
+    const wide = around(area, x, y, 56);
+    if (share(pixels, wide, clicked, 2) <= paperShare) {
+      onPaper = false;
+      window = wide;
+    }
+  }
+  const paper = onPaper ? averageNear(pixels, window, clicked, 1, shade) : commonColour(pixels, window, 1, clicked);
+  if (onPaper) {
+    let best = 0;
+    const near = around(area, x, y, reach);
+    const from = { x, y };
+    for (let ny = near.top; ny < near.bottom; ny += 1) {
+      for (let nx = near.left; nx < near.right; nx += 1) {
+        const far = Math.hypot(nx + 0.5 - seed.x, ny + 0.5 - seed.y);
+        const away = difference(colourAt(pixels, nx, ny), paper);
+        if (far > reach + 0.5 || away < 36) continue;
+        // A strong line a little further off beats a pale grid line right here.
+        const score = Math.min(away, 160) * (1 - far / (reach * 1.6));
+        if (score > best) {
+          best = score;
+          from.x = nx;
+          from.y = ny;
+        }
+      }
+    }
+    if (!best) return null;
+    ({ x, y } = from);
+  }
+  // From the soft edge into the core: always on to the neighbour that differs most from the paper.
+  for (let step = 0; step < 6; step += 1) {
+    let next = { x, y, away: difference(colourAt(pixels, x, y), paper) };
+    const near = around(area, x, y, 1);
+    for (let ny = near.top; ny < near.bottom; ny += 1) {
+      for (let nx = near.left; nx < near.right; nx += 1) {
+        const away = difference(colourAt(pixels, nx, ny), paper);
+        if (away > next.away + 6) next = { x: nx, y: ny, away };
+      }
+    }
+    if (next.x === x && next.y === y) break;
+    ({ x, y } = next);
+  }
+  const ink = averageNear(pixels, around(area, x, y, 2), colourAt(pixels, x, y), 1, 26);
+  const contrast = difference(ink, paper);
+  if (contrast < 24) return null;
+  const inked = matcher(pixels, ink, contrast * 0.5);
+  const length = (dx: number, dy: number) => {
+    let found = 1;
+    for (const way of [1, -1]) {
+      for (let far = 1; far < 400; far += 1) {
+        const nx = x + dx * far * way;
+        const ny = y + dy * far * way;
+        if (!inArea(area, nx, ny) || !inked(nx, ny)) break;
+        found += 1;
+      }
+    }
+    return found;
+  };
+  const thickness = Math.min(length(1, 0), length(0, 1));
+  // A hairline never reaches its full colour, so it needs more room.
+  const tolerance = Math.round(clamp(contrast * (thickness <= 2 ? 0.6 : 0.36), 14, 150));
+  return { x, y, ink, paper, contrast, thickness, tolerance };
+}

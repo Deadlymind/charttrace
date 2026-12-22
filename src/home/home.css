@@ -1,0 +1,664 @@
+/* The first screen: a title in the margin of the paper, an old print on the grid, its numbers beside and below. */
+.hero-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 18px 64px;
+  padding-block: 34px 30px;
+}
+.hero-head h1 {
+  grid-column: 1 / -1;
+}
+.hero-head .lead {
+  max-width: 34em;
+}
+.hero-open {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  font-size: 15px;
+}
+.hero-open .button {
+  min-height: 52px;
+  padding-inline: 26px;
+  font-size: 18px;
+}
+.hero-graph {
+  border-top: 1px solid var(--rule);
+  padding-block: 39px 80px;
+}
+.hero-stage {
+  display: grid;
+  grid-template-columns: 880px minmax(0, 1fr);
+  gap: 40px;
+  align-items: start;
+}
+.hero-sheets {
+  position: relative;
+}
+
+.print {
+  position: relative;
+  background: var(--old);
+  box-shadow: 1px 2px 0 rgb(42 41 50 / 0.24);
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.print > canvas {
+  width: 100%;
+  height: 100%;
+}
+@media (hover: hover) {
+  .print {
+    cursor: none;
+  }
+}
+/* Photo corners */
+.corner {
+  position: absolute;
+  width: 38px;
+  height: 38px;
+  background: #2a2932;
+}
+.corner.a {
+  inset: -7px auto auto -7px;
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+.corner.b {
+  inset: -7px -7px auto auto;
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+}
+.corner.c {
+  inset: auto auto -7px -7px;
+  clip-path: polygon(0 0, 100% 100%, 0 100%);
+}
+.corner.d {
+  inset: auto -7px -7px auto;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+.dark .corner {
+  background: #565262;
+}
+
+.loupe {
+  --rim: #2a2932;
+  position: absolute;
+  z-index: 2;
+  width: 172px;
+  height: 172px;
+  margin: -86px 0 0 -86px;
+  border-radius: 50%;
+}
+.loupe:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 3px;
+}
+.loupe-glass {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: var(--old);
+  border: 8px solid var(--rim);
+  box-shadow: 2px 4px 0 rgb(42 41 50 / 0.22), inset 0 0 0 1px rgb(255 255 255 / 0.6);
+}
+.loupe-handle {
+  position: absolute;
+  inset-block-start: 50%;
+  left: 50%;
+  width: 20px;
+  height: 104px;
+  margin-left: -10px;
+  background: var(--rim);
+  border-radius: 2px 2px 10px 10px;
+  transform-origin: 50% 0;
+  transform: rotate(-45deg) translateY(82px);
+}
+.loupe-handle::before {
+  content: "";
+  position: absolute;
+  inset: 12px 0 auto;
+  height: 5px;
+  background: #f0935a;
+}
+
+.redrawn {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  font: 500 13px var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.redrawn text {
+  fill: var(--ink);
+  stroke: var(--paper);
+  stroke-width: 5px;
+  paint-order: stroke;
+}
+.redrawn .axis {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.6;
+}
+.redrawn .plumb {
+  stroke: #1d50bf;
+  stroke-width: 1.4;
+  stroke-dasharray: 2 5;
+}
+.dark .redrawn .plumb {
+  stroke: #5f8af0;
+}
+.redrawn .curve {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 2.6;
+  stroke-linejoin: round;
+}
+.redrawn circle {
+  fill: var(--paper);
+  stroke: var(--blue);
+  stroke-width: 2.4;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: dot 0.2s ease-out;
+}
+@keyframes dot {
+  from {
+    transform: scale(0);
+  }
+}
+
+.hero-side {
+  display: grid;
+  gap: 20px;
+}
+.readings {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  font-size: 16px;
+  line-height: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.readings th,
+.readings td {
+  padding: 0 14px;
+  text-align: end;
+  font-weight: 400;
+}
+.readings th:first-child {
+  text-align: start;
+}
+.readings thead th {
+  padding-block: 7px;
+  border-bottom: 1px solid var(--rule);
+  font-weight: 600;
+}
+.readings tbody th {
+  color: var(--soft);
+}
+.readings td:nth-child(2) {
+  color: var(--blue);
+  font-weight: 600;
+}
+.readings tr[data-now] {
+  background: var(--blue-tint);
+}
+.readings td:nth-child(3) {
+  color: var(--ink);
+}
+.verdict {
+  background: var(--paper);
+  padding: 2px 0;
+}
+.verdict-line {
+  font-family: var(--display);
+  font-size: 27px;
+  font-weight: 600;
+  line-height: 1.16;
+  margin-block-end: 8px;
+  text-wrap: balance;
+}
+.hero-side .row {
+  background: var(--paper);
+}
+
+@media (min-width: 1180px) and (max-width: 1359px) {
+  .readings th,
+  .readings td {
+    padding-inline: 10px;
+  }
+  .verdict-line {
+    font-size: 23px;
+  }
+  .hero-side .button {
+    width: 100%;
+  }
+}
+@media (max-width: 1179px) {
+  .hero-stage {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+  .readings,
+  .readings tbody {
+    display: block;
+  }
+  .readings thead {
+    display: none;
+  }
+  .readings tbody {
+    display: grid;
+    grid-template-rows: repeat(5, 32px);
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+  }
+  .readings tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+    border-inline-end: 1px solid var(--rule-mid);
+  }
+  .readings.done tr {
+    grid-template-columns: 1.2fr 1fr 1fr;
+  }
+}
+@media (max-width: 939px) {
+  .hero-head {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 28px 26px;
+  }
+  .loupe {
+    width: 148px;
+    height: 148px;
+    margin: -74px 0 0 -74px;
+  }
+  .loupe-handle {
+    transform: rotate(-45deg) translateY(70px);
+    height: 90px;
+  }
+}
+@media (max-width: 739px) {
+  .hero-graph {
+    padding-block: 31px 48px;
+  }
+  .hero-open .button {
+    width: 100%;
+  }
+  .hero-open {
+    justify-items: stretch;
+  }
+  .readings tbody {
+    grid-template-rows: repeat(10, 28px);
+  }
+  .readings th,
+  .readings td {
+    padding-inline: 12px;
+  }
+  .loupe {
+    width: 116px;
+    height: 116px;
+    margin: -58px 0 0 -58px;
+  }
+  .loupe-glass {
+    border-width: 6px;
+  }
+  .loupe-handle {
+    width: 15px;
+    height: 62px;
+    margin-left: -7.5px;
+    transform: rotate(-45deg) translateY(55px);
+  }
+  .corner {
+    width: 26px;
+    height: 26px;
+  }
+  .redrawn {
+    font-size: 10.5px;
+  }
+  .redrawn .curve {
+    stroke-width: 1.9;
+  }
+  .redrawn circle {
+    stroke-width: 1.7;
+  }
+}
+
+/* The drawer: four more prints on dark wood */
+.drawer {
+  --blue: #8fb0ff;
+  --soft: #c9c4cd;
+  background: var(--drawer);
+  color: #fffdfa;
+  padding-block: 88px 104px;
+  overflow: clip;
+}
+.drawer .lead {
+  max-width: 38em;
+  margin-block-start: 18px;
+}
+.pieces {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 72px 40px;
+  margin-block-start: 56px;
+}
+.piece {
+  display: grid;
+  gap: 22px;
+  align-content: start;
+}
+.piece-lines {
+  grid-column: 1 / 8;
+}
+.piece-dots {
+  grid-column: 8 / -1;
+  margin-block-start: 72px;
+}
+.piece-bars {
+  grid-column: 6 / -1;
+}
+.piece-log {
+  grid-column: 1 / 6;
+  grid-row: 2;
+  margin-block-start: 24px;
+}
+.piece-print {
+  position: relative;
+  background: #efe6cf;
+  box-shadow: 2px 4px 0 rgb(0 0 0 / 0.34);
+}
+.piece-lines .piece-print {
+  transform: rotate(-1deg);
+}
+.piece-dots .piece-print {
+  transform: rotate(1.3deg);
+}
+.piece-bars .piece-print {
+  transform: rotate(0.7deg);
+}
+.piece-log .piece-print {
+  transform: rotate(-0.8deg);
+}
+.piece-print canvas {
+  width: 100%;
+  height: 100%;
+}
+.pencil {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #c0392b;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  font: italic 600 15px var(--display);
+}
+.pencil text {
+  fill: #b5301f;
+  stroke: none;
+}
+.pencil .small-figure {
+  font-size: 11.5px;
+}
+.piece-text {
+  display: grid;
+  gap: 8px;
+  max-width: 33em;
+  padding-inline-start: 4px;
+}
+.piece-result {
+  color: #ffb3a6;
+  font-variant-numeric: tabular-nums;
+}
+.piece-text a {
+  justify-self: start;
+  font-weight: 600;
+  padding-block: 4px;
+}
+@media (max-width: 939px) {
+  .drawer {
+    padding-block: 64px 72px;
+  }
+  .pieces {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 56px;
+    margin-block-start: 40px;
+  }
+  .piece-lines,
+  .piece-dots,
+  .piece-bars,
+  .piece-log {
+    grid-column: 1;
+    grid-row: auto;
+    margin-block-start: 0;
+  }
+  .piece-dots .piece-print {
+    max-width: 480px;
+  }
+}
+
+/* The blueprint: how a reading goes wrong */
+.damage {
+  --blue: #ffffff;
+  --edge: rgb(255 255 255 / 0.72);
+  --paper: transparent;
+  --ink: #ffffff;
+  background: var(--plan);
+  color: #ffffff;
+  padding-block: 88px 96px;
+}
+.damage-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: 36px 56px;
+  align-items: start;
+}
+.damage-head {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 18px;
+}
+.damage-head .lead {
+  max-width: 38em;
+}
+.damage-picture {
+  position: relative;
+  background: #e9d8ac;
+  outline: 1px solid rgb(255 255 255 / 0.5);
+  outline-offset: 7px;
+}
+.damage-picture canvas {
+  width: 100%;
+  height: 100%;
+}
+.damage-picture svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #1d50bf;
+  stroke-width: 2.2;
+}
+.damage-picture .lost {
+  stroke: #c0392b;
+  stroke-width: 3;
+}
+.damage-tools {
+  display: grid;
+  gap: 18px;
+}
+.damage-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px;
+  gap: 4px 18px;
+  align-items: center;
+}
+.damage-field label {
+  grid-column: 1 / -1;
+  font-weight: 600;
+}
+.damage-field .input {
+  text-align: end;
+}
+.damage-result {
+  font-family: var(--display);
+  font-size: 27px;
+  font-weight: 600;
+  line-height: 1.16;
+  min-height: 2.32em;
+  text-wrap: balance;
+}
+.damage-chart svg {
+  width: 100%;
+  height: auto;
+  font: 500 13px var(--text);
+  fill: #ffffff;
+}
+.damage-chart .grid {
+  stroke: rgb(255 255 255 / 0.32);
+  stroke-width: 1;
+}
+.damage-chart .sweep {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.42);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.damage-chart .sweep.now {
+  stroke: #ffffff;
+  stroke-width: 3;
+}
+.damage-chart circle {
+  fill: #f4b58e;
+  stroke: var(--plan);
+  stroke-width: 2.5;
+}
+.damage-chart figcaption {
+  font-size: 15px;
+  margin-block-start: 8px;
+  text-wrap: pretty;
+}
+.damage-advice {
+  grid-row: 3;
+  grid-column: 1;
+  list-style: none;
+  display: grid;
+  gap: 0;
+}
+.damage-advice li {
+  padding-block: 13px;
+  border-top: 1px solid rgb(255 255 255 / 0.34);
+  text-wrap: pretty;
+}
+.damage-chart {
+  grid-row: 3;
+  grid-column: 2;
+}
+@media (max-width: 939px) {
+  .damage {
+    padding-block: 64px 72px;
+  }
+  .damage-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+  .damage-advice,
+  .damage-chart {
+    grid-row: auto;
+    grid-column: 1;
+  }
+}
+
+/* The numbers, ready to leave */
+.take {
+  padding-block: 96px 112px;
+}
+.take-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 48px 80px;
+  align-items: start;
+}
+.take-table {
+  border: 1.5px solid var(--ink);
+}
+.take-tabs {
+  display: flex;
+  border-bottom: 1.5px solid var(--ink);
+}
+.take-tabs label {
+  position: relative;
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 46px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.take-tabs label + label {
+  border-inline-start: 1px solid var(--hair);
+}
+.take-tabs input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.take-tabs label:has(:checked) {
+  background: var(--ink);
+  color: var(--paper);
+}
+.take-tabs label:has(:focus-visible) {
+  outline: 2.5px solid var(--blue);
+  outline-offset: 2px;
+}
+.take-table pre {
+  height: 408px;
+  padding: 12px 18px;
+  overflow: auto;
+  font: 15px / 24px ui-monospace, Menlo, Consolas, "Courier New", monospace;
+}
+.take-text {
+  display: grid;
+  gap: 20px;
+}
+.take-text .lead {
+  max-width: 34em;
+}
+.take-own {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  margin-block-start: 28px;
+  padding-block-start: 30px;
+  border-top: 1px solid var(--rule);
+}
+.take-own .button {
+  min-height: 52px;
+  padding-inline: 26px;
+  font-size: 18px;
+}
+@media (max-width: 939px) {
+  .take {
+    padding-block: 64px 80px;
+  }
+  .take-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .take-text {
+    order: -1;
+  }
+  .take-table pre {
+    height: 300px;
+  }
+}

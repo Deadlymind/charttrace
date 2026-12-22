@@ -1,6 +1,81 @@
-import { pageMetadata, Guide } from "../pages";
+import { pageMetadata } from "../meta";
+import { GuideFigure } from "./Figure";
+import "../pages.css";
 
-export const metadata = pageMetadata("/guide/", "How it works");
+export const metadata = pageMetadata("/guide/", "How it works", "Set four pins on the axes, click a line, a bar or a dot, check the reading against the picture and save the numbers.");
+
+const steps = [
+  {
+    title: "Open the picture",
+    text: ["Choose a PNG, JPG or WebP, drop it on the page, or paste a screenshot.", "The larger the chart is in the picture, the better. Enlarge it on screen before you take the screenshot."],
+  },
+  {
+    title: "Tell it what the axes say",
+    text: ["ChartTrace looks for the axes, puts four pins on them and reads the numbers printed beside them. Check these values, or type in your own.", "Drag a pin to move it. Pins belong on two marks of each axis, as far apart as possible. Turn on the logarithmic scale if equal steps multiply the value."],
+  },
+  {
+    title: "Click what you want to read",
+    text: ["Line follows the colour you click from end to end. Bars and Dots find everything that looks like the one you clicked. By hand sets a point wherever you click.", "Each chart holds up to six series. Points can be dragged, nudged with the arrow keys, added and deleted."],
+  },
+  {
+    title: "Check the reading",
+    text: ["The tracing paper lays the result over the original. The check measures the distance between the two along the whole line and shows where it is largest.", "It also says what one pixel is worth on your chart: nothing finer than that can be read."],
+  },
+  {
+    title: "Save the numbers",
+    text: ["Save a CSV, TSV or JSON file, copy the table, or send it to ChartSnap and draw the chart anew.", "The project file holds the picture together with all your work, to go on later or on another computer."],
+  },
+];
+
+const keys: [string, string[]][] = [
+  ["Open a chart", ["Ctrl", "O"]],
+  ["Save the table", ["Ctrl", "S"]],
+  ["Undo", ["Ctrl", "Z"]],
+  ["Redo", ["Ctrl", "Shift", "Z"]],
+  ["Move the crosshair or a chosen point by one pixel", ["Arrows"]],
+  ["Move by ten pixels", ["Shift", "Arrows"]],
+  ["Click at the crosshair", ["Enter"]],
+  ["Delete the chosen point", ["Delete"]],
+];
+
 export default function Page() {
-  return <Guide />;
+  return (
+    <article className="wide article guide">
+      <h1>How it works</h1>
+      <p className="lead guide-lead">Four pins and one click. The rest is measuring.</p>
+      <GuideFigure />
+      <ol className="guide-steps">
+        {steps.map(({ title, text }) => (
+          <li key={title}>
+            <h2>{title}</h2>
+            {text.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+          </li>
+        ))}
+      </ol>
+      <section className="guide-keys">
+        <h2>On the keyboard</h2>
+        <dl>
+          {keys.map(([does, combination]) => (
+            <div key={does}>
+              <dt>{does}</dt>
+              <dd translate="no">
+                {combination.map((key) => (
+                  <kbd key={key}>{key}</kbd>
+                ))}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <p className="quiet">On a Mac, use the Command key instead of Ctrl.</p>
+      </section>
+      <div className="row">
+        <a href="/editor/" className="button main">
+          Open the editor
+        </a>
+        <a href="/faq/">FAQ</a>
+      </div>
+    </article>
+  );
 }

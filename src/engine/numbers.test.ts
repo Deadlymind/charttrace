@@ -1,0 +1,129 @@
+import { expect, test } from "vitest";
+import { blur, shrink } from "./damage";
+import { barPoints, emptyAxes, handyStep, isReady, nameBar, newSeries, readingsOf, samplePath, scalesOf, type Series } from "./document";
+import { drawBox, drawLine, sheet } from "./drawing";
+import { equation, fitCurve, type Fit, formula, inWords } from "./fit";
+import { followLine } from "./line";
+import type { Axes } from "./scale";
+import { columnsOf, type Named, tableText } from "./table";
+import { wholeArea } from "./types";
+
+const years = Array.from({ length: 20 }, (_, index) => 1894 + index);
+const fit = (...input: Parameters<typeof fitCurve>): Fit => {
+  const found = fitCurve(...input);
+  if (typeof found === "string") throw Error(found);
+  return found;
+};
+
+test("fits lines and polynomials, also far from zero", () => {
+  const line = fit(years.map((x) => [x, 3 * (x - 1894) + 7]), "line");
+  expect(line.r2).toBeCloseTo(1, 12);
+  expect(line.at(1900)).toBeCloseTo(25, 9);
+  expect(equation(line)).toBe("y = 3t + 7, t = x − 1894");
+  expect(formula(line)).toBe("=7+3*(A2-1894)");
+  const cubic = fit(years.map((x) => [x, 0.5 * (x - 1900) ** 3 - 2 * (x - 1900) + 1]), "polynomial", 3);
+  expect(cubic.at(1910)).toBeCloseTo(481, 6);
+  expect(equation(fit([0, 1, 2, 3].map((x) => [x, x * x - 0.4 * x + 12]), "polynomial", 2))).toBe("y = x² − 0.4x + 12");
+});
+
+test("fits exponentials to all points alike, and on a logarithmic axis", () => {
+  const halves = fit([0, 1, 2, 3].map((x) => [x, 100 / 2 ** x]), "exponential");
+  expect(halves.terms[1]).toBeCloseTo(-Math.LN2, 9);
+  const rough = years.map((x) => [x, 12 * Math.exp(0.21 * (x - 1894)) + ((x * 7) % 3) - 1] as const);
+  const plain = fit(rough, "exponential");
+  expect(plain.terms[1]).toBeCloseTo(0.21, 2);
+  expect(plain.r2).toBeGreaterThan(0.9999);
+  expect(fit(rough, "exponential", 2, true).error).toBeGreaterThanOrEqual(plain.error);
+  expect(fit([1, 2, 4, 8].map((x) => [x, 5 * x ** -1.5]), "power").terms[1]).toBeCloseTo(-1.5, 9);
+  expect(fit([1, 2, 4, 8].map((x) => [x, 5 - 2 * Math.log(x)]), "logarithm").terms[1]).toBeCloseTo(-2, 9);
+});
+
+test("says why a curve cannot be fitted", () => {
+  expect(fitCurve([[0, 1]], "line")).toBe("few");
+  expect(fitCurve([[1, 1], [1, 2]], "line")).toBe("same");
+  expect(fitCurve([[0, 1], [1, 2]], "polynomial", 2)).toBe("few");
+  expect(fitCurve([[0, 1], [1, -2]], "exponential")).toBe("positive");
+  expect(fitCurve([[0, 1], [1, 2]], "power")).toBe("positive-x");
+  expect(fit([[0, 5], [1, 5], [2, 5]], "line").r2).toBe(1);
+  expect(inWords(0.0000123)).toBe("1.23 × 10⁻⁵");
+});
+
+const row = (x: number, y: number) => ({ x, y, label: null });
+
+test("exports numeric points and quotes dangerous series names for spreadsheets", () => {
+  const first: Named = { name: "Series 1", unnamed: true, rows: [row(1, -2)] };
+  const second: Named = { name: '=SUM(1,2)"', rows: [row(3, 4)] };
+  expect(tableText([first], "csv")).toBe("x,y\r\n1,-2");
+  expect(tableText([first, second], "csv")).toBe('series,x,y\r\n"Series 1",1,-2\r\n"\'=SUM(1,2)""",3,4');
+  expect(tableText([first], "tsv")).toBe("x\ty\r\n1\t-2");
+  expect(JSON.parse(tableText([second], "json"))).toEqual([{ name: second.name, points: [{ x: 3, y: 4 }] }]);
+});
+
+test("a translated default name does not change the columns", () => {
+  const sample: Named = { name: "Série 1", unnamed: true, rows: [row(1, 2)] };
+  const custom: Named = { name: "Series 1", rows: [row(3, 4)] };
+  expect(tableText([sample], "csv")).toBe("x,y\r\n1,2");
+  expect(tableText([custom], "csv")).toBe('series,x,y\r\n"Series 1",3,4');
+  expect(tableText([sample, custom], "tsv")).toBe('series\tx\ty\r\n"Série 1"\t1\t2\r\n"Series 1"\t3\t4');
+});
+
+test("one column for each series, joined where X is the same", () => {
+  const a: Named = { name: "A", rows: [row(2, 20), row(1, 10)] };
+  const b: Named = { name: "B, too", rows: [row(2, 5), row(3, 6)] };
+  expect(tableText([a, b], "csv", "columns")).toBe('x,"A","B, too"\r\n1,10,\r\n2,20,5\r\n3,,6');
+  const bars: Named = { name: "Biscuits", rows: [{ x: null, y: 4, label: "Mon" }, { x: null, y: 7, label: "Mon" }] };
+  expect(columnsOf([bars])).toEqual([["x", "Biscuits"], ["Mon", 4], ["Mon", 7]]);
+  expect(tableText([bars], "json")).toContain('"label": "Mon"');
+});
+
+const axes: Axes = { pins: [{ x: 50, y: 250 }, { x: 450, y: 250 }, { x: 50, y: 250 }, { x: 50, y: 50 }], values: ["1900", "1920", "0", "100"], logs: [false, false], tilted: false, frame: null };
+
+test("points on round values of X, whatever the pixels are", () => {
+  const pixels = sheet(500, 300);
+  drawLine(pixels, [{ x: 50, y: 250 }, { x: 450, y: 50 }], 3, [20, 60, 160]);
+  const path = followLine(pixels, { x: 200, y: 175 }, { area: wholeArea(pixels) });
+  if (!path) throw Error("no line");
+  const scales = scalesOf(axes);
+  if (!scales.x.ok) throw Error("no scale");
+  expect(handyStep(path, scales.x)).toBe(1);
+  const points = samplePath(path, { by: "units", step: 5 }, scales.x, 200);
+  const series: Series = { ...newSeries(), points };
+  const readings = readingsOf(series, scales, "auto");
+  expect(readings.map((one) => one.x)).toEqual([1900, 1905, 1910, 1915, 1920]);
+  readings.forEach((one, index) => {
+    expect(Math.abs((one.y ?? 0) - index * 25)).toBeLessThan(0.4);
+  });
+  expect(samplePath(path, { by: "units", step: 5 }, scalesOf(emptyAxes).x, 200).length).toBeGreaterThan(30);
+});
+
+test("bars need only their own axis, and share their names", () => {
+  const found = { bars: [10, 20, 30].map((x) => ({ end: { x: x * 10, y: 100 }, foot: { x: x * 10, y: 250 }, width: 20 })), upright: true, base: 250, softness: 1, look: { ink: [0, 0, 0] as const, paper: [255, 255, 255] as const, tolerance: 60 } };
+  const a: Series = { ...newSeries("bars"), ...barPoints(found, []) };
+  const scales = scalesOf({ ...axes, values: ["", "", "0", "100"] });
+  expect(isReady(a, scales)).toBe(true);
+  expect(isReady({ ...a, lying: true }, scales)).toBe(false);
+  expect(readingsOf(a, scales, "auto")).toEqual([{ x: null, y: 75, label: "1" }, { x: null, y: 75, label: "2" }, { x: null, y: 75, label: "3" }]);
+  const named = nameBar([a], a.id, 1, "February");
+  const b: Series = { ...newSeries("bars"), ...barPoints({ ...found, bars: found.bars.slice(1).map((bar) => ({ ...bar, end: { x: bar.end.x + 12, y: 90 } })) }, named) };
+  expect(b.labels).toEqual(["February", null]);
+  const both = nameBar([named[0], b], b.id, 0, "Feb");
+  expect(both[0].labels?.[1]).toBe("Feb");
+});
+
+test("damage: blur keeps the amount of ink, shrinking keeps the shape", () => {
+  const pixels = sheet(80, 60);
+  drawBox(pixels, 30, 0, 34, 60, [0, 0, 0]);
+  const ink = (one: typeof pixels) => {
+    let sum = 0;
+    for (let x = 0; x < one.width; x += 1) sum += 255 - one.data[(30 * one.width + x) * 4];
+    return sum;
+  };
+  const soft = blur(pixels, 2);
+  expect(Math.abs(ink(soft) - ink(pixels))).toBeLessThan(12);
+  expect(soft.data[(30 * 80 + 32) * 4]).toBeGreaterThan(40);
+  expect(blur(pixels, 0)).toBe(pixels);
+  const small = shrink(pixels, 0.5);
+  expect([small.width, small.height]).toEqual([40, 30]);
+  expect(small.data[(15 * 40 + 15) * 4]).toBe(0);
+  expect(small.data[(15 * 40 + 20) * 4]).toBe(255);
+});

@@ -1,0 +1,137 @@
+import { expect, test } from "vitest";
+import { type Bars, findBars } from "./bars";
+import { findDots } from "./dots";
+import { addNoise, chance, drawBox, drawDot, sheet } from "./drawing";
+import { type Pixels, type Point, type Rgb, wholeArea } from "./types";
+
+const blue: Rgb = [30, 110, 180];
+const orange: Rgb = [230, 120, 40];
+const tops = [320.4, 210, 156.7, 402.2, 90.5, 260, 300.9, 180.3];
+const bars = (pixels: Pixels, seed: Point): Bars => {
+  const found = findBars(pixels, seed, { area: wholeArea(pixels) });
+  if (typeof found === "string") throw Error(found);
+  return found;
+};
+const near = (found: readonly number[], wanted: readonly number[], limit = 0.35) => {
+  expect(found).toHaveLength(wanted.length);
+  found.forEach((value, index) => {
+    expect(Math.abs(value - wanted[index])).toBeLessThan(limit);
+  });
+};
+
+test("bars: reads the tops between pixels and leaves the key alone", () => {
+  const pixels = sheet(900, 500);
+  for (let y = 50; y < 450; y += 50) drawBox(pixels, 60, y - 0.5, 860, y + 0.5, [220, 220, 226]);
+  tops.forEach((top, index) => drawBox(pixels, 80 + index * 95, top, 140 + index * 95, 440, blue));
+  drawBox(pixels, 60, 440, 860, 441, [60, 60, 60]);
+  drawBox(pixels, 800, 20, 814, 34, blue);
+  const found = bars(pixels, { x: 100, y: 400 });
+  near(found.bars.map((bar) => bar.end.y), tops);
+  expect(found.upright).toBe(true);
+  expect(found.base).toBeCloseTo(440, 0);
+  expect(found.bars[0].end.x).toBe(110);
+});
+
+test("bars: cut by grid lines, on dusty old paper", () => {
+  const paper: Rgb = [236, 220, 180];
+  const pixels = sheet(900, 500, paper);
+  tops.forEach((top, index) => drawBox(pixels, 80 + index * 95, top, 140 + index * 95, 440, [150, 50, 40]));
+  for (let y = 50; y < 450; y += 50) drawBox(pixels, 60, y - 0.5, 860, y + 0.5, paper);
+  addNoise(pixels, 12);
+  near(bars(pixels, { x: 100, y: 400 }).bars.map((bar) => bar.end.y), tops, 0.6);
+});
+
+test("bars: below zero, lying, outlined, stacked and shoulder to shoulder", () => {
+  const below = sheet(900, 500);
+  const ends = [100, 180.5, 300, 254.2, 90, 330];
+  ends.forEach((end, index) => drawBox(below, 80 + index * 95, Math.min(end, 250), 140 + index * 95, Math.max(end, 250), blue));
+  near(bars(below, { x: 100, y: 200 }).bars.map((bar) => bar.end.y), ends);
+
+  const lying = sheet(900, 500);
+  const sides = [300.3, 520, 710.8, 250, 640.5];
+  sides.forEach((side, index) => drawBox(lying, 100, 40 + index * 90, side, 90 + index * 90, blue));
+  const found = bars(lying, { x: 150, y: 60 });
+  expect(found.upright).toBe(false);
+  near(found.bars.map((bar) => bar.end.x), sides);
+
+  const outlined = sheet(900, 500);
+  tops.forEach((top, index) => {
+    drawBox(outlined, 80 + index * 95, top, 140 + index * 95, 440, [20, 20, 20]);
+    drawBox(outlined, 82 + index * 95, top + 2, 138 + index * 95, 438, [240, 190, 90]);
+  });
+  // The value is in the middle of the outline, one pixel below its upper edge.
+  near(bars(outlined, { x: 100, y: 400 }).bars.map((bar) => bar.end.y), tops.map((top) => top + 1), 0.5);
+
+  const stacked = sheet(900, 500);
+  tops.forEach((top, index) => {
+    drawBox(stacked, 80 + index * 95, top, 140 + index * 95, 440, blue);
+    drawBox(stacked, 80 + index * 95, top - 40 - index * 4, 140 + index * 95, top, orange);
+  });
+  near(bars(stacked, { x: 90, y: tops[0] - 20 }).bars.map((bar) => bar.end.y), tops.map((top, index) => top - 40 - index * 4));
+  near(bars(stacked, { x: 90, y: 430 }).bars.map((bar) => bar.end.y), tops);
+
+  const histogram = sheet(900, 500);
+  const heights = [420.5, 380.2, 300, 210.7, 120.4, 120.4, 170, 260.8, 350, 410];
+  heights.forEach((top, index) => drawBox(histogram, 100 + index * 60, top, 160 + index * 60, 440, blue));
+  near(bars(histogram, { x: 330, y: 400 }).bars.map((bar) => bar.end.y), heights);
+});
+
+test("bars: paper and thin lines are not bars", () => {
+  const pixels = sheet(300, 200);
+  drawBox(pixels, 40, 40, 80, 180, blue);
+  drawBox(pixels, 20, 180, 280, 182, [20, 20, 20]);
+  const area = wholeArea(pixels);
+  expect(findBars(pixels, { x: 200, y: 60 }, { area })).toBe("nothing");
+  expect(findBars(pixels, { x: 200, y: 181 }, { area })).toBe("nothing");
+  expect(findBars(pixels, { x: 900, y: 1 }, { area })).toBe("nothing");
+});
+
+const dots = (pixels: Pixels, seed: Point) => {
+  const found = findDots(pixels, seed, { area: wholeArea(pixels) });
+  if (typeof found === "string") throw Error(found);
+  return found;
+};
+const nearest = (points: readonly Point[], place: Point) => Math.min(...points.map((point) => Math.hypot(point.x - place.x, point.y - place.y)));
+
+test("dots: every one of them, to a fraction of a pixel", () => {
+  const pixels = sheet(900, 560);
+  const next = chance(2);
+  for (let x = 80; x <= 860; x += 78) drawBox(pixels, x - 0.5, 40, x + 0.5, 500, [225, 228, 235]);
+  const truth = Array.from({ length: 60 }, () => ({ x: 100 + next() * 740, y: 60 + next() * 420 }));
+  for (const { x, y } of truth) drawDot(pixels, x, y, 6, [200, 60, 50]);
+  addNoise(pixels, 8);
+  const found = dots(pixels, truth[3]);
+  expect(found.points).toHaveLength(60);
+  expect(found.radius).toBeCloseTo(6, 0);
+  const misses = truth.map((place) => nearest(found.points, place));
+  expect(misses.reduce((sum, miss) => sum + miss, 0) / misses.length).toBeLessThan(0.12);
+});
+
+test("dots: pulls apart the ones that touch", () => {
+  const pixels = sheet(900, 300);
+  const truth: Point[] = [{ x: 60, y: 60 }];
+  for (let index = 0; index < 8; index += 1) {
+    const angle = (index * Math.PI) / 8;
+    for (const side of [-5, 5]) truth.push({ x: 100 + index * 95 + side * Math.cos(angle), y: 150 + side * Math.sin(angle) });
+  }
+  for (const { x, y } of truth) drawDot(pixels, x, y, 7, blue);
+  const found = dots(pixels, truth[0]);
+  expect(found.points).toHaveLength(17);
+  expect(found.parted).toBe(16);
+  for (const place of truth) expect(nearest(found.points, place)).toBeLessThan(1.6);
+});
+
+test("dots: hollow ones, and lines that are none", () => {
+  const pixels = sheet(300, 200);
+  const truth = [{ x: 60, y: 60 }, { x: 150, y: 90.5 }, { x: 240, y: 120 }];
+  for (const { x, y } of truth) {
+    drawDot(pixels, x, y, 7, [30, 30, 30]);
+    drawDot(pixels, x, y, 5, [255, 255, 255]);
+  }
+  drawBox(pixels, 20, 180, 280, 182, [30, 30, 30]);
+  const found = dots(pixels, { x: 66, y: 60 });
+  expect(found.points).toHaveLength(3);
+  for (const place of truth) expect(nearest(found.points, place)).toBeLessThan(0.2);
+  expect(findDots(pixels, { x: 150, y: 181 }, { area: wholeArea(pixels) })).toBe("not-a-dot");
+  expect(findDots(pixels, { x: 110, y: 20 }, { area: wholeArea(pixels) })).toBe("nothing");
+});

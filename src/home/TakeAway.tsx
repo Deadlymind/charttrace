@@ -1,0 +1,66 @@
+"use client";
+import { Copy, Download } from "lucide-react";
+import { useMemo, useState } from "react";
+import { type Format, tableText } from "@/engine/table";
+import { t } from "@/i18n";
+import { copy, fileName, save, SendMenu } from "@/kit";
+import { firstYear } from "@/prints/prints";
+import { useLocale } from "@/use-locale";
+import type { Hats } from "./useHats";
+
+const types = { csv: "text/csv", tsv: "text/tab-separated-values", json: "application/json" } as const;
+const formats: readonly Format[] = ["csv", "tsv", "json"];
+
+/** The numbers of the loupe, as the files that the editor writes. */
+export function TakeAway({ hats, onOpen }: { hats: Hats; onOpen: () => void }) {
+  useLocale();
+  const [format, setFormat] = useState<Format>("csv");
+  const title = t(hats.print.title);
+  const text = useMemo(() => {
+    const rows = hats.values.flatMap((value, index) => (value === null ? [] : [{ x: firstYear + index, y: Math.round(value), label: null }]));
+    return tableText([{ name: title, unnamed: true, rows }], format);
+  }, [hats.values, format, title]);
+  const name = fileName(title, format);
+  const file = () => new File([text], name, { type: types[format] });
+  return (
+    <section className="take">
+      <div className="wide take-grid">
+        <div className="take-table">
+          <div className="take-tabs" role="radiogroup" aria-label={t("File format")}>
+            {formats.map((one) => (
+              <label key={one} translate="no">
+                <input type="radio" name="take-format" checked={format === one} onChange={() => setFormat(one)} />
+                {one.toUpperCase()}
+              </label>
+            ))}
+          </div>
+          <pre data-user-content dir="ltr" tabIndex={0} aria-label={t("The table as a file")}>
+            {text}
+          </pre>
+        </div>
+        <div className="take-text">
+          <h2>Take the numbers with you</h2>
+          <p className="lead">This is the file of the hats you have just read. Every chart ends like this: plain numbers for a spreadsheet, a script or a new chart.</p>
+          <div className="row">
+            <button type="button" className="button" onClick={() => save(file(), name, { next: ["chartsnap"] })}>
+              <Download size={18} strokeWidth={1.9} aria-hidden="true" />
+              {t("Save {format}", { format: format.toUpperCase() })}
+            </button>
+            <button type="button" className="button" onClick={() => copy(text, t("Copied the table"))}>
+              <Copy size={18} strokeWidth={1.9} aria-hidden="true" />
+              Copy
+            </button>
+            {format !== "json" && <SendMenu like={{ name: "table.csv", type: "text/csv" }} make={() => [file()]} className="button" />}
+          </div>
+          <div className="take-own">
+            <h3>Now your own chart</h3>
+            <p>Pick a picture, drop it anywhere on this page or paste it from the clipboard.</p>
+            <button type="button" className="button main" onClick={onOpen}>
+              Open a chart
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

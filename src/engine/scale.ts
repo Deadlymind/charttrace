@@ -1,0 +1,191 @@
+// From places in the picture to values on the axes, and back.
+import type { Area, Pixels, Point, Side } from "./types";
+import { fitArea } from "./types";
+
+export type Axes = {
+  /** Two known places on the horizontal axis (X₁, X₂), then two on the vertical one (Y₁, Y₂). Null until placed. */
+  pins: readonly (Point | null)[];
+  /** The values printed there, as they were typed. */
+  values: readonly string[];
+  /** Whether equal steps on the axis multiply the value instead of adding to it. */
+  logs: readonly [x: boolean, y: boolean];
+  /** Follow the direction of the axes, for pages that were not scanned straight. */
+  tilted: boolean;
+  /** The frame of the chart, when it is known. Marks outside of it do not count. */
+  frame: Area | null;
+};
+
+/** Why an axis cannot be used yet. */
+export type ScaleProblem = "pins" | "close" | "number" | "same" | "positive" | "range";
+
+export type Scale = {
+  ok: true;
+  side: Side;
+  log: boolean;
+  /** How far a place is along the axis: 0 at the first pin, 1 at the second. */
+  part: (place: Point) => number;
+  valueOf: (part: number) => number;
+  partOf: (value: number) => number;
+  /** What one pixel is worth at this place, in values of the axis. */
+  worth: (part: number) => number;
+};
+export type NoScale = { ok: false; side: Side; problem: ScaleProblem };
+
+/** Reads a number the way people write it: 1,5 and 1.5, 1 200 and 1,200, 10^3, −4 and 5e6. */
+export function readNumber(text: string): number {
+  const plain = text
+    .trim()
+    .replace(/[\u2212\u2013]/g, "-")
+    .replace(/[\s\u00a0\u202f'’\u066c]/g, "")
+    .replace(/\u066b/g, ".")
+    .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x660))
+    .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x6f0));
+  if (!plain) return Number.NaN;
+  const power = /^([+-]?\d+(?:[.,]\d+)?)?(?:\*|x|×)?10\^?\(?([+-]?\d+)\)?$/i.exec(plain);
+  if (power && plain.includes("^")) return Number((power[1] ?? "1").replace(",", ".")) * 10 ** Number(power[2]);
+  // One comma is a decimal comma, unless exactly three digits follow a short group: 1,200.
+  const text2 = /^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(plain) ? plain.replace(/,/g, "") : /^[+-]?\d{1,3}(\.\d{3}){2,}(,\d+)?$/.test(plain) ? plain.replace(/\./g, "").replace(",", ".") : plain.replace(",", ".");
+  return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text2) ? Number(text2) : Number.NaN;
+}
+
+const cross = (a: Point, b: Point) => a.x * b.y - a.y * b.x;
+const minus = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y });
+
+/** The direction of an axis on a tilted page, or the plain one. */
+function direction(axes: Axes, side: Side): Point {
+  const at = side === "x" ? 0 : 2;
+  const [a, b] = [axes.pins[at], axes.pins[at + 1]];
+  const plain: Point = side === "x" ? { x: 1, y: 0 } : { x: 0, y: 1 };
+  if (!axes.tilted || !a || !b || Math.hypot(b.x - a.x, b.y - a.y) < 1) return plain;
+  return minus(b, a);
+}
+
+/** The scale of one axis, or the reason why there is none yet. */
+export function scaleOf(axes: Axes, side: Side): Scale | NoScale {
+  const no = (problem: ScaleProblem): NoScale => ({ ok: false, side, problem });
+  const at = side === "x" ? 0 : 2;
+  const [a, b] = [axes.pins[at], axes.pins[at + 1]];
+  if (!a || !b) return no("pins");
+  const from = readNumber(axes.values[at]);
+  const to = readNumber(axes.values[at + 1]);
+  // On a straight page only the distance along the axis counts, so pins may sit at different heights.
+  const own = axes.tilted ? minus(b, a) : side === "x" ? { x: b.x - a.x, y: 0 } : { x: 0, y: b.y - a.y };
+  const length = Math.hypot(own.x, own.y);
+  if (length < 1) return no("close");
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return no("number");
+  if (from === to) return no("same");
+  const log = axes.logs[side === "x" ? 0 : 1];
+  if (log && Math.min(from, to) <= 0) return no("positive");
+  let other = direction(axes, side === "x" ? "y" : "x");
+  // Without the other axis, a tilted page is taken to have square corners.
+  if (axes.tilted && other.x * own.x + other.y * own.y !== 0 && Math.abs(cross(own, other)) < 0.2 * length * Math.hypot(other.x, other.y)) other = { x: -own.y, y: own.x };
+  if (axes.tilted && (!axes.pins[side === "x" ? 2 : 0] || !axes.pins[side === "x" ? 3 : 1])) other = { x: -own.y, y: own.x };
+  const whole = cross(own, other);
+  const [low, high] = log ? [Math.log10(from), Math.log10(to)] : [from, to];
+  // Mixing the logarithms, instead of dividing the values first, keeps 1e-200 to 1e200 in range.
+  const valueOf = (part: number) => {
+    if (part === 0) return from;
+    if (part === 1) return to;
+    const mixed = low * (1 - part) + high * part;
+    return log ? 10 ** mixed : mixed;
+  };
+  if (!Number.isFinite(valueOf(0.5))) return no("range");
+  return {
+    ok: true,
+    side,
+    log,
+    part: (place) => cross(minus(place, a), other) / whole,
+    valueOf,
+    partOf: (value) => ((log ? Math.log10(value) : value) - low) / (high - low),
+    worth: (part) => (log ? valueOf(part) * Math.LN10 * Math.abs(high - low) : Math.abs(high - low)) / length,
+  };
+}
+
+/** The value of a place on one axis. */
+export const readValue = (scale: Scale, place: Point): number => scale.valueOf(scale.part(place));
+
+/** Where a pair of values lies in the picture. */
+export function placeOf(axes: Axes, x: Scale, y: Scale, valueX: number, valueY: number): Point {
+  const [x1, y1] = [axes.pins[0] as Point, axes.pins[2] as Point];
+  const u = axes.tilted ? minus(axes.pins[1] as Point, x1) : { x: (axes.pins[1] as Point).x - x1.x, y: 0 };
+  const w = axes.tilted ? minus(axes.pins[3] as Point, y1) : { x: 0, y: (axes.pins[3] as Point).y - y1.y };
+  const alongX = x.partOf(valueX);
+  const alongY = y.partOf(valueY);
+  if (!axes.tilted) return { x: x1.x + alongX * u.x, y: y1.y + alongY * w.y };
+  const start = { x: x1.x + alongX * u.x, y: x1.y + alongX * u.y };
+  // From there along the other axis until the height is right.
+  const s = alongY - cross(minus(start, y1), u) / cross(w, u);
+  return { x: start.x + s * w.x, y: start.y + s * w.y };
+}
+
+/** How far the page is turned, in degrees clockwise, judged from pins that sit exactly on both axes. */
+export function tiltOf(axes: Axes): { x: number | null; y: number | null } {
+  const angle = (a: Point | null, b: Point | null, side: Side) => {
+    if (!a || !b || Math.hypot(b.x - a.x, b.y - a.y) < 20) return null;
+    const turn = side === "x" ? Math.atan2(b.y - a.y, b.x - a.x) : Math.atan2(a.x - b.x, b.y - a.y);
+    const degrees = (turn * 180) / Math.PI;
+    // The pins may be placed in either order.
+    return degrees > 90 ? degrees - 180 : degrees < -90 ? degrees + 180 : degrees;
+  };
+  return { x: angle(axes.pins[0], axes.pins[1], "x"), y: angle(axes.pins[2], axes.pins[3], "y") };
+}
+
+/** The part of the picture where marks are looked for: the frame, or the room between the pins with a little to spare. */
+export function plotArea(axes: Axes, pixels: Pick<Pixels, "width" | "height">): Area {
+  const placed = axes.pins.filter((pin): pin is Point => pin !== null);
+  const whole = { left: 0, top: 0, right: pixels.width, bottom: pixels.height };
+  if (axes.frame) return fitArea(axes.frame, { ...pixels, data: new Uint8ClampedArray() });
+  if (placed.length < 4) return whole;
+  const xs = [placed[0].x, placed[1].x];
+  const ys = [placed[2].y, placed[3].y];
+  const spareX = Math.abs(xs[0] - xs[1]) * 0.04 + 2;
+  const spareY = Math.abs(ys[0] - ys[1]) * 0.04 + 2;
+  return fitArea({ left: Math.min(...xs) - spareX, top: Math.min(...ys) - spareY, right: Math.max(...xs) + spareX, bottom: Math.max(...ys) + spareY }, { ...pixels, data: new Uint8ClampedArray() });
+}
+
+/**
+ * Rounds a value to what the picture can show. By itself it keeps about a
+ * quarter of a pixel; otherwise the given number of significant digits.
+ */
+export function tidy(value: number, digits: number | "auto", worth: number): number {
+  if (!Number.isFinite(value)) return value;
+  if (digits !== "auto") return Number(value.toPrecision(digits));
+  if (!(worth > 0)) return Number(value.toPrecision(6));
+  const places = Math.ceil(-Math.log10(worth / 4) - 1e-9);
+  if (places > 12) return Number(value.toPrecision(Math.min(17, Math.max(3, places + Math.ceil(Math.log10(Math.abs(value) || 1)) + 1))));
+  if (places >= 0) return Number(value.toFixed(places)) + 0;
+  const step = 10 ** -places;
+  return Math.round(value / step) * step + 0;
+}
+
+/** Round values between two ends, about `wanted` of them: 0, 20, 40 … or 1, 10, 100. */
+export function roundSteps(from: number, to: number, wanted: number, log = false): number[] {
+  const [low, high] = from < to ? [from, to] : [to, from];
+  if (log) {
+    if (low <= 0) return [];
+    const decades: number[] = [];
+    for (let power = Math.ceil(Math.log10(low) - 1e-9); power <= Math.floor(Math.log10(high) + 1e-9); power += 1) decades.push(10 ** power);
+    if (decades.length >= 2) return decades;
+    return roundSteps(low, high, wanted).filter((value) => value > 0);
+  }
+  const step = roundStep((high - low) / Math.max(1, wanted));
+  return multiples(low, high, step);
+}
+
+/** The next 1, 2 or 5 times a power of ten that is not smaller. */
+export function roundStep(rough: number): number {
+  if (!(rough > 0) || !Number.isFinite(rough)) return 1;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const times = rough / power;
+  return (times <= 1 + 1e-9 ? 1 : times <= 2 + 1e-9 ? 2 : times <= 5 + 1e-9 ? 5 : 10) * power;
+}
+
+/** All multiples of a step between two ends, both included. */
+export function multiples(from: number, to: number, step: number, limit = 5000): number[] {
+  const [low, high] = from < to ? [from, to] : [to, from];
+  if (!(step > 0) || (high - low) / step > limit) return [];
+  const list: number[] = [];
+  const slack = step * 1e-6;
+  for (let count = Math.ceil((low - slack) / step); count * step <= high + slack; count += 1) list.push(Number((count * step).toPrecision(12)) + 0);
+  return list;
+}

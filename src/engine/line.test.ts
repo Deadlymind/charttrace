@@ -1,0 +1,149 @@
+import { expect, test } from "vitest";
+import { checkLine } from "./check";
+import { probe } from "./colour";
+import { addNoise, drawBox, drawLine, sheet } from "./drawing";
+import { corners, followLine, heightAt, type Path, pointsAt, pointsEvery, strokeAt } from "./line";
+import { type Point, type Rgb, wholeArea } from "./types";
+
+const ink: Rgb = [30, 30, 34];
+const pale: Rgb = [224, 229, 237];
+const values = [16, 24, 42, 36, 48, 61, 50, 41, 55, 75, 70, 80, 92];
+const truth = values.map((value, index) => ({ x: 90 + index * 70, y: 460 - value * 4 }));
+const heightOn = (points: readonly Point[], x: number) => {
+  const next = Math.max(1, points.findIndex((point) => point.x >= x));
+  const [a, b] = [points[next - 1], points[next]];
+  return a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x);
+};
+const follow = (...input: Parameters<typeof followLine>): Path => {
+  const path = followLine(...input);
+  if (!path) throw Error("no line found");
+  return path;
+};
+/** The largest distance between a path and the line it was drawn from, away from the corners. */
+const worst = (path: Path, points: readonly Point[], margin = 4) => {
+  let most = 0;
+  for (let x = points[0].x + margin; x <= points[points.length - 1].x - margin; x += 1) {
+    if (points.some((point) => Math.abs(point.x - x) < margin)) continue;
+    most = Math.max(most, Math.abs((heightAt(path, x) ?? 1e9) - heightOn(points, x)));
+  }
+  return most;
+};
+const wave = (height: (x: number) => number) => Array.from({ length: 421 }, (_, index) => ({ x: 80 + index * 2, y: height(80 + index * 2) }));
+
+test("finds the middle of a stroke between two pixels", () => {
+  const pixels = sheet(60, 40);
+  drawBox(pixels, 0, 17.3, 60, 21.3, ink);
+  const path = follow(pixels, { x: 20, y: 19 }, { area: wholeArea(pixels) });
+  expect(path.left).toBe(0);
+  expect(path.centres).toHaveLength(60);
+  for (const centre of path.centres) expect(centre).toBeCloseTo(19.3, 1);
+});
+
+test("follows lines of any thickness to a tenth of a pixel, over a grid", () => {
+  for (const width of [1, 1.4, 2, 3, 5, 9]) {
+    const pixels = sheet(1000, 540, [255, 253, 250]);
+    for (let y = 60; y <= 460; y += 80) drawBox(pixels, 90, y - 0.5, 930, y + 0.5, pale);
+    for (let x = 90; x <= 930; x += 70) drawBox(pixels, x - 0.5, 60, x + 0.5, 460, pale);
+    drawLine(pixels, truth, width, [5, 134, 117]);
+    const path = follow(pixels, { x: 300, y: heightOn(truth, 300) + 2 }, { area: wholeArea(pixels) });
+    expect(worst(path, truth, width + 3)).toBeLessThan(0.15);
+  }
+});
+
+test("dust on old paper costs little", () => {
+  const pixels = sheet(1000, 540, [236, 220, 180]);
+  drawLine(pixels, truth, 4, [60, 45, 30]);
+  addNoise(pixels, 12);
+  expect(worst(follow(pixels, { x: 300, y: heightOn(truth, 300) }, { area: wholeArea(pixels) }), truth, 7)).toBeLessThan(0.25);
+});
+
+test("the corners of a line are the points it was drawn from", () => {
+  const pixels = sheet(1000, 540);
+  drawLine(pixels, truth, 3, ink);
+  const found = corners(follow(pixels, { x: 300, y: heightOn(truth, 300) }, { area: wholeArea(pixels) }));
+  expect(found).toHaveLength(truth.length);
+  found.slice(1, -1).forEach((point, index) => {
+    expect(Math.abs(point.x - truth[index + 1].x)).toBeLessThan(0.3);
+    expect(Math.abs(point.y - truth[index + 1].y)).toBeLessThan(0.3);
+  });
+});
+
+test("bridges the gaps of a dashed line", () => {
+  const pixels = sheet(1000, 540);
+  const line = wave((x) => 270 - 150 * Math.sin(x / 120));
+  for (let index = 0; index < line.length; index += 12) drawLine(pixels, line.slice(index, index + 7), 3, ink);
+  const path = follow(pixels, { x: 200, y: heightOn(line, 200) }, { area: wholeArea(pixels) });
+  expect(path.left).toBeLessThan(82);
+  expect(path.left + path.centres.length).toBeGreaterThan(900);
+  for (let x = 90; x < 900; x += 7) expect(Math.abs((heightAt(path, x) ?? 1e9) - heightOn(line, x))).toBeLessThan(0.4);
+});
+
+test("goes straight on where two lines of one colour cross", () => {
+  const pixels = sheet(1000, 540);
+  const falling = wave((x) => 120 + (x - 80) * 0.35);
+  const rising = wave((x) => 420 - (x - 80) * 0.35);
+  drawLine(pixels, falling, 4, ink);
+  drawLine(pixels, rising, 4, ink);
+  for (const line of [falling, rising]) expect(worst(follow(pixels, { x: 200, y: heightOn(line, 200) }, { area: wholeArea(pixels) }), line, 0)).toBeLessThan(0.8);
+});
+
+test("follows the one of two equal lines that was clicked, inside the given area only", () => {
+  const pixels = sheet(120, 90);
+  drawBox(pixels, 0, 20, 120, 23, ink);
+  drawBox(pixels, 0, 60, 120, 63, ink);
+  const area = { left: 10, top: 0, right: 100, bottom: 90 };
+  const path = follow(pixels, { x: 40, y: 61 }, { area });
+  expect(path.left).toBe(10);
+  expect(path.centres).toHaveLength(90);
+  for (const centre of path.centres) expect(centre).toBeCloseTo(61.5, 5);
+  expect(followLine(pixels, { x: 5, y: 61 }, { area })).toBeNull();
+  expect(followLine(pixels, { x: 40, y: 41 }, { area })).toBeNull();
+});
+
+test("a click on the tint under an area chart counts for the line above it", () => {
+  const pixels = sheet(1000, 540);
+  const line = wave((x) => 270 - 150 * Math.sin(x / 140));
+  for (let x = 80; x < 920; x += 1) drawBox(pixels, x, heightOn(line, x + 0.5), x + 1, 500, [190, 220, 215]);
+  drawLine(pixels, line, 4, [5, 134, 117]);
+  expect(worst(follow(pixels, { x: 200, y: heightOn(line, 200) + 6 }, { area: wholeArea(pixels) }), line, 2)).toBeLessThan(0.2);
+});
+
+test("empty paper, filled areas and places outside give nothing", () => {
+  const pixels = sheet(200, 100);
+  const area = wholeArea(pixels);
+  for (const place of [{ x: 100, y: 50 }, { x: -1, y: 0 }, { x: Number.NaN, y: 3 }, { x: 200, y: 50 }]) expect(followLine(pixels, place, { area })).toBeNull();
+  drawBox(pixels, 0, 0, 200, 100, ink);
+  expect(probe(pixels, { x: 100, y: 50 }, area)).toBeNull();
+});
+
+test("a grid line from top to bottom is not a curve", () => {
+  const pixels = sheet(200, 100);
+  drawBox(pixels, 99, 0, 101, 100, ink);
+  expect(followLine(pixels, { x: 100, y: 50 }, { area: wholeArea(pixels) })).toBeNull();
+});
+
+test("sets points at given places, every few pixels, and reads single columns", () => {
+  const pixels = sheet(100, 60);
+  drawLine(pixels, [{ x: 10, y: 50 }, { x: 90, y: 10 }], 3, ink);
+  const path = follow(pixels, { x: 50, y: 30 }, { area: wholeArea(pixels) });
+  expect(pointsAt(path, [30, 500])).toHaveLength(1);
+  expect(pointsAt(path, [30])[0].y).toBeCloseTo(40, 1);
+  const every = pointsEvery(path, 10, 50.2);
+  expect(every.some((point) => point.x === 50.5)).toBe(true);
+  expect(every[1].x - every[0].x).toBe(10);
+  expect(strokeAt(pixels, 30, 38, 8, path, wholeArea(pixels))).toBeCloseTo(39.75, 1);
+  expect(strokeAt(pixels, 30, 10, 5, path, wholeArea(pixels))).toBeNull();
+});
+
+test("the check finds the place that the points cut short", () => {
+  const pixels = sheet(300, 200);
+  const line = [{ x: 20, y: 150 }, { x: 150, y: 40 }, { x: 280, y: 150 }];
+  drawLine(pixels, line, 3, ink);
+  const path = follow(pixels, { x: 60, y: heightOn(line, 60) }, { area: wholeArea(pixels) });
+  const good = checkLine(path, line);
+  expect(good?.average).toBeLessThan(0.1);
+  const bad = checkLine(path, [line[0], line[2]]);
+  expect(bad?.largest).toBeGreaterThan(105);
+  expect(bad?.worst.x).toBeCloseTo(150, -1);
+  expect(checkLine(path, [line[0]])).toBeNull();
+});

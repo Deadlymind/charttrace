@@ -1,0 +1,104 @@
+import { expect, test } from "vitest";
+import { type Axes, placeOf, plotArea, readNumber, readValue, roundSteps, type Scale, scaleOf, tidy, tiltOf } from "./scale";
+import type { Point } from "./types";
+
+const base: Axes = {
+  pins: [
+    { x: 0, y: 0 },
+    { x: 100, y: 0 },
+    { x: 0, y: 100 },
+    { x: 0, y: 0 },
+  ],
+  values: ["1", "100", "0", "1"],
+  logs: [true, false],
+  tilted: false,
+  frame: null,
+};
+const scale = (axes: Axes, side: "x" | "y") => {
+  const found = scaleOf(axes, side);
+  if (!found.ok) throw Error(found.problem);
+  return found;
+};
+const read = (axes: Axes, place: Point) => [readValue(scale(axes, "x"), place), readValue(scale(axes, "y"), place)];
+const problem = (axes: Axes, side: "x" | "y") => {
+  const found = scaleOf(axes, side);
+  return found.ok ? null : found.problem;
+};
+
+test("linear, inverted and logarithmic axes", () => {
+  const [x, y] = read(base, { x: 50, y: 25 });
+  expect(x).toBeCloseTo(10, 10);
+  expect(y).toBeCloseTo(0.75, 10);
+  expect(problem({ ...base, values: ["0", "100", "0", "1"] }, "x")).toBe("positive");
+});
+
+test("the values at the pins themselves are exact", () => {
+  const axes: Axes = { ...base, values: ["0.1", "0.7", "-3", "1e-9"], logs: [false, false] };
+  expect(read(axes, { x: 0, y: 100 })).toEqual([0.1, -3]);
+  expect(read(axes, { x: 100, y: 0 })).toEqual([0.7, 1e-9]);
+});
+
+test("extreme logarithmic ranges do not overflow", () => {
+  const axes: Axes = { ...base, values: ["1e-200", "1e200", "1", "2"] };
+  expect(tidy(readValue(scale(axes, "x"), { x: 50, y: 0 }), 7, 1)).toBe(1);
+});
+
+test("says what is missing", () => {
+  expect(problem({ ...base, values: ["1", "1", "1", "2"] }, "x")).toBe("same");
+  expect(problem({ ...base, values: ["1", "", "1", "2"] }, "x")).toBe("number");
+  expect(problem({ ...base, pins: [...base.pins.slice(0, 3), null] }, "y")).toBe("pins");
+  expect(problem({ ...base, pins: [base.pins[0], { x: 0.4, y: 80 }, base.pins[2], base.pins[3]] }, "x")).toBe("close");
+});
+
+test("on a straight page only the distance along the axis counts", () => {
+  const axes: Axes = { ...base, pins: [{ x: 0, y: 40 }, { x: 100, y: 7 }, { x: 60, y: 100 }, { x: 3, y: 0 }], values: ["0", "10", "0", "10"], logs: [false, false] };
+  expect(read(axes, { x: 50, y: 20 })).toEqual([5, 8]);
+});
+
+test("a turned page is read along its own axes, and back", () => {
+  const angle = 0.05;
+  const turn = (x: number, y: number): Point => ({ x: 300 + x * Math.cos(angle) - y * Math.sin(angle), y: 200 + x * Math.sin(angle) + y * Math.cos(angle) });
+  const axes: Axes = { pins: [turn(0, 0), turn(200, 0), turn(0, 0), turn(0, -100)], values: ["0", "20", "0", "10"], logs: [false, false], tilted: true, frame: null };
+  const place = turn(50, -30);
+  const [x, y] = read(axes, place);
+  expect(x).toBeCloseTo(5, 9);
+  expect(y).toBeCloseTo(3, 9);
+  const back = placeOf(axes, scale(axes, "x"), scale(axes, "y"), 5, 3);
+  expect(back.x).toBeCloseTo(place.x, 9);
+  expect(back.y).toBeCloseTo(place.y, 9);
+  expect(tiltOf(axes).x).toBeCloseTo((angle * 180) / Math.PI, 6);
+  expect(tiltOf(axes).y).toBeCloseTo((angle * 180) / Math.PI, 6);
+});
+
+test("reads numbers the way people write them", () => {
+  const cases: [string, number][] = [["12", 12], ["1,5", 1.5], ["1.5", 1.5], ["1,200", 1200], ["1 200", 1200], ["1.200.000", 1_200_000], ["1,200.5", 1200.5], ["−4", -4], ["10^3", 1000], ["2×10^-2", 0.02], ["5e6", 5e6], ["٣٫٥", 3.5], [".5", 0.5], ["0,5", 0.5]];
+  for (const [text, value] of cases) expect(readNumber(text)).toBeCloseTo(value, 12);
+  for (const text of ["", "abc", "1-2", "12px", "--3"]) expect(readNumber(text)).toBeNaN();
+});
+
+test("keeps the digits that the picture can show, and no more", () => {
+  expect(tidy(41.96428, "auto", 0.25)).toBe(41.96);
+  expect(tidy(411.63, "auto", 1.02)).toBe(411.6);
+  expect(tidy(123456.7, "auto", 2500)).toBe(123500);
+  expect(tidy(1999.99, "auto", 0.9)).toBe(2000);
+  expect(Object.is(tidy(-0.001, "auto", 1), 0)).toBe(true);
+  expect(tidy(0.6667, 3, 0.25)).toBe(0.667);
+});
+
+test("the reading area takes the pins in any order", () => {
+  const axes: Axes = { ...base, pins: [{ x: 160, y: 0 }, { x: 40, y: 0 }, { x: 0, y: 30 }, { x: 0, y: 130 }] };
+  const area = plotArea(axes, { width: 200, height: 140 });
+  expect(area.left).toBeLessThan(40);
+  expect(area.left).toBeGreaterThan(30);
+  expect(area.top).toBeLessThan(30);
+  expect(area.right).toBeLessThan(175);
+  expect(area.bottom).toBeLessThanOrEqual(140);
+  expect(plotArea({ ...axes, pins: [null, null, null, null] }, { width: 200, height: 140 })).toEqual({ left: 0, top: 0, right: 200, bottom: 140 });
+});
+
+test("round steps for scales and grids", () => {
+  expect(roundSteps(0, 12, 6)).toEqual([0, 2, 4, 6, 8, 10, 12]);
+  expect(roundSteps(1, 1000, 5, true)).toEqual([1, 10, 100, 1000]);
+  expect(roundSteps(100, 0, 5)).toEqual([0, 20, 40, 60, 80, 100]);
+  expect((scale(base, "x") as Scale).worth(1)).toBeGreaterThan((scale(base, "x") as Scale).worth(0));
+});

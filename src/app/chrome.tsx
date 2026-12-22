@@ -1,186 +1,109 @@
 "use client";
+import { Menu, Moon, Sun } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { ThemeProvider, useTheme } from "next-themes";
 import { useRef } from "react";
-import { usePathname } from "next/navigation";
-import {
-  Moon,
-  Sun,
-  ArrowUpRight,
-  LockKeyhole,
-  CircleHelp,
-  X,
-  Menu,
-} from "lucide-react";
-import { product as p, Mark } from "./product";
-import { guide as g } from "./guide-data";
+import { Kit, LoadoutButton } from "@/kit";
 import { LanguageMenu } from "./language";
-import "./site.css";
+import { product } from "./product";
 
-const navigation = [
-  ["/", "Home"],
-  ["/editor/", "Editor"],
-  ["/guide/", "How it works"],
-  ["/faq/", "FAQ"],
-  ["/privacy/", "Privacy"],
-] as const;
-function Frame({ children }: { children: React.ReactNode }) {
-  const help = useRef<HTMLDialogElement>(null),
-    drawer = useRef<HTMLDialogElement>(null);
+export const pages = [
+  { href: "/", title: "Home" },
+  { href: "/editor/", title: "Editor" },
+  { href: "/guide/", title: "How it works" },
+  { href: "/faq/", title: "FAQ" },
+  { href: "/privacy/", title: "Privacy" },
+];
+
+/** The app's sign: a loupe over a curve. The same drawing as in the tab of the browser. */
+export function Mark({ size = 30 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden="true" className="mark">
+      <rect width="48" height="48" rx="11" fill="#f0935a" />
+      <path d="M30.5 30.5L40 40" fill="none" stroke="#2a2932" strokeWidth="7.5" strokeLinecap="round" />
+      <circle cx="20.5" cy="20.5" r="12" fill="#fff" stroke="#2a2932" strokeWidth="5" />
+      <path d="M13.5 25c4 1 5.5-7 9-6 3 .8 3.5 2.5 6 .5S33 12 40.5 9" fill="none" stroke="#f0935a" strokeWidth="10.6" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M13.5 25c4 1 5.5-7 9-6 3 .8 3.5 2.5 6 .5S33 12 40.5 9" fill="none" stroke="#1d50bf" strokeWidth="4.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function ThemeButton() {
   const { resolvedTheme, setTheme } = useTheme();
-  const route = usePathname().replace(/\/?$/, "/");
-  const editing = route === "/editor/";
-  const links = navigation.map(([href, title]) => (
-    <a
-      key={href}
-      aria-current={route === href ? "page" : undefined}
-      href={href}
-      target={editing && href !== route ? "_blank" : undefined}
-      rel="noreferrer"
-      onClick={(e) => {
-        if (href === route) e.preventDefault();
-        drawer.current?.close();
-      }}
-    >
+  return (
+    <button type="button" className="icon-button" aria-label="Toggle theme" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>
+      <Sun size={19} strokeWidth={1.9} className="for-dark" aria-hidden="true" />
+      <Moon size={19} strokeWidth={1.9} className="for-light" aria-hidden="true" />
+    </button>
+  );
+}
+
+function Links({ from = 0, to = pages.length, onFollow }: { from?: number; to?: number; onFollow?: () => void }) {
+  const here = usePathname().replace(/\/?$/, "/");
+  return pages.slice(from, to).map(({ href, title }) => (
+    <a key={href} href={href} aria-current={here === href ? "page" : undefined} onClick={onFollow}>
       {title}
     </a>
   ));
+}
+
+function Frame({ children }: { children: React.ReactNode }) {
+  const menu = useRef<HTMLDivElement>(null);
+  const editing = usePathname().startsWith("/editor");
   return (
     <>
-      <a href="#workspace" className="skip-tool">
-        Skip to workspace
+      <a href="#workspace" className="skip">
+        {editing ? "Skip to workspace" : "Skip to content"}
       </a>
-      <header className="site-top">
-        <div className="site-width row">
-          <a
-            href="/"
-            translate="no"
-            className="site-logo"
-            target={editing ? "_blank" : undefined}
-            rel="noreferrer"
-          >
-            <span>
-              <Mark size={21} strokeWidth={2.1} />
-            </span>
-            {p.name}
+      <header className="top">
+        <div className={editing ? "top-row top-row-wide" : "top-row"}>
+          <a href="/" className="brand" translate="no">
+            <Mark />
+            {product.name}
           </a>
-          <nav className="site-nav">{links.slice(1)}</nav>
-          <div className="site-actions">
-            {editing && (
-              <button
-                type="button"
-                className="site-guide"
-                aria-label="How to use"
-                onClick={() => help.current?.showModal()}
-              >
-                <CircleHelp size={18} />
-                <span>How to use</span>
-              </button>
-            )}
+          <nav className="top-links" aria-label="Pages">
+            <Links from={1} to={4} />
+          </nav>
+          <div className="top-tools">
             <LanguageMenu />
-            <button
-              type="button"
-              aria-label="Toggle theme"
-              className="site-mode"
-              onClick={() =>
-                setTheme(resolvedTheme === "dark" ? "light" : "dark")
-              }
-            >
-              <Sun size={18} />
-              <Moon size={18} />
+            <ThemeButton />
+            <button type="button" className="icon-button only-small" aria-label="Menu" popoverTarget="page-menu">
+              <Menu size={20} strokeWidth={1.9} aria-hidden="true" />
             </button>
-            <button
-              type="button"
-              className="site-menu"
-              aria-label="Menu"
-              aria-haspopup="dialog"
-              onClick={() => drawer.current?.showModal()}
-            >
-              <Menu size={20} />
-            </button>
+            <LoadoutButton />
           </div>
+        </div>
+        <div ref={menu} id="page-menu" popover="auto" className="page-menu">
+          <nav aria-label="Menu">
+            <Links onFollow={() => menu.current?.hidePopover()} />
+          </nav>
         </div>
       </header>
-      <main id="workspace" className="site-width" tabIndex={-1}>
+      <main id="workspace" tabIndex={-1}>
         {children}
       </main>
-      <footer className="site-width site-foot row">
-        <span>
-          <LockKeyhole size={14} />
-          Files stay on your device
-        </span>
-        <a
-          href="/privacy/"
-          target={editing ? "_blank" : undefined}
-          rel="noreferrer"
-        >
-          Privacy
-        </a>
-        <a
-          href={"https://github.com/Deadlymind/" + p.id}
-          target="_blank"
-          rel="noreferrer"
-        >
-          View source <ArrowUpRight size={14} />
-        </a>
-        <a
-          href="https://deadlymind.com/en/loadout"
-          target="_blank"
-          rel="noreferrer"
-          translate="no"
-        >
-          Loadout <ArrowUpRight size={14} />
-        </a>
-      </footer>
-      <dialog ref={drawer} className="site-help" aria-label="Menu">
-        <div className="row">
-          <strong translate="no">{p.name}</strong>
-          <button
-            type="button"
-            className="btn"
-            aria-label="Close"
-            onClick={() => drawer.current?.close()}
-          >
-            <X size={18} />
-          </button>
+      <footer className="foot">
+        <div className="wide foot-row">
+          <p>Files stay on your device</p>
+          <nav aria-label="More">
+            <a href="/privacy/">Privacy</a>
+            <a href="/faq/">FAQ</a>
+            <a href={product.source}>View source</a>
+            <a href="https://deadlymind.com/en/loadout" translate="no">
+              Loadout
+            </a>
+          </nav>
         </div>
-        <nav className="site-list">{links}</nav>
-      </dialog>
-      {editing && (
-        <dialog ref={help} className="site-help" aria-labelledby="guide-title">
-          <div className="row">
-            <span className="eyebrow">{g.kind}</span>
-            <button
-              type="button"
-              className="btn"
-              aria-label="Close guide"
-              onClick={() => help.current?.close()}
-            >
-              <X size={17} />
-            </button>
-          </div>
-          <h2 id="guide-title">{p.headline}</h2>
-          <ol className="site-quick">
-            {g.steps.map((s) => (
-              <li key={s}>{s}</li>
-            ))}
-          </ol>
-          <hr />
-          <a className="btn" href="/guide/" target="_blank" rel="noreferrer">
-            How it works <ArrowUpRight size={15} />
-          </a>
-        </dialog>
-      )}
+      </footer>
     </>
   );
 }
+
 export function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <ThemeProvider
-      attribute="class"
-      defaultTheme="system"
-      disableTransitionOnChange
-    >
+    <ThemeProvider attribute="class" defaultTheme="system" disableTransitionOnChange>
       <Frame>{children}</Frame>
+      <Kit app="charttrace" pages={pages} />
     </ThemeProvider>
   );
 }
