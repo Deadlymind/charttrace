@@ -56,6 +56,13 @@ export function TopBar({ editor, work, onOpen, onSaveProject }: Props) {
     samples.current?.hidePopover();
     run();
   };
+  /** What this browser has of the work just now. */
+  const kept = () => {
+    if (draft.refused) return t("This browser does not let ChartTrace keep your work. Save a project before you leave.");
+    if (draft.pending) return t("Saving your last change …");
+    if (!draft.savedAt) return t("Your work is kept in this browser as you go.");
+    return t("Kept in this browser at {time}.", { time: new Date(draft.savedAt).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" }) });
+  };
   return (
     <div className="desk-bar">
       <input
@@ -127,13 +134,7 @@ export function TopBar({ editor, work, onOpen, onSaveProject }: Props) {
           Open project
         </button>
         <p className="quiet">A project file holds the picture and all your work on it.</p>
-        <p className="quiet">
-          {draft.refused
-            ? t("This browser does not let ChartTrace keep your work. Save a project before you leave.")
-            : draft.savedAt
-              ? t("Kept in this browser at {time}.", { time: new Date(draft.savedAt).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" }) })
-              : t("Your work is kept in this browser as you go.")}
-        </p>
+        <p className="quiet">{kept()}</p>
       </div>
     </div>
   );

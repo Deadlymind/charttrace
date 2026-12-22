@@ -57,6 +57,8 @@ const icons: Record<Tool, ReactNode> = {
 const tabs: readonly Tab[] = ["tool", "numbers", "check", "curve"];
 
 /** What to do next, as long as nothing else has to be said. */
+const nothing = () => undefined;
+
 function advice(work: Work, tool: Tool): string {
   if (tool === "axes") {
     const missing = work.axes.pins.indexOf(null);
@@ -122,6 +124,11 @@ export function Editor() {
     { id: "delete", title: t("Remove the selected point"), group: t("Edit"), keys: ["delete", "backspace"], run: removeSelected, when: selected !== null },
     { id: "deselect", title: t("Deselect"), group: t("Edit"), keys: "escape", run: () => setSelected(null), when: selected !== null, onlyKeys: true },
     { id: "series", title: t("Add series"), group: t("Edit"), run: () => edit(addSeries), when: work !== null },
+    // The picture listens to these itself while it has the focus. They stand here for the list of keys.
+    { id: "cross", title: t("Move the crosshair or a chosen point by one pixel"), group: t("On the picture"), keys: "←+↑+↓+→", run: nothing, onlyKeys: true },
+    { id: "cross-ten", title: t("Move by ten pixels"), group: t("On the picture"), keys: "shift+←+↑+↓+→", run: nothing, onlyKeys: true },
+    { id: "cross-enter", title: t("Click at the crosshair"), group: t("On the picture"), keys: "enter", run: () => stage.current?.enter(), onlyKeys: true },
+    { id: "size", title: t("Enlarge, reduce or fit the picture"), group: t("On the picture"), keys: ["plus", "-", "0"], run: nothing, onlyKeys: true },
     ...tools.map((one) => ({ id: `tool-${one}`, title: t("Tool: {name}", { name: toolName(one) }), group: t("Tools"), run: () => choose(one) })),
     { id: "tracing", title: t("Tracing paper"), group: t("Tools"), run: () => setTracing(tracing ? 0 : 0.9) },
     ...printIds.map((id) => ({ id: `sample-${id}`, title: t("Open sample: {title}", { title: t(printOf(id).title) }), group: t("Samples"), run: () => void openPrint(id, false) })),

@@ -465,7 +465,8 @@ test.describe("editor", () => {
     await expect(note(page)).toContainText("Type in the values", { timeout: 20_000 });
     await page.getByRole("textbox", { name: "Value at X₂" }).fill("600");
     await page.getByRole("textbox", { name: "Title" }).fill("Tides at Low Wick");
-    await page.waitForTimeout(1500);
+    await page.getByRole("button", { name: "Project" }).click();
+    await expect(page.locator("#project")).toContainText("Kept in this browser at");
     await page.reload();
     await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("Tides at Low Wick");
     await expect(page.locator(".sheet-pixels canvas")).toBeVisible();
@@ -549,6 +550,42 @@ test.describe("editor", () => {
     await page.keyboard.press("Shift+ArrowRight");
     const after = await pin.boundingBox();
     expect((after?.x ?? 0) - (before?.x ?? 0)).toBeGreaterThan(3);
+  });
+
+  test("the keys of the picture stand in the list and work before it is clicked", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await openEditor(page);
+    await page.locator("body").press("Shift+?");
+    const list = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+    await expect(list.getByRole("heading", { name: "On the picture" })).toBeVisible();
+    await expect(list).toContainText("Click at the crosshair");
+    await settle(page, 400);
+    await shoot(page, "charttrace-keys");
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden();
+    // Enter without a crosshair only brings it out.
+    await expect(page.locator(".cross")).toBeHidden();
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".cross")).toBeVisible();
+    await expect(page.getByRole("application")).toBeFocused();
+    await expect(page.locator(".series li")).toHaveCount(1);
+    const size = page.locator(".zoom output");
+    const whole = (await size.textContent()) ?? "";
+    await page.keyboard.press("+");
+    await expect(size).not.toHaveText(whole);
+    await page.keyboard.press("0");
+    await expect(size).toHaveText(whole);
+    // Between the table and the picture nothing has to be clicked: the arrow keys find the picture by themselves.
+    await openEditor(page);
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator(".cross")).toBeVisible();
+    await expect(page.getByRole("application")).toBeFocused();
+    // But they stay with whatever has the focus.
+    const tool = page.getByRole("radio", { name: "Line" });
+    await tool.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("radio", { name: "Bars" })).toBeChecked();
+    await expect(page.getByRole("application")).not.toBeFocused();
   });
 
   for (const theme of ["light", "dark"] as const) {

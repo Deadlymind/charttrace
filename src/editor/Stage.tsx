@@ -19,7 +19,8 @@ import { titleOf } from "./words";
 export type StageHandle = {
   /** Brings a place of the picture into view, and puts the crosshair there. */
   reveal: (place: Point) => void;
-  focus: () => void;
+  /** What Enter does while nothing else has the focus. */
+  enter: () => void;
 };
 
 type Props = {
@@ -43,6 +44,12 @@ type Props = {
 type Drag = { kind: "press"; from: Point; touch: boolean } | { kind: "pan"; from: Point; view: View } | { kind: "point"; index: number; off: Point; moved: boolean } | { kind: "pinch"; span: number; middle: Point; view: View } | { kind: "over" };
 
 const still: View = { scale: 1, x: 0, y: 0 };
+
+/** Whether the keyboard belongs to nothing in particular. On small screens the arrow keys then scroll the page. */
+const idle = (): boolean => {
+  const held = document.activeElement;
+  return (!held || held === document.body || held.id === "workspace") && window.matchMedia("(min-width: 940px)").matches && !document.querySelector("dialog:modal");
+};
 
 export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, spot, floating, onScale, onPin, handle }: Props) {
   useLocale();
@@ -140,8 +147,6 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
     },
     [view, picture, size, setView, cross],
   );
-  useImperativeHandle(handle, () => ({ reveal, focus: () => surface.current?.focus() }), [reveal]);
-
   // React listens to the wheel passively, which would let the page scroll along.
   const wheel = useRef<(event: WheelEvent) => void>(() => undefined);
   useEffect(() => {
@@ -311,7 +316,20 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
   };
   useEffect(() => () => clearTimeout(speaking.current), []);
 
-  const onKeyDown = (event: React.KeyboardEvent) => {
+  const middle = { x: Math.round(picture.width / 2), y: Math.round(picture.height / 2) };
+  /** Clicks at the crosshair. As long as there is none, it first comes out in the middle. */
+  const enter = () => {
+    const point = selected === null ? null : activeOf(work).points[selected];
+    if (point) {
+      setSelected(null);
+      cross.set(point);
+    } else if (cross.place) act(cross.place, false);
+    else {
+      cross.set(middle);
+      say(middle);
+    }
+  };
+  const onKeyDown = (event: Pick<KeyboardEvent, "key" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "preventDefault">) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const step = event.shiftKey ? 10 : 1;
     const way = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key];
@@ -319,21 +337,41 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
     const point = selected === null ? null : series.points[selected];
     if (way) {
       event.preventDefault();
-      const from = point ?? cross.place ?? { x: Math.round(picture.width / 2), y: Math.round(picture.height / 2) };
+      const from = point ?? cross.place ?? middle;
       const place = inside({ x: from.x + way[0], y: from.y + way[1] });
       if (point && selected !== null) edit((now) => movePoint(now, series.id, selected, place), `nudge-${selected}`);
       reveal(place);
       say(place);
     } else if (event.key === "Enter") {
       event.preventDefault();
-      if (point) {
-        setSelected(null);
-        cross.set(point);
-      } else act(cross.place ?? { x: picture.width / 2, y: picture.height / 2 }, false);
+      enter();
     } else if (event.key === "+" || event.key === "=") zoom(1.4, cross.place ? toScreen(view, cross.place) : undefined);
     else if (event.key === "-") zoom(1 / 1.4, cross.place ? toScreen(view, cross.place) : undefined);
     else if (event.key === "0") setMoved(null);
   };
+
+  useImperativeHandle(handle, () => ({
+    reveal,
+    enter: () => {
+      if (!idle()) return;
+      enter();
+      surface.current?.focus({ preventScroll: true });
+    },
+  }));
+  // A click on the picture already does something. The arrow keys therefore reach it without one.
+  const press = useRef(onKeyDown);
+  useEffect(() => {
+    press.current = onKeyDown;
+  });
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || !event.key.startsWith("Arrow") || !idle()) return;
+      surface.current?.focus({ preventScroll: true });
+      press.current(event);
+    };
+    window.addEventListener("keydown", listen);
+    return () => window.removeEventListener("keydown", listen);
+  }, []);
 
   return (
     <div className="easel">
@@ -376,6 +414,9 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
             if (event.pointerType === "mouse" && !drag.current) cross.set(null);
           }}
           onKeyDown={onKeyDown}
+          onFocus={(event) => {
+            if (!cross.place && event.currentTarget.matches(":focus-visible")) cross.set(middle);
+          }}
         />
         {tool === "axes" && ready && (
           <Pins
