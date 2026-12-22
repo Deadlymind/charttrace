@@ -1,18 +1,19 @@
 // The numbers as files: CSV, TSV and JSON, one row for each point or one
 // column for each series.
-import type { Reading } from "./document";
+/** One row of the table. A date is already written out, and null is an empty cell. */
+export type Row = { x: number | string | null; y: number | string | null; label: string | null };
 
 export type Named = {
   name: string;
   /** Still called "Series 1", in whatever language. A single one of these needs no name column. */
   unnamed?: boolean;
-  rows: readonly Reading[];
+  rows: readonly Row[];
 };
 export type Layout = "rows" | "columns";
 export type Format = "csv" | "tsv" | "json";
 
-const first = (row: Reading): string | number => row.label ?? row.x ?? "";
-const second = (row: Reading): number | string => row.y ?? "";
+const first = (row: Row): string | number => row.label ?? row.x ?? "";
+const second = (row: Row): number | string => row.y ?? "";
 
 /** Text for a table. Spreadsheets would run a name that starts like a formula, so it gets an apostrophe. */
 function quoted(text: string): string {
@@ -21,7 +22,8 @@ function quoted(text: string): string {
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
-const cell = (value: string | number): string => (typeof value === "number" ? String(value) : value === "" || /^[+-]?\d+([.]\d+)?$/.test(value) ? value : quoted(value));
+const isDate = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d\d-\d\d$/.test(value);
+const cell = (value: string | number): string => (typeof value === "number" ? String(value) : value === "" || isDate(value) || /^[+-]?\d+([.]\d+)?$/.test(value) ? value : quoted(value));
 
 /** All series side by side: the first column holds X or the names of the bars, then one column for each series. */
 export function columnsOf(series: readonly Named[], corner = "x"): (string | number)[][] {
@@ -40,6 +42,7 @@ export function columnsOf(series: readonly Named[], corner = "x"): (string | num
   });
   const lines = [...keys.values()];
   if (lines.every(([key]) => typeof key === "number")) lines.sort((a, b) => (a[0] as number) - (b[0] as number));
+  else if (lines.every(([key]) => isDate(key))) lines.sort((a, b) => (a[0] < b[0] ? -1 : 1));
   return [[corner, ...series.map(({ name }) => name)], ...lines];
 }
 

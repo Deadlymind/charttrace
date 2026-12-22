@@ -5,7 +5,7 @@ import { checkLine, edgeError, type LineCheck } from "@/engine/check";
 import { type Scales, type Series, valueSide } from "@/engine/document";
 import type { Scale } from "@/engine/scale";
 import type { Point } from "@/engine/types";
-import { t } from "@/i18n";
+import { plural, t } from "@/i18n";
 import { useLocale } from "@/use-locale";
 import { Slider } from "./Options";
 import type { Editor } from "./useEditor";
@@ -32,10 +32,11 @@ function Gaps({ check }: { check: LineCheck }) {
   );
 }
 
-/** How much a distance in pixels means on an axis: units on a linear one, a share of the value on a logarithmic one. */
+/** How much a distance in pixels means on an axis: units on a linear one, a share of the value on a logarithmic one, days between dates. */
 function worthOf(scale: Scale, place: Point, pixels: number): string {
   const part = scale.part(place);
   const worth = scale.worth(part) * pixels;
+  if (scale.dates) return plural(Number(worth.toPrecision(2)), "{count} day", "{count} days");
   return scale.log ? `${rough((worth / Math.abs(scale.valueOf(part))) * 100)} %` : rough(worth);
 }
 

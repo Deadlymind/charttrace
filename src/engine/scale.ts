@@ -1,4 +1,5 @@
 // From places in the picture to values on the axes, and back.
+import { daysBetween, isDay, latinDigits, markSteps, readDay, stepNear, writeDay } from "./dates";
 import type { Area, Pixels, Point, Side } from "./types";
 import { fitArea } from "./types";
 
@@ -16,12 +17,14 @@ export type Axes = {
 };
 
 /** Why an axis cannot be used yet. */
-export type ScaleProblem = "pins" | "close" | "number" | "same" | "positive" | "range";
+export type ScaleProblem = "pins" | "close" | "number" | "same" | "positive" | "range" | "dates";
 
 export type Scale = {
   ok: true;
   side: Side;
   log: boolean;
+  /** The values are dates, counted in days. */
+  dates: boolean;
   /** How far a place is along the axis: 0 at the first pin, 1 at the second. */
   part: (place: Point) => number;
   valueOf: (part: number) => number;
@@ -35,19 +38,24 @@ export type NoScale = { ok: false; side: Side; problem: ScaleProblem };
 
 /** Reads a number the way people write it: 1,5 and 1.5, 1 200 and 1,200, 10^3, −4 and 5e6. */
 export function readNumber(text: string): number {
-  const plain = text
+  const plain = latinDigits(text)
     .trim()
     .replace(/[\u2212\u2013]/g, "-")
     .replace(/[\s\u00a0\u202f'’\u066c]/g, "")
-    .replace(/\u066b/g, ".")
-    .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x660))
-    .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x6f0));
+    .replace(/\u066b/g, ".");
   if (!plain) return Number.NaN;
   const power = /^([+-]?\d+(?:[.,]\d+)?)?(?:\*|x|×)?10\^?\(?([+-]?\d+)\)?$/i.exec(plain);
   if (power && plain.includes("^")) return Number((power[1] ?? "1").replace(",", ".")) * 10 ** Number(power[2]);
   // One comma is a decimal comma, unless exactly three digits follow a short group: 1,200.
   const text2 = /^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(plain) ? plain.replace(/,/g, "") : /^[+-]?\d{1,3}(\.\d{3}){2,}(,\d+)?$/.test(plain) ? plain.replace(/\./g, "").replace(",", ".") : plain.replace(",", ".");
   return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text2) ? Number(text2) : Number.NaN;
+}
+
+/** Reads the values of an axis. As soon as one of them is a date, the other may be a plain year. */
+export function readEnds(texts: readonly string[]): { ends: number[]; dates: boolean } {
+  const ends = texts.map(readNumber);
+  const dates = texts.some((text, index) => Number.isNaN(ends[index]) && !Number.isNaN(readDay(text)));
+  return { ends: dates ? texts.map((text) => readDay(text, true)) : ends, dates };
 }
 
 const cross = (a: Point, b: Point) => a.x * b.y - a.y * b.x;
@@ -68,8 +76,10 @@ export function scaleOf(axes: Axes, side: Side): Scale | NoScale {
   const at = side === "x" ? 0 : 2;
   const [a, b] = [axes.pins[at], axes.pins[at + 1]];
   if (!a || !b) return no("pins");
-  const from = readNumber(axes.values[at]);
-  const to = readNumber(axes.values[at + 1]);
+  const {
+    ends: [from, to],
+    dates,
+  } = readEnds(axes.values.slice(at, at + 2));
   // On a straight page only the distance along the axis counts, so pins may sit at different heights.
   const own = axes.tilted ? minus(b, a) : side === "x" ? { x: b.x - a.x, y: 0 } : { x: 0, y: b.y - a.y };
   const length = Math.hypot(own.x, own.y);
@@ -77,6 +87,7 @@ export function scaleOf(axes: Axes, side: Side): Scale | NoScale {
   if (!Number.isFinite(from) || !Number.isFinite(to)) return no("number");
   if (from === to) return no("same");
   const log = axes.logs[side === "x" ? 0 : 1];
+  if (log && dates) return no("dates");
   if (log && Math.min(from, to) <= 0) return no("positive");
   let other = direction(axes, side === "x" ? "y" : "x");
   // Without the other axis, a tilted page is taken to have square corners.
@@ -96,6 +107,7 @@ export function scaleOf(axes: Axes, side: Side): Scale | NoScale {
     ok: true,
     side,
     log,
+    dates,
     part: (place) => cross(minus(place, a), other) / whole,
     valueOf: worthAt,
     partOf: (value) => ((log ? Math.log10(value) : value) - low) / (high - low),
@@ -106,6 +118,9 @@ export function scaleOf(axes: Axes, side: Side): Scale | NoScale {
 
 /** The value of a place on one axis. */
 export const readValue = (scale: Scale, place: Point): number => scale.valueOf(scale.part(place));
+
+/** What a person typed, as a value of this axis. */
+export const readOn = (scale: Scale, text: string): number => (scale.dates ? readDay(text, true) : readNumber(text));
 
 /** Moves a place along one axis until it has this value there. Its value on the other axis stays. */
 export function movedTo(scale: Scale, place: Point, value: number): Point {
@@ -165,6 +180,22 @@ export function tidy(value: number, digits: number | "auto", worth: number): num
   if (places >= 0) return Number(value.toFixed(places)) + 0;
   const step = 10 ** -places;
   return Math.round(value / step) * step + 0;
+}
+
+/** Rounds a value of an axis to what can be read there. A date is always a whole day. Null when it cannot be written. */
+export function tidyOn(scale: Scale, place: Point, digits: number | "auto"): number | null {
+  const part = scale.part(place);
+  const value = scale.dates ? Math.round(scale.valueOf(part)) + 0 : tidy(scale.valueOf(part), digits, scale.worth(part));
+  return (scale.dates ? isDay(value) : Number.isFinite(value)) ? value : null;
+}
+
+/** Marks for an axis with their labels, about `wanted` of them: 0, 20, 40 … or 1, 10, 100, or the first days of months. */
+export function marksOn(scale: Scale, wanted: number): { value: number; text: string }[] {
+  const [low, high] = [scale.valueOf(0), scale.valueOf(1)];
+  if (!scale.dates) return roundSteps(low, high, wanted, scale.log).map((value) => ({ value, text: String(value) }));
+  const step = stepNear(Math.abs(high - low) / Math.max(1, wanted), markSteps);
+  const precision = step.unit === "day" ? "day" : step.count % 12 ? "month" : "year";
+  return daysBetween(low, high, step).map((value) => ({ value, text: writeDay(value, precision) }));
 }
 
 /** Round values between two ends, about `wanted` of them: 0, 20, 40 … or 1, 10, 100. */

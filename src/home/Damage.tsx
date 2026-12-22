@@ -136,36 +136,38 @@ export function Damage() {
             </svg>
           )}
         </div>
-        <div className="damage-tools">
-          {slider("blur", t("Blur, pixels"), 0, most.blur, 0.5)}
-          {slider("width", t("Width of the picture, pixels"), least, most.width, 20)}
-          <p className="damage-result" role="status">
-            {!found ? t("Reading the print …") : found.read === 0 ? t("The line is gone. Nothing could be read.") : t("{average} hats off on average, {largest} at worst.", { average: found.average.toFixed(1), largest: found.largest.toFixed(1) })}
-          </p>
-          {found && lost > 0 && found.read > 0 && <p>{t("{lost} of {all} years could not be read at all.", { lost, all: hatsLost.length })}</p>}
-        </div>
-        <figure className="damage-chart" data-ltr>
-          <svg viewBox={`0 0 ${chart.width} ${chart.height}`} role="img" aria-label={t("Average miss in hats for each strength of blur")}>
-            {[0, 2, 4, 6, 8, 10].map((value) => (
-              <g key={value}>
-                <path className="grid" d={`M${chart.left} ${plotY(value)}H${chart.right}`} />
-                <text x={chart.left - 8} y={plotY(value) + 4} textAnchor="end">
-                  {value}
+        <div className="damage-side">
+          <div className="damage-tools">
+            {slider("blur", t("Blur, pixels"), 0, most.blur, 0.5)}
+            {slider("width", t("Width of the picture, pixels"), least, most.width, 20)}
+            <p className="damage-result" role="status">
+              {!found ? t("Reading the print …") : found.read === 0 ? t("The line is gone. Nothing could be read.") : t("{average} hats off on average, {largest} at worst.", { average: found.average.toFixed(1), largest: found.largest.toFixed(1) })}
+            </p>
+            {found && lost > 0 && found.read > 0 && <p>{t("{lost} of {all} years could not be read at all.", { lost, all: hatsLost.length })}</p>}
+          </div>
+          <figure className="damage-chart" data-ltr>
+            <svg viewBox={`0 0 ${chart.width} ${chart.height}`} role="img" aria-label={t("Average miss in hats for each strength of blur")}>
+              {[0, 2, 4, 6, 8, 10].map((value) => (
+                <g key={value}>
+                  <path className="grid" d={`M${chart.left} ${plotY(value)}H${chart.right}`} />
+                  <text x={chart.left - 8} y={plotY(value) + 4} textAnchor="end">
+                    {value}
+                  </text>
+                </g>
+              ))}
+              {blurs.map((blur) => (
+                <text key={blur} x={plotX(blur)} y={chart.bottom + 18} textAnchor="middle">
+                  {blur}
                 </text>
-              </g>
-            ))}
-            {blurs.map((blur) => (
-              <text key={blur} x={plotX(blur)} y={chart.bottom + 18} textAnchor="middle">
-                {blur}
-              </text>
-            ))}
-            {[...sweeps].map(([size, list]) => (
-              <path key={size} className={size === width ? "sweep now" : "sweep"} d={list.map(({ x, y }, index) => `${index && list[index - 1].x === x - 1 ? "L" : "M"}${plotX(x)} ${plotY(y)}`).join("")} />
-            ))}
-            {found && found.read > 0 && <circle cx={plotX(found.blur)} cy={plotY(found.average)} r="6.5" />}
-          </svg>
-          <figcaption>Hats off on average, by strength of blur in pixels. Pale lines are the other sizes you tried.</figcaption>
-        </figure>
+              ))}
+              {[...sweeps].map(([size, list]) => (
+                <path key={size} className={size === width ? "sweep now" : "sweep"} d={list.map(({ x, y }, index) => `${index && list[index - 1].x === x - 1 ? "L" : "M"}${plotX(x)} ${plotY(y)}`).join("")} />
+              ))}
+              {found && found.read > 0 && <circle cx={plotX(found.blur)} cy={plotY(found.average)} r="6.5" />}
+            </svg>
+            <figcaption>Hats off on average, by strength of blur in pixels. Pale lines are the other sizes you tried.</figcaption>
+          </figure>
+        </div>
         <ul className="damage-advice">
           <li>Take the picture as large as you can get it. A screenshot of the enlarged chart beats one of the whole page.</li>
           <li>Prefer PNG. Strong JPG compression smears thin lines into the paper.</li>

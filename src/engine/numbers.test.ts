@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { blur, shrink } from "./damage";
+import { dayOf, writeDay } from "./dates";
 import { barPoints, emptyAxes, handyStep, isReady, nameBar, newSeries, readingsOf, samplePath, scalesOf, type Series } from "./document";
 import { drawBox, drawLine, sheet } from "./drawing";
 import { equation, fitCurve, type Fit, formula, inWords } from "./fit";
@@ -94,6 +95,31 @@ test("points on round values of X, whatever the pixels are", () => {
     expect(Math.abs((one.y ?? 0) - index * 25)).toBeLessThan(0.4);
   });
   expect(samplePath(path, { by: "units", step: 5 }, scalesOf(emptyAxes).x, 200).length).toBeGreaterThan(30);
+});
+
+test("dates in a table: in order, without quotes, and as text in JSON", () => {
+  const a: Named = { name: "A", unnamed: true, rows: [{ x: "2024-02-01", y: 2, label: null }, { x: "2023-12-01", y: 1, label: null }] };
+  const b: Named = { name: "B", rows: [{ x: "2024-01-01", y: 5, label: null }] };
+  expect(tableText([a], "csv")).toBe("x,y\r\n2024-02-01,2\r\n2023-12-01,1");
+  expect(tableText([a, b], "tsv", "columns")).toBe('x\t"A"\t"B"\r\n2023-12-01\t1\t\r\n2024-01-01\t\t5\r\n2024-02-01\t2\t');
+  expect(JSON.parse(tableText([b], "json"))[0].points).toEqual([{ x: "2024-01-01", y: 5 }]);
+});
+
+test("points between dates stand on the first of each month, or wherever the calendar says", () => {
+  const pixels = sheet(500, 300);
+  drawLine(pixels, [{ x: 50, y: 250 }, { x: 450, y: 50 }], 3, [20, 60, 160]);
+  const path = followLine(pixels, { x: 200, y: 175 }, { area: wholeArea(pixels) });
+  const scales = scalesOf({ ...axes, values: ["2023-01-01", "2025-01-01", "0", "100"] });
+  if (!path || !scales.x.ok) throw Error("no line");
+  const days = (step: number) => readingsOf({ ...newSeries(), points: samplePath(path, { by: "units", step }, scales.x, 200) }, scales, "auto").map(({ x }) => writeDay(x ?? 0));
+  const monthly = days(0);
+  expect(monthly).toHaveLength(25);
+  expect([monthly[0], monthly[1], monthly[14], monthly[24]]).toEqual(["2023-01-01", "2023-02-01", "2024-03-01", "2025-01-01"]);
+  expect(days(91)).toEqual(["2023-01-01", "2023-04-01", "2023-07-01", "2023-10-01", "2024-01-01", "2024-04-01", "2024-07-01", "2024-10-01", "2025-01-01"]);
+  expect(days(365)).toEqual(["2023-01-01", "2024-01-01", "2025-01-01"]);
+  // The value is read on the very day, not on an average month.
+  const [march] = readingsOf({ ...newSeries(), points: samplePath(path, { by: "units", step: 30 }, scales.x, 200).slice(14, 15) }, scales, 12);
+  expect(march.y).toBeCloseTo((100 * (dayOf(2024, 3) - dayOf(2023))) / 731, 0);
 });
 
 test("bars need only their own axis, and share their names", () => {

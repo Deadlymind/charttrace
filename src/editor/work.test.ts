@@ -5,7 +5,7 @@ import { newSeries, readingsOf, scalesOf } from "@/engine/document";
 import { followLine } from "@/engine/line";
 import type { Axes } from "@/engine/scale";
 import { type Point, wholeArea } from "@/engine/types";
-import { activeOf, addPoint, addSeries, changeSeries, mostSeries, movePoint, newWork, type Picture, removePoints, removeSeries, setPin, setValue, sortPoints, take, uniqueNames } from "./work";
+import { activeOf, addPoint, addSeries, changeSeries, mostSeries, movePoint, newWork, type Picture, removePoints, removeSeries, setPin, setValue, sortPoints, take, takeAxes, uniqueNames } from "./work";
 
 const picture: Picture = { id: "p", name: "test.png", width: 400, height: 300, source: { file: new Blob([]) } };
 // 1 unit of X is 30 pixels, 1 unit of Y is 2 pixels.
@@ -88,6 +88,14 @@ describe("axes", () => {
     const moved = setValue(edited, 1, "20");
     expect(moved.series[0].points[3]).toEqual({ x: 101, y: 180 });
     expect(moved.series[0].points).toHaveLength(21);
+  });
+
+  test("keeps a typed value when its pin is found again, and drops it when the pin moves to another mark", () => {
+    const found: Axes = { ...axes, pins: [{ x: 51, y: 290 }, { x: 290, y: 250 }, { x: 50, y: 250 }, { x: 50, y: 52 }], values: ["", "", "5", ""] };
+    expect(takeAxes(work, found).axes.values).toEqual(["0", "", "5", "100"]);
+    // Values that were typed in before there were pins.
+    const early = setValue(newWork(picture), 1, "12");
+    expect(takeAxes(early, found).axes.values).toEqual(["", "12", "5", ""]);
   });
 
   test("keeps pins inside the picture", () => {

@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { type Axes, movedTo, placeOf, plotArea, readNumber, readValue, roundSteps, type Scale, scaleOf, tidy, tiltOf } from "./scale";
+import { readDay, writeDay } from "./dates";
+import { type Axes, marksOn, movedTo, placeOf, plotArea, readNumber, readOn, readValue, roundSteps, type Scale, scaleOf, tidy, tidyOn, tiltOf } from "./scale";
 import type { Point } from "./types";
 
 const base: Axes = {
@@ -48,6 +49,23 @@ test("says what is missing", () => {
   expect(problem({ ...base, values: ["1", "", "1", "2"] }, "x")).toBe("number");
   expect(problem({ ...base, pins: [...base.pins.slice(0, 3), null] }, "y")).toBe("pins");
   expect(problem({ ...base, pins: [base.pins[0], { x: 0.4, y: 80 }, base.pins[2], base.pins[3]] }, "x")).toBe("close");
+});
+
+test("an axis with dates counts the days between them", () => {
+  // 2024 has 366 days: one pixel for each.
+  const axes: Axes = { ...base, pins: [{ x: 0, y: 0 }, { x: 366, y: 0 }, ...base.pins.slice(2)], values: ["Jan 2024", "2025", "0", "1"], logs: [false, false] };
+  const x = scale(axes, "x");
+  expect([x.dates, scale(axes, "y").dates]).toEqual([true, false]);
+  expect(writeDay(readValue(x, { x: 60, y: 0 }))).toBe("2024-03-01");
+  expect(tidyOn(x, { x: 60.3, y: 0 }, 3)).toBe(readDay("2024-03-01"));
+  expect(tidyOn(x, { x: 1e7, y: 0 }, "auto")).toBeNull();
+  expect(x.partOf(readOn(x, "31.12.2024"))).toBeCloseTo(365 / 366, 9);
+  expect(marksOn(x, 4).map(({ text }) => text)).toEqual(["2024-01", "2024-04", "2024-07", "2024-10", "2025-01"]);
+  expect(marksOn(scale(axes, "y"), 4).map(({ text }) => text)).toEqual(["0", "0.5", "1"]);
+  // Two plain years stay numbers, and a date needs another date.
+  expect(scale({ ...axes, values: ["2024", "2025", "0", "1"] }, "x").dates).toBe(false);
+  expect(problem({ ...axes, values: ["Jan 2024", "12", "0", "1"] }, "x")).toBe("number");
+  expect(problem({ ...axes, logs: [true, false] }, "x")).toBe("dates");
 });
 
 test("on a straight page only the distance along the axis counts", () => {

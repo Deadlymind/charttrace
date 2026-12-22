@@ -1,6 +1,6 @@
 // The table as text: what is saved, copied and sent.
-import { isReady, readingsOf, scalesOf } from "@/engine/document";
-import { type Format, type Layout, type Named, tableText } from "@/engine/table";
+import { isReady, readingsOf, scalesOf, valueText } from "@/engine/document";
+import { type Format, type Layout, type Named, type Row, tableText } from "@/engine/table";
 import { seriesName } from "./words";
 import { uniqueNames, type Work } from "./work";
 
@@ -20,8 +20,15 @@ export function namedRows(work: Work): Named[] {
   const names = uniqueNames(work.series.map(seriesName));
   return work.series.flatMap((series, index) => {
     if (!series.points.length) return [];
-    // Bars that lie have their value on X. In the table a value is always the last column.
-    const rows = readingsOf(series, scales, work.digits).map((row) => (series.kind === "bars" && series.lying ? { ...row, y: row.x } : row));
+    const rows = readingsOf(series, scales, work.digits).map((row): Row => {
+      const written = (side: "x" | "y") => {
+        const scale = scales[side];
+        const value = row[side];
+        return scale.ok && scale.dates && value !== null ? valueText(scale, value) : value;
+      };
+      // Bars that lie have their value on X. In the table a value is always the last column.
+      return { label: row.label, x: written("x"), y: written(series.kind === "bars" && series.lying ? "x" : "y") };
+    });
     return [{ name: names[index], unnamed: !series.name, rows }];
   });
 }

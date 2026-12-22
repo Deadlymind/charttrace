@@ -78,6 +78,17 @@ export function setPin(work: Work, index: number, place: Point | null): Work {
   return withAxes(work, { ...work.axes, pins: work.axes.pins.map((pin, at) => (at === index ? spot : pin)), frame: null });
 }
 
+/** Takes over axes that were found in the picture. Where a number could not be read, the one that was typed in stays, but only if its pin does. */
+export function takeAxes(work: Work, found: Axes): Work {
+  const values = found.values.map((value, index) => {
+    const [before, now] = [work.axes.pins[index], found.pins[index]];
+    // The reader may have put the same pin a little more exactly, or higher up on the same mark.
+    const moved = before && now && Math.abs(index < 2 ? before.x - now.x : before.y - now.y) > 8;
+    return value || (moved ? "" : work.axes.values[index]);
+  });
+  return withAxes(work, { ...found, values });
+}
+
 export const setValue = (work: Work, index: number, text: string): Work => withAxes(work, { ...work.axes, values: work.axes.values.map((value, at) => (at === index ? text : value)) });
 
 type Found = { kind: "line"; seed: Point; path: Path } | { kind: "bars"; seed: Point; bars: Bars } | { kind: "dots"; seed: Point; dots: Dots };

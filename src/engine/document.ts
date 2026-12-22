@@ -1,11 +1,12 @@
 // What the editor works on: the axes, the series and what their points are worth.
 import type { Bars } from "./bars";
+import { daysBetween, daysIn, pointSteps, stepNear, writeDay } from "./dates";
 import { heightAt, type Path, corners, pathEnd, pathStart, pointsAt, pointsEvery } from "./line";
-import { type Axes, multiples, readValue, roundStep, type Scale, type NoScale, scaleOf, tidy } from "./scale";
+import { type Axes, multiples, readValue, roundStep, type Scale, type NoScale, scaleOf, tidyOn } from "./scale";
 import { clamp, type Point, type Rgb, type Side } from "./types";
 
 export type Kind = "line" | "bars" | "dots" | "hand";
-/** Where on a line the points are set. */
+/** Where on a line the points are set. On an axis with dates a step in units is a number of days, and 0 always means: choose. */
 export type Spacing = { by: "units" | "pixels"; step: number } | { by: "corners" };
 
 export type Series = {
@@ -58,12 +59,10 @@ export function newSeries(kind: Kind = "line"): Series {
 /** One row of the table. A value is null while its axis has no scale. */
 export type Reading = { x: number | null; y: number | null; label: string | null };
 
-function valueAt(scale: Scale | NoScale, place: Point, digits: Digits): number | null {
-  if (!scale.ok) return null;
-  const part = scale.part(place);
-  const value = tidy(scale.valueOf(part), digits, scale.worth(part));
-  return Number.isFinite(value) ? value : null;
-}
+const valueAt = (scale: Scale | NoScale, place: Point, digits: Digits): number | null => (scale.ok ? tidyOn(scale, place, digits) : null);
+
+/** A value of an axis the way it stands in a file. */
+export const valueText = (scale: Scale | NoScale, value: number): string => (scale.ok && scale.dates ? writeDay(value) : String(value));
 
 /** What the points of a series are worth. */
 export function readingsOf(series: Series, { x, y }: Scales, digits: Digits): Reading[] {
@@ -71,7 +70,7 @@ export function readingsOf(series: Series, { x, y }: Scales, digits: Digits): Re
     const reading = { x: valueAt(x, place, digits), y: valueAt(y, place, digits), label: null as string | null };
     if (series.kind !== "bars") return reading;
     const along = series.lying ? reading.y : reading.x;
-    return { ...reading, label: series.labels?.[index] ?? (along === null ? String(index + 1) : String(along)) };
+    return { ...reading, label: series.labels?.[index] ?? (along === null ? String(index + 1) : valueText(series.lying ? y : x, along)) };
   });
 }
 
@@ -102,9 +101,11 @@ export function pointsAtValues(path: Path, scale: Scale, values: readonly number
   });
 }
 
-/** A handy distance between points on this line, in units of X: about two dozen of them, on round values. */
+/** A handy distance between points on this line, in units of X: about two dozen of them, on round values, or a step of the calendar. */
 export function handyStep(path: Path, scale: Scale): number {
   const ends = [pathStart(path), pathEnd(path)].map((x) => readValue(scale, { x, y: heightAt(path, x) ?? 0 }));
+  // Three years come out in months, thirty in years.
+  if (scale.dates) return daysIn(stepNear(Math.abs(ends[1] - ends[0]) / 45, pointSteps));
   const rough = Math.abs(ends[1] - ends[0]) / 25;
   const above = roundStep(rough);
   const below = roundStep(above / 2.6);
@@ -125,7 +126,7 @@ export function samplePath(path: Path, spacing: Spacing, x: Scale | NoScale, thr
     }
     const step = spacing.step > 0 ? spacing.step : handyStep(path, x);
     const ends = [pathStart(path) - 1, pathEnd(path) + 1].map((at) => readValue(x, { x: at, y: heightAt(path, clamp(at, pathStart(path), pathEnd(path))) ?? 0 }));
-    const values = multiples(ends[0], ends[1], step);
+    const values = x.dates ? daysBetween(ends[0], ends[1], stepNear(step, pointSteps)) : multiples(ends[0], ends[1], step);
     if (values.length) return pointsAtValues(path, x, values).sort((a, b) => a.x - b.x);
   }
   return pointsEvery(path, spacing.by === "pixels" ? spacing.step : 12, through);

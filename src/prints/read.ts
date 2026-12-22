@@ -1,8 +1,8 @@
 // Reads a print of the archive with the editor's own reader, one series after
 // the other, and compares the result with the numbers it was drawn from.
-import { barPoints, newSeries, pointsAtValues, readingsOf, type Reading, scalesOf, type Series } from "@/engine/document";
+import { barPoints, newSeries, readingsOf, type Reading, samplePath, scalesOf, type Series, type Spacing } from "@/engine/document";
 import { ask, openPicture } from "@/engine/reader";
-import { multiples, plotArea } from "@/engine/scale";
+import { plotArea, readEnds } from "@/engine/scale";
 import { axesOf, type Print } from "./prints";
 import type { Scan } from "./render";
 
@@ -27,8 +27,8 @@ export async function readPrint(print: Print, scan: Scan): Promise<Series[]> {
     } else {
       const path = await ask("line", scan.key, { seed, area });
       if (!path || !x.ok) continue;
-      const step = print.step ?? 1;
-      done.push({ ...series, points: pointsAtValues(path, x, multiples(Number(print.ends[0]), Number(print.ends[1]), step)), ink: path.ink, used: path.tolerance, path, softness: 1, spacing: { by: "units", step } });
+      const spacing: Spacing = { by: "units", step: print.step ?? 1 };
+      done.push({ ...series, points: samplePath(path, spacing, x, seed.x), ink: path.ink, used: path.tolerance, path, softness: 1, spacing });
     }
   }
   return done;
@@ -39,7 +39,10 @@ export type Miss = { count: number; missing: number; average: number };
 /** The average distance of the readings from the truth: in units of Y, or as a share of the value on a logarithmic axis. */
 export function missOf(print: Print, series: readonly Series[], scale: number): Miss {
   const scales = scalesOf(axesOf(print, scale));
-  const [width, height] = [Number(print.ends[1]) - Number(print.ends[0]), Number(print.ends[3]) - Number(print.ends[2])];
+  const [width, height] = [0, 2].map((side) => {
+    const [from, to] = readEnds(print.ends.slice(side, side + 2)).ends;
+    return to - from;
+  });
   let [sum, count, missing] = [0, 0, 0];
   print.series.forEach(({ truth, name, kind }) => {
     const readings: Reading[] = readingsOf(series.find((one) => one.name === name) ?? newSeries(kind), scales, 10);

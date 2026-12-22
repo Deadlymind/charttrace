@@ -11,7 +11,7 @@ import { type Axes, plotArea } from "@/engine/scale";
 import type { Format, Layout } from "@/engine/table";
 import type { Point } from "@/engine/types";
 import { plural, t } from "@/i18n";
-import { readableSize, readKey, removeKey, toast, useDraft, useHistory } from "@/kit";
+import { readableSize, readKey, removeKey, toast, useDraft } from "@/kit";
 import { digits } from "@/prints/glyphs";
 import { axesOf, hatsLost, isPrintId, placeOn, type PrintId, printOf } from "@/prints/prints";
 import { readPrint } from "@/prints/read";
@@ -20,7 +20,8 @@ import { useLocale } from "@/use-locale";
 import { draftName, type Handover, handoverKey, largestPicture } from "./handover";
 import { fromBase64, type Loaded, load, PictureError, pictureFromPrint, pictureOf } from "./pictures";
 import { type Project, projectEnding, readProject } from "./project";
-import { activeOf, addPoint, mostSeries, newWork, type Picture, take, type Work, withAxes } from "./work";
+import { useWork } from "./useWork";
+import { activeOf, addPoint, mostSeries, newWork, type Picture, take, takeAxes, type Work } from "./work";
 import type { Tool } from "./words";
 
 export type Look = { format: Format; layout: Layout };
@@ -41,8 +42,8 @@ export type Editor = ReturnType<typeof useEditor>;
 
 export function useEditor() {
   const language = useLocale();
-  const history = useHistory<Work | null>(null);
-  const { value: work, set, reset, undo } = history;
+  const history = useWork();
+  const { value: work, set, reset, undo, choose } = history;
   const [look, setLook] = useState<Look>({ format: "csv", layout: "rows" });
   const [tool, setTool] = useState<Tool>("line");
   const [chosen, setChosen] = useState<number | null>(null);
@@ -83,11 +84,11 @@ export function useEditor() {
   const activate = useCallback(
     (id: string) => {
       setSelected(null);
-      set((now) => (now && now.active !== id ? { ...now, active: id } : now), "series");
+      choose(id);
       const kind = latest.current?.series.find((one) => one.id === id);
       if (kind?.points.length) setTool(kind.kind);
     },
-    [set],
+    [choose],
   );
 
   // The pixels belong to the picture. They are loaded again after undo, or in another language.
@@ -142,27 +143,44 @@ export function useEditor() {
     [],
   );
 
-  /** Looks for the axes and the numbers beside them. */
+  /** Looks for the axes and the numbers beside them. Null when there are none, or when something else is on the table by now. */
   const findAxes = useCallback(
-    async (of: Picture, quiet = false): Promise<Axes | null> => {
+    async (of: Picture): Promise<Axes | null> => {
       busy(() => t("Looking for the axes …"));
-      const { key } = await load(of);
-      const answer = await ask("axes", key, { glyphs: digits() });
-      // Something else may have been opened in the meantime.
-      if (latest.current?.picture.id !== of.id) return null;
-      if (!answer) {
-        if (!quiet) problem(() => t("No axes found. Put the four pins on them yourself."));
-        return null;
-      }
-      const axes = axesFrom(answer);
-      const open = axes.values.filter((value) => !value).length;
+      const answer = await load(of)
+        .then(({ key }) => ask("axes", key, { glyphs: digits() }))
+        .catch(() => null);
+      return answer && latest.current?.picture.id === of.id ? axesFrom(answer) : null;
+    },
+    [busy],
+  );
+  /** Says what the search for the axes has left to do. */
+  const tellAxes = useCallback(
+    ({ axes }: Work) => {
+      const open = axes.values.filter((value) => !value.trim()).length;
       if (open === 0) done(() => t("Found the axes and read their numbers. Compare the four values with the picture, then choose what to read."));
       else if (open === 4) done(() => t("Found the axes. Type in the values printed at the four pins."));
       else done(() => t("Found the axes. Some numbers were not legible: type in the missing values."));
-      return axes;
     },
-    [busy, done, problem],
+    [done],
   );
+
+  /** Places the pins anew, for a picture that is already on the table. */
+  const suggestAxes = useCallback(async () => {
+    const before = latest.current;
+    if (!before) return;
+    const found = await findAxes(before.picture);
+    const now = latest.current;
+    if (now?.picture.id !== before.picture.id) return;
+    if (!found) {
+      problem(() => t("No axes found. Put the four pins on them yourself."));
+      return;
+    }
+    const next = takeAxes(now, found);
+    set(next);
+    latest.current = next;
+    tellAxes(next);
+  }, [findAxes, problem, set, tellAxes]);
 
   const openPicture = useCallback(
     async (file: File) => {
@@ -173,14 +191,14 @@ export function useEditor() {
         const first = !latest.current;
         const plain = newWork(next);
         if (!show(plain, { turn, tool: "axes", tab: "tool" })) return;
-        const axes = await findAxes(next, true).catch(() => null);
+        const axes = await findAxes(next);
         if (latest.current?.picture.id !== next.id) return;
         if (!axes) {
           setChosen(0);
           done(() => t("Put the four pins on the axes: click where X₁ belongs."));
           return;
         }
-        const ready = withAxes(latest.current, axes);
+        const ready = takeAxes(latest.current, axes);
         // Finding the axes belongs to opening: one step back leads to the chart before.
         if (first && latest.current === plain) reset(ready);
         else {
@@ -188,11 +206,12 @@ export function useEditor() {
           set(ready);
         }
         latest.current = ready;
+        tellAxes(ready);
       } catch (reason) {
         refuse(file, reason);
       }
     },
-    [begin, busy, done, findAxes, refuse, reset, set, show, undo],
+    [begin, busy, done, findAxes, refuse, reset, set, show, tellAxes, undo],
   );
 
   const openProject = useCallback(
@@ -394,5 +413,5 @@ export function useEditor() {
   // Undo can take away the point that was selected.
   const point = work && selected !== null && selected < activeOf(work).points.length ? selected : null;
   const loaded = work && pixels?.of === work.picture.id ? pixels.loaded : null;
-  return { history, work, scales, look, setLook, tab, setTab, tool, pickTool, chosen, setChosen, selected: point, setSelected, note, done, problem, loaded, lost, draft, edit, activate, openFile, openPrint, findAxes, read, readAgain, addAt };
+  return { history, work, scales, look, setLook, tab, setTab, tool, pickTool, chosen, setChosen, selected: point, setSelected, note, done, problem, loaded, lost, draft, edit, activate, openFile, openPrint, suggestAxes, read, readAgain, addAt };
 }

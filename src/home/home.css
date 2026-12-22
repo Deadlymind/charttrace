@@ -478,12 +478,12 @@
 }
 .damage-grid {
   display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  grid-template: "head head" auto "picture side" auto "advice side" 1fr / minmax(0, 7fr) minmax(0, 5fr);
   gap: 36px 56px;
   align-items: start;
 }
 .damage-head {
-  grid-column: 1 / -1;
+  grid-area: head;
   display: grid;
   gap: 18px;
 }
@@ -491,6 +491,7 @@
   max-width: 38em;
 }
 .damage-picture {
+  grid-area: picture;
   position: relative;
   background: #e9d8ac;
   outline: 1px solid rgb(255 255 255 / 0.5);
@@ -514,6 +515,11 @@
 .damage-picture .lost {
   stroke: #c0392b;
   stroke-width: 3;
+}
+.damage-side {
+  grid-area: side;
+  display: grid;
+  gap: 28px;
 }
 .damage-tools {
   display: grid;
@@ -571,8 +577,7 @@
   text-wrap: pretty;
 }
 .damage-advice {
-  grid-row: 3;
-  grid-column: 1;
+  grid-area: advice;
   list-style: none;
   display: grid;
   gap: 0;
@@ -582,22 +587,13 @@
   border-top: 1px solid rgb(255 255 255 / 0.34);
   text-wrap: pretty;
 }
-.damage-chart {
-  grid-row: 3;
-  grid-column: 2;
-}
 @media (max-width: 939px) {
   .damage {
     padding-block: 64px 72px;
   }
   .damage-grid {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template: "head" "picture" "side" "advice" / minmax(0, 1fr);
     gap: 32px;
-  }
-  .damage-advice,
-  .damage-chart {
-    grid-row: auto;
-    grid-column: 1;
   }
 }
 

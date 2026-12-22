@@ -1,6 +1,7 @@
 "use client";
 import { Crosshair, RefreshCw, ScanSearch } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
+import { daysIn, pointSteps, stepNear } from "@/engine/dates";
 import { handyStep, type Scales, type Series, type Spacing } from "@/engine/document";
 import { tiltOf } from "@/engine/scale";
 import type { Point } from "@/engine/types";
@@ -33,7 +34,7 @@ export function Slider({ label, value, min, max, step = 1, unit, onChange, child
 
 /** The four values, laid out like the axes they belong to. */
 function AxesOptions({ editor, work, scales }: Props) {
-  const { chosen, setChosen, edit, findAxes, note } = editor;
+  const { chosen, setChosen, edit, suggestAxes, note } = editor;
   const { axes } = work;
   const tilt = tiltOf(axes);
   const turned = axes.tilted ? (tilt.x ?? tilt.y ?? 0) : 0;
@@ -69,16 +70,7 @@ function AxesOptions({ editor, work, scales }: Props) {
       <div className="axes-form" data-ltr>
         {[3, 2, 0, 1].map(field)}
         <div className="axes-cross">
-          <button
-            type="button"
-            className="button small"
-            disabled={note?.tone === "busy"}
-            onClick={async () => {
-              const found = await findAxes(work.picture).catch(() => null);
-              // Values that were typed in are worth more than ones that could not be read.
-              if (found) edit((now) => withAxes(now, { ...found, values: found.values.map((value, index) => value || now.axes.values[index]) }), "found");
-            }}
-          >
+          <button type="button" className="button small" disabled={note?.tone === "busy"} onClick={() => void suggestAxes()}>
             <ScanSearch size={17} strokeWidth={1.9} aria-hidden="true" />
             Find the axes
           </button>
@@ -135,6 +127,9 @@ function Tolerance({ editor, series }: { editor: Editor; series: Series }) {
   );
 }
 
+/** The steps of the calendar that can be chosen, in days. */
+const dateSteps = () => [[1, t("Day")], [7, t("Week")], [30, t("Month")], [91, t("Quarter")], [365, t("Year")]] as const;
+
 function Points({ editor, series, scales }: { editor: Editor; series: Series; scales: Scales }) {
   const name = useId();
   const { edit } = editor;
@@ -142,6 +137,7 @@ function Points({ editor, series, scales }: { editor: Editor; series: Series; sc
   const set = (next: Spacing) => edit((now) => changeSeries(now, series.id, (one) => resample({ ...one, spacing: next }, now.axes)), `spacing-${next.by}`);
   const handy = path && scales.x.ok && !scales.x.log ? handyStep(path, scales.x) : null;
   const logarithmic = scales.x.ok && scales.x.log;
+  const dates = scales.x.ok && scales.x.dates;
   const step = spacing.by === "corners" ? 0 : spacing.step;
   const choices: [Spacing, string][] = [
     [{ by: "units", step: 0 }, t("At round values of X")],
@@ -157,7 +153,20 @@ function Points({ editor, series, scales }: { editor: Editor; series: Series; sc
           {words}
         </label>
       ))}
-      {spacing.by === "units" && !logarithmic && (
+      {spacing.by === "units" && dates && (
+        <label className="field-line">
+          <span>Distance between points</span>
+          <select className="input" value={step ? Math.round(daysIn(stepNear(step, pointSteps.slice(0, dateSteps().length)))) : 0} onChange={(event) => set({ by: "units", step: Number(event.target.value) })}>
+            <option value={0}>{t("Automatic")}</option>
+            {dateSteps().map(([days, name]) => (
+              <option key={days} value={days}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {spacing.by === "units" && !logarithmic && !dates && (
         <label className="field-line">
           <span>Distance between points</span>
           <input

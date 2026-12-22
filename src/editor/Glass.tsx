@@ -1,13 +1,13 @@
 "use client";
 import { useEffect, useRef } from "react";
 import { probe } from "@/engine/colour";
-import { type Axes, plotArea, readValue, type Scale, type NoScale, tidy } from "@/engine/scale";
+import { type Axes, plotArea, type Scale, type NoScale, tidyOn } from "@/engine/scale";
 import { clamp, type Point, type Rgb } from "@/engine/types";
 import type { Cross } from "./cross";
 import { inkOf } from "./paint";
 import type { Loaded } from "./pictures";
 import { activeOf, type Work } from "./work";
-import { figure } from "./words";
+import { figureOn } from "./words";
 
 type Props = {
   cross: Cross;
@@ -29,8 +29,7 @@ export function restingPlace(work: Work, selected: number | null): Point {
 /** What the crosshair shows on one axis: a value, or pixels as long as the axis has no scale. */
 export function readout(scale: Scale | NoScale, place: Point): string {
   if (!scale.ok) return `${Math.round(place[scale.side] * 10) / 10} px`;
-  const part = scale.part(place);
-  return figure(tidy(readValue(scale, place), "auto", scale.worth(part)));
+  return figureOn(scale, tidyOn(scale, place, "auto"));
 }
 
 /** The loupe of the editor: the picture around the crosshair, enlarged, with the points that were read. */

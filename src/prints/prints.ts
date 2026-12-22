@@ -1,12 +1,13 @@
-// Five charts from the archive. All of them are made up, and because they are,
+// Six charts from the archive. All of them are made up, and because they are,
 // their true numbers are known: every reading can be checked.
+import { dayOf } from "@/engine/dates";
 import { chance } from "@/engine/drawing";
 import type { Kind } from "@/engine/document";
-import type { Axes } from "@/engine/scale";
+import { type Axes, readEnds } from "@/engine/scale";
 import type { Area, Point } from "@/engine/types";
 import { draw, fold, layPaper, letter, type Pen, rule, stamp } from "./paper";
 
-export type PrintId = "hats" | "umbrellas" | "biscuits" | "sermons" | "rabbits";
+export type PrintId = "hats" | "umbrellas" | "biscuits" | "sermons" | "rabbits" | "cat";
 export type PrintSeries = {
   /** English name, for the table. */
   name: string;
@@ -27,7 +28,7 @@ export type Print = {
   /** The values at the ends of the plot: left, right, bottom, top. */
   ends: readonly [string, string, string, string];
   logs: readonly [boolean, boolean];
-  /** Distance between points along X, in units of X. */
+  /** Distance between points along X, in units of X. Between dates these are days, and 30 stands for a month. */
   step?: number;
   labels?: readonly string[];
   series: readonly PrintSeries[];
@@ -36,10 +37,12 @@ export type Print = {
 };
 
 /** The place of a pair of values on a print. */
-export function placeOn(print: Pick<Print, "plot" | "ends" | "logs">, x: number, y: number): Point {
-  const part = (value: number, from: string, to: string, log: boolean) => (log ? Math.log(value / Number(from)) / Math.log(Number(to) / Number(from)) : (value - Number(from)) / (Number(to) - Number(from)));
-  const { left, right, top, bottom } = print.plot;
-  return { x: left + (right - left) * part(x, print.ends[0], print.ends[1], print.logs[0]), y: bottom - (bottom - top) * part(y, print.ends[2], print.ends[3], print.logs[1]) };
+export function placeOn({ plot, ends, logs }: Pick<Print, "plot" | "ends" | "logs">, x: number, y: number): Point {
+  const part = (value: number, side: 0 | 1) => {
+    const [from, to] = readEnds(ends.slice(side * 2, side * 2 + 2)).ends;
+    return logs[side] ? Math.log(value / from) / Math.log(to / from) : (value - from) / (to - from);
+  };
+  return { x: plot.left + (plot.right - plot.left) * part(x, 0), y: plot.bottom - (plot.bottom - plot.top) * part(y, 1) };
 }
 
 /** The axes of a print the way the editor wants them, in pixels of a scan that is `scale` times as large. */
@@ -281,6 +284,48 @@ const rabbits: Print = {
   },
 };
 
+/** Month by month from January 1931. Every August somebody else had to feed the cat. */
+const pounds = [
+  [8.4, 8.6, 8.9, 9.1, 9.4, 9.6, 9.9, 8.7, 9.3, 10, 10.4, 10.9],
+  [11.5, 11.7, 11.9, 12.2, 12.4, 12.7, 12.9, 11.3, 12.1, 12.9, 13.4, 13.9],
+  [14.6, 14.8, 15, 15.3, 15.5, 15.7, 16, 14.1, 15, 15.9, 16.4, 17],
+  [17.8],
+] as const;
+
+const cat: Print = {
+  id: "cat",
+  title: "Weight of the post office cat",
+  width: 640,
+  height: 420,
+  plot: { left: 60, right: 600, top: 92, bottom: 356 },
+  ends: ["1931-01-01", "1934-01-01", "6", "18"],
+  logs: [false, false],
+  step: 30,
+  series: [{ name: "Pounds", kind: "line", seed: { x: 0, y: 0 }, truth: pounds.flatMap((year, index) => year.map((value, month) => [dayOf(1931 + index, month + 1), value] as const)) }],
+  paint: (pen, say) => {
+    const print = cat;
+    layPaper(pen, 640, 420, "#f3e2da", 0.35, 1934);
+    const { left, right, top, bottom } = print.plot;
+    const [ink, pale] = ["#34304a", "#cbb3ae"];
+    letter(pen, say(print.title), left, 46, { size: 25, colour: ink, style: "600", width: right - left });
+    letter(pen, say("In pounds. Every August the postmaster is on holiday."), left, 68, { size: 13.5, colour: ink, style: "italic 500", width: right - left });
+    for (let value = 6; value <= 18; value += 2) {
+      const { y } = placeOn(print, dayOf(1931), value);
+      rule(pen, left, y, right, y, 0.7, pale);
+      letter(pen, String(value), left - 9, y + 4, { size: 12.5, colour: ink, style: "500", align: "right" });
+    }
+    for (let month = 0; month <= 36; month += 1) {
+      const { x } = placeOn(print, dayOf(1931 + Math.floor(month / 12), (month % 12) + 1), 6);
+      const january = month % 12 === 0;
+      if (january) rule(pen, x, top, x, bottom, 0.7, pale);
+      rule(pen, x, bottom, x, bottom + (january ? 9 : 4), january ? 1.4 : 0.9, ink);
+      if (january) letter(pen, String(1931 + month / 12), x, bottom + 25, { size: 12.5, colour: ink, style: "500", align: "center" });
+    }
+    rule(pen, left, bottom, right, bottom, 1.5, ink);
+    draw(pen, print.series[0].truth.map(([day, value]) => placeOn(print, day, value)), 2.6, "#6a3a86", 0.1, 31);
+  },
+};
+
 /** Puts the click of each series onto its own mark, where nothing else is. */
 function aim(print: Print, places: readonly Point[]): Print {
   return { ...print, series: print.series.map((series, index) => ({ ...series, seed: places[index] })) };
@@ -295,8 +340,9 @@ const others = {
   biscuits: aim(biscuits, [{ x: barAt(2, false) + 8, y: 370 }, { x: barAt(2, true) + 8, y: 370 }]),
   sermons: aim(sermons, [placeOn(sermons, ...clergy[0])]),
   rabbits: aim(rabbits, [between(rabbits, 0, 4)]),
+  cat: aim(cat, [between(cat, 0, 4)]),
 };
 
-export const printIds: readonly PrintId[] = ["hats", "umbrellas", "biscuits", "sermons", "rabbits"];
+export const printIds: readonly PrintId[] = ["hats", "umbrellas", "biscuits", "sermons", "rabbits", "cat"];
 export const printOf = (id: PrintId, narrow = false): Print => (id === "hats" ? hats(narrow) : others[id]);
 export const isPrintId = (value: unknown): value is PrintId => typeof value === "string" && (printIds as readonly string[]).includes(value);

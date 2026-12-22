@@ -11,7 +11,7 @@ const steps = [
   },
   {
     title: "Tell it what the axes say",
-    text: ["ChartTrace looks for the axes, puts four pins on them and reads the numbers printed beside them. Check these values, or type in your own.", "Drag a pin to move it. Pins belong on two marks of each axis, as far apart as possible. Turn on the logarithmic scale if equal steps multiply the value."],
+    text: ["ChartTrace looks for the axes, puts four pins on them and reads the numbers printed beside them. Check these values, or type in your own. Dates are fine too: 2024-03-31, Mar 2024 or 31.3.2024.", "Drag a pin to move it. Pins belong on two marks of each axis, as far apart as possible. Turn on the logarithmic scale if equal steps multiply the value."],
   },
   {
     title: "Click what you want to read",
@@ -35,6 +35,7 @@ const keys: [string, string[]][] = [
   ["Move the crosshair or a chosen point by one pixel", ["Arrows"]],
   ["Move by ten pixels", ["Shift", "Arrows"]],
   ["Click at the crosshair", ["Enter"]],
+  ["Enlarge, reduce or fit the picture", ["+", "−", "0"]],
   ["Delete the chosen point", ["Delete"]],
 ];
 

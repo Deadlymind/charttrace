@@ -1,19 +1,19 @@
 "use client";
 import { ArrowDownUp, Eraser, Trash2 } from "lucide-react";
 import { memo, useMemo, useState } from "react";
-import { nameBar, type Reading, readingsOf, type Scales } from "@/engine/document";
-import { movedTo, readNumber } from "@/engine/scale";
+import { nameBar, readingsOf, type Scales, valueText } from "@/engine/document";
+import { movedTo, readOn } from "@/engine/scale";
 import type { Point } from "@/engine/types";
 import { plural, t } from "@/i18n";
 import { useLocale } from "@/use-locale";
 import type { Editor } from "./useEditor";
 import { activeOf, clearPoints, movePoint, removePoints, sortPoints, type Work } from "./work";
-import { figure } from "./words";
+import { figureOn } from "./words";
 
 const portion = 200;
 
-type RowProps = { index: number; reading: Reading; bars: boolean; selected: boolean; onSelect: (index: number) => void };
-const Row = memo(function Row({ index, reading, bars, selected, onSelect }: RowProps) {
+type RowProps = { index: number; first: string; second: string; selected: boolean; onSelect: (index: number) => void };
+const Row = memo(function Row({ index, first, second, selected, onSelect }: RowProps) {
   return (
     <tr data-selected={selected || undefined} onClick={() => onSelect(index)}>
       <th scope="row">
@@ -21,8 +21,8 @@ const Row = memo(function Row({ index, reading, bars, selected, onSelect }: RowP
           {index + 1}
         </button>
       </th>
-      <td data-user-content="">{bars ? reading.label : figure(reading.x)}</td>
-      <td data-user-content="">{figure(reading.y)}</td>
+      <td data-user-content="">{first}</td>
+      <td data-user-content="">{second}</td>
     </tr>
   );
 });
@@ -74,13 +74,16 @@ export function Numbers({ editor, work, scales, onReveal }: Props) {
 
   if (!series.points.length) return <p className="panel-empty">{t("No points yet. Pick a tool and click in the picture.")}</p>;
 
+  /** Bars that lie have their value on X. */
+  const side = bars && series.lying ? "x" : "y";
   const reading = selected === null ? null : readings[selected];
+  const value = reading?.[side];
   const point = selected === null ? null : series.points[selected];
   /** Moves the selected point to the place where it has this value. */
   const setValue = (side: "x" | "y", text: string) => {
-    const value = readNumber(text);
     if (!point || selected === null) return;
     const scale = scales[side];
+    const value = scale.ok ? readOn(scale, text) : Number.NaN;
     if (!scale.ok || !Number.isFinite(value) || (scale.log && value <= 0)) {
       problem(() => (scale.ok ? t("{text} is not a value on this axis.", { text }) : t("Set the axes first. Then points can be moved by their values.")));
       return;
@@ -98,9 +101,9 @@ export function Numbers({ editor, work, scales, onReveal }: Props) {
             {bars ? (
               <Cell label={t("Name")} value={reading.label ?? ""} onCommit={(text) => edit((now) => ({ ...now, series: nameBar(now.series, series.id, selected, text.trim() || null) }))} />
             ) : (
-              <Cell label="X" value={reading.x === null ? "" : String(reading.x)} onCommit={(text) => setValue("x", text)} />
+              <Cell label="X" value={reading.x === null ? "" : valueText(scales.x, reading.x)} onCommit={(text) => setValue("x", text)} />
             )}
-            <Cell label={bars && series.lying ? "X" : "Y"} value={String((bars && series.lying ? reading.x : reading.y) ?? "")} onCommit={(text) => setValue(bars && series.lying ? "x" : "y", text)} />
+            <Cell label={side.toUpperCase()} value={value === null || value === undefined ? "" : valueText(scales[side], value)} onCommit={(text) => setValue(side, text)} />
             <button type="button" className="icon-button" aria-label={t("Remove point {number}", { number: selected + 1 })} onClick={() => edit((now) => removePoints(now, series.id, [selected]))}>
               <Trash2 size={18} strokeWidth={1.8} aria-hidden="true" />
             </button>
@@ -124,12 +127,12 @@ export function Numbers({ editor, work, scales, onReveal }: Props) {
               <span className="unseen">Point</span>
             </th>
             <th scope="col">{bars ? t("Name") : "X"}</th>
-            <th scope="col">{bars && series.lying ? "X" : "Y"}</th>
+            <th scope="col">{side.toUpperCase()}</th>
           </tr>
         </thead>
         <tbody>
           {readings.slice(0, room).map((one, index) => (
-            <Row key={`${series.id}-${index + 1}`} index={index} reading={bars && series.lying ? { ...one, y: one.x } : one} bars={bars} selected={index === selected} onSelect={select} />
+            <Row key={`${series.id}-${index + 1}`} index={index} first={bars ? (one.label ?? "") : figureOn(scales.x, one.x)} second={figureOn(scales[side], one[side])} selected={index === selected} onSelect={select} />
           ))}
         </tbody>
       </table>

@@ -25,6 +25,10 @@ const questions: { question: string; answer: string[] }[] = [
     answer: ["It tries to. ChartTrace compares the printed digits with those of many typefaces and only fills in the values if at least three of them fit one even scale. Slanted, tiny or handwritten numbers are left to you."],
   },
   {
+    question: "Can an axis carry dates?",
+    answer: ["Yes. Type both dates at the pins, for example 2024-03-31 or Mar 2024, and ChartTrace counts the days between them. The points then stand on the first of each month, or on whatever step you choose, and the table holds dates that every spreadsheet understands. Times of day are not supported."],
+  },
+  {
     question: "Where are my files processed?",
     answer: ["In this browser, on your device. There is no upload and no account. Once you have opened ChartTrace, it also works without a connection."],
   },

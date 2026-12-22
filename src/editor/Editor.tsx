@@ -76,7 +76,7 @@ export function Editor() {
   const [cross] = useState(makeCross);
   const stage = useRef<StageHandle>(null);
   const wide = useScreen("(min-width: 940px)");
-  const large = useScreen("(min-width: 940px) and (min-height: 700px)");
+  const large = useScreen("(min-width: 940px) and (min-height: 800px)");
   const reveal = useCallback((place: Point) => stage.current?.reveal(place), []);
 
   const intake = useIntake({

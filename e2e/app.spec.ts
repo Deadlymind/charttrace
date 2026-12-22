@@ -152,6 +152,12 @@ test.describe("editor", () => {
     await expect(page.locator(".series li")).toHaveCount(2);
 
     await page.getByRole("textbox", { name: "Series name" }).nth(1).fill("Red");
+    // Looking at another series is no step of its own, and keeps what can be redone.
+    await page.getByRole("button", { name: "Undo" }).click();
+    await page.getByRole("radio", { name: "Black" }).check();
+    await expect(page.locator(".points tbody tr").first().locator("td").nth(1)).toHaveText(/^6\d/);
+    await page.getByRole("button", { name: "Redo" }).click();
+    await expect(page.getByRole("textbox", { name: "Series name" }).nth(1)).toHaveValue("Red");
     const [download] = await Promise.all([page.waitForEvent("download"), page.keyboard.press("ControlOrMeta+S")]);
     expect(download.suggestedFilename()).toBe("Umbrellas left on the night train.csv");
     const lines = (await textOf(download)).split("\r\n");
@@ -210,7 +216,7 @@ test.describe("editor", () => {
     await expect(page.locator(".pin")).toHaveCount(4);
     await settle(page);
     await shoot(page, "charttrace-axes-found");
-    // The marks stand at 80 to 680 across and at 40 to 320 down.
+    // The marks are two pixels wide: their middles stand at 81 to 681 across and at 41 to 321 down.
     for (const [name, text] of [["X₁", "0"], ["X₂", "600"], ["Y₁", "0"], ["Y₂", "280"]]) await page.getByRole("textbox", { name: `Value at ${name}` }).fill(text);
     await expect(page.locator(".trouble")).toHaveCount(0);
     await page.getByRole("radio", { name: "Line" }).check();
@@ -222,7 +228,7 @@ test.describe("editor", () => {
     const [{ name, points }] = JSON.parse(await textOf(await saved(page, "Save JSON")));
     expect(name).toBe("Series 1");
     expect(points.length).toBeGreaterThan(20);
-    for (const { x, y } of points) expect(Math.abs(y - (320 - wave(x + 80))), `at ${x}`).toBeLessThan(1.5);
+    for (const { x, y } of points) expect(Math.abs(y - (321 - wave(x + 81))), `at ${x}`).toBeLessThan(0.8);
     expect(problems).toEqual([]);
   });
 
@@ -234,6 +240,7 @@ test.describe("editor", () => {
       ["Umbrellas left on the night train", ["1925", "1936", "0", "120"]],
       ["Length of beard and length of sermon", ["5", "15", "10", "50"]],
       ["Rabbits on the vicarage lawn", ["1962", "1972", "1", "10000"]],
+      ["Weight of the post office cat", ["1931", "1934", "6", "18"]],
     ] as const) {
       await page.getByRole("button", { name: "Samples" }).click();
       await page.getByRole("button", { name: title }).click();
@@ -247,8 +254,41 @@ test.describe("editor", () => {
       const found = [];
       for (const name of ["X₁", "X₂", "Y₁", "Y₂"]) found.push(await page.getByRole("textbox", { name: `Value at ${name}` }).inputValue());
       expect(found, title).toEqual(values);
+      expect(await page.getByRole("checkbox", { name: "Logarithmic Y axis" }).isChecked(), title).toBe(title.startsWith("Rabbits"));
     }
-    await expect(page.getByRole("checkbox", { name: "Logarithmic Y axis" })).toBeChecked();
+  });
+
+  test("an axis can carry dates", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await openEditor(page);
+    await page.getByRole("button", { name: "Samples" }).click();
+    await page.getByRole("button", { name: "Weight of the post office cat" }).click();
+    await expect(page.locator(".series-count")).toHaveText("37 points");
+    await expect(page.locator(".points tbody tr").nth(7)).toContainText("1931-08-01");
+    const lines = (await textOf(await saved(page, "Save CSV"))).split("\r\n").map((line) => line.split(","));
+    const table = new Map(lines.slice(1).map((line) => [line.at(-2), Number(line.at(-1))]));
+    expect(table.size).toBe(37);
+    for (const [day, weight] of [["1931-01-01", 8.4], ["1931-08-01", 8.7], ["1932-03-01", 11.9], ["1933-12-01", 17], ["1934-01-01", 17.8]] as const) expect(Math.abs((table.get(day) ?? 0) - weight), day).toBeLessThan(0.12);
+    await settle(page);
+    await shoot(page, "charttrace-dates");
+
+    // The same line by quarters, and its trend in pounds a year.
+    await page.getByRole("tab", { name: "Line" }).click();
+    await page.getByRole("combobox", { name: "Distance between points" }).selectOption("Quarter");
+    await expect(page.locator(".series-count")).toHaveText("13 points");
+    await page.getByRole("tab", { name: "Curve" }).click();
+    await expect(page.locator(".equation")).toContainText("x = years since 1931-01-01");
+    await expect(page.locator(".equation")).toContainText(/^y = [23]\.\d+x \+ [89]/);
+    await page.getByRole("textbox", { name: "Value of the curve at X" }).fill("Jul 1932");
+    await expect(page.locator(".predict output")).toHaveText(/^y = 1[23]/);
+    await shoot(page, "charttrace-dates-curve");
+
+    // Typed at the pins, in whatever way.
+    await page.getByRole("radio", { name: "Axes" }).check();
+    await page.getByRole("textbox", { name: "Value at X₁" }).fill("3/4/1931");
+    await expect(page.locator(".trouble")).toContainText("dates such as 2024-03-31");
+    await page.getByRole("textbox", { name: "Value at X₁" }).fill("Jan 1931");
+    await expect(page.locator(".trouble")).toHaveCount(0);
   });
 
   test("a picture that arrives while the sample is being read stays on the table", async ({ page }) => {

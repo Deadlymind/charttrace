@@ -1,7 +1,7 @@
 // Draws what was read on top of the picture, and the tracing paper between.
 import { type Scales, scalesOf, type Series } from "@/engine/document";
 import type { Fit } from "@/engine/fit";
-import { type Axes, placeOf, readValue, roundSteps, type Scale } from "@/engine/scale";
+import { type Axes, marksOn, placeOf, readValue, type Scale } from "@/engine/scale";
 import type { Point } from "@/engine/types";
 import { type Size, toPicture, toScreen, type View } from "./view";
 import type { Work } from "./work";
@@ -46,8 +46,7 @@ function drawAxes(pen: Pen, { view, work }: Scene, { x, y }: Scales, strength: n
     const scale: Scale | null = side ? (y.ok ? y : null) : x.ok ? x : null;
     if (!scale) continue;
     const length = Math.hypot(to.x - from.x, to.y - from.y);
-    const [low, high] = [scale.valueOf(0), scale.valueOf(1)];
-    for (const value of roundSteps(low, high, length / (side ? 46 : 74), scale.log)) {
+    for (const { value, text } of marksOn(scale, length / (side ? 46 : 74))) {
       const part = scale.partOf(value);
       const at = { x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part };
       pen.globalAlpha = strength;
@@ -71,7 +70,7 @@ function drawAxes(pen: Pen, { view, work }: Scene, { x, y }: Scales, strength: n
       }
       pen.textAlign = side ? "right" : "center";
       pen.textBaseline = side ? "middle" : "top";
-      if (grid) pen.fillText(figure(value), side ? at.x - 9 : at.x, side ? at.y : at.y + 9);
+      if (grid) pen.fillText(scale.dates ? text : figure(value), side ? at.x - 9 : at.x, side ? at.y : at.y + 9);
     }
   }
   pen.restore();

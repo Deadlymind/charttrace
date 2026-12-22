@@ -179,12 +179,12 @@ export function equation({ kind, terms, from }: Fit): string {
     .join(" ")}${note}`;
 }
 
-/** The same equation for a spreadsheet, with x taken from cell A2 and all digits that matter. */
-export function formula({ kind, terms, from }: Fit): string {
+/** The same equation for a spreadsheet, with x taken from a cell and all digits that matter. */
+export function formula({ kind, terms, from }: Fit, cell = "A2"): string {
   const [a, b, ...more] = terms.map((value) => Number(value.toPrecision(14)));
-  const x = from ? `(A2-${from})`.replace("--", "+") : "A2";
+  const x = from ? `(${cell}-${from})`.replace("--", "+") : cell;
   if (kind === "exponential") return `=${a}*EXP(${b}*${x})`;
-  if (kind === "power") return `=${a}*A2^${b}`;
-  if (kind === "logarithm") return `=${a}+${b}*LN(A2)`.replace("+-", "-");
+  if (kind === "power") return `=${a}*${cell}^${b}`;
+  if (kind === "logarithm") return `=${a}+${b}*LN(${cell})`.replace("+-", "-");
   return `=${[`${a}`, `${b}*${x}`, ...more.map((value, index) => `${value}*${x}^${index + 2}`)].join("+")}`.replaceAll("+-", "-");
 }
