@@ -1,5 +1,6 @@
 // Reads a print of the archive with the editor's own reader, one series after
 // the other, and compares the result with the numbers it was drawn from.
+import { dotError, lineError } from "@/engine/check";
 import { barPoints, newSeries, readingsOf, type Reading, samplePath, scalesOf, type Series, type Spacing } from "@/engine/document";
 import { ask, openPicture } from "@/engine/reader";
 import { plotArea, readEnds } from "@/engine/scale";
@@ -23,12 +24,12 @@ export async function readPrint(print: Print, scan: Scan): Promise<Series[]> {
     } else if (kind === "dots") {
       const found = await ask("dots", scan.key, { seed, area });
       if (typeof found === "string") continue;
-      done.push({ ...series, points: found.points, ink: found.look.ink, used: found.look.tolerance });
+      done.push({ ...series, points: found.points, error: dotError(found.points.length, found.parted), ink: found.look.ink, used: found.look.tolerance });
     } else {
       const path = await ask("line", scan.key, { seed, area });
       if (!path || !x.ok) continue;
       const spacing: Spacing = { by: "units", step: print.step ?? 1 };
-      done.push({ ...series, points: samplePath(path, spacing, x, seed.x), ink: path.ink, used: path.tolerance, path, softness: 1, spacing });
+      done.push({ ...series, points: samplePath(path, spacing, x, seed.x), ink: path.ink, used: path.tolerance, path, error: lineError(path), spacing });
     }
   }
   return done;

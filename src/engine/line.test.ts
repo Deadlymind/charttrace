@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
-import { checkLine } from "./check";
+import { checkLine, lineError } from "./check";
 import { probe } from "./colour";
 import { addNoise, drawBox, drawLine, sheet } from "./drawing";
-import { corners, followLine, heightAt, type Path, pointsAt, pointsEvery, strokeAt } from "./line";
+import { corners, followLine, heightAt, type Path, pointsAt, pointsEvery, readAt, strokeAt } from "./line";
 import { type Point, type Rgb, wholeArea } from "./types";
 
 const ink: Rgb = [30, 30, 34];
@@ -66,6 +66,45 @@ test("the corners of a line are the points it was drawn from", () => {
     expect(Math.abs(point.x - truth[index + 1].x)).toBeLessThan(0.3);
     expect(Math.abs(point.y - truth[index + 1].y)).toBeLessThan(0.3);
   });
+});
+
+test("reads the points a line was drawn from, not the rounded ink beside them", () => {
+  const steep = [40, 60, 52, 150, 300, 430, 260, 210, 330, 300, 170, 90, 120].map((y, index) => ({ x: 90 + index * 70, y: 480 - y }));
+  for (const [width, dust] of [[1.5, 0], [3, 0], [5, 0], [8, 0], [4, 10]]) {
+    const pixels = sheet(1000, 540);
+    drawLine(pixels, steep, width, ink);
+    if (dust) addNoise(pixels, dust);
+    const path = follow(pixels, { x: 300, y: heightOn(steep, 300) }, { area: wholeArea(pixels) });
+    // Both ends too, where the stroke is cut off.
+    for (const point of steep) expect(Math.abs((heightAt(path, point.x) ?? 1e9) - point.y)).toBeLessThan(dust ? 0.6 : 0.35);
+    expect(path.bends.length).toBeGreaterThanOrEqual(8);
+    // The loupe on the home page reads one place at a time and finds the same.
+    for (const point of steep.slice(1, -1)) expect(Math.abs((readAt(pixels, point.x, 270, 260, path, wholeArea(pixels)) ?? 1e9) - point.y)).toBeLessThan(dust ? 0.6 : 0.35);
+  }
+});
+
+test("a round curve has no corners", () => {
+  for (const [height, long] of [[150, 120], [60, 20], [30, 9]]) {
+    const pixels = sheet(1000, 540);
+    const line = wave((x) => 270 - height * Math.sin(x / long));
+    drawLine(pixels, line, 3, ink);
+    const path = follow(pixels, { x: 200, y: heightOn(line, 200) }, { area: wholeArea(pixels) });
+    expect(path.bends).toHaveLength(0);
+  }
+});
+
+test("says honestly how far off a reading may be", () => {
+  for (const [width, dust] of [[1.5, 0], [3, 0], [3, 20], [6, 0], [6, 30], [10, 40]]) {
+    const pixels = sheet(1000, 540, [236, 220, 180]);
+    drawLine(pixels, truth, width, [60, 45, 30]);
+    if (dust) addNoise(pixels, dust);
+    const path = follow(pixels, { x: 300, y: heightOn(truth, 300) }, { area: wholeArea(pixels) });
+    const said = lineError(path);
+    const off = truth.flatMap((point, index) => [point, ...(index ? [{ x: (point.x + truth[index - 1].x) / 2, y: (point.y + truth[index - 1].y) / 2 }] : [])]).map((point) => Math.abs((heightAt(path, point.x) ?? 1e9) - point.y));
+    // Nine in ten readings are closer, but the estimate is no excuse either.
+    expect(off.filter((one) => one <= said).length / off.length).toBeGreaterThanOrEqual(0.9);
+    expect(said).toBeLessThan(0.75);
+  }
 });
 
 test("bridges the gaps of a dashed line", () => {

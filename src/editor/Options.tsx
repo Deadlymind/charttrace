@@ -3,7 +3,7 @@ import { Crosshair, RefreshCw, ScanSearch } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { daysIn, pointSteps, stepNear } from "@/engine/dates";
 import { handyStep, type Scales, type Series, type Spacing } from "@/engine/document";
-import { tiltOf } from "@/engine/scale";
+import { type NoScale, readEnds, type Scale, tiltOf } from "@/engine/scale";
 import type { Point } from "@/engine/types";
 import { plural, t } from "@/i18n";
 import { useLocale } from "@/use-locale";
@@ -32,6 +32,14 @@ export function Slider({ label, value, min, max, step = 1, unit, onChange, child
   );
 }
 
+/** Whether a value cannot be right. One that is still to be typed in is no mistake. */
+function isWrong(scale: Scale | NoScale, values: readonly string[], index: number): boolean {
+  if (scale.ok || scale.problem === "pins" || scale.problem === "close") return false;
+  if (scale.problem !== "number") return true;
+  const garbled = values.map((text) => text.trim() !== "" && Number.isNaN(readEnds([text]).ends[0]));
+  return garbled[index] || (values.every((text) => text.trim() !== "") && !garbled.includes(true));
+}
+
 /** The four values, laid out like the axes they belong to. */
 function AxesOptions({ editor, work, scales }: Props) {
   const { chosen, setChosen, edit, suggestAxes, note } = editor;
@@ -39,9 +47,10 @@ function AxesOptions({ editor, work, scales }: Props) {
   const tilt = tiltOf(axes);
   const turned = axes.tilted ? (tilt.x ?? tilt.y ?? 0) : 0;
   const problems = [scales.x, scales.y].flatMap((scale) => (scale.ok ? [] : [axisProblem(scale.side, scale.problem)]));
+  const wrong = axes.values.map((_, index) => (index < 2 ? isWrong(scales.x, axes.values.slice(0, 2), index) : isWrong(scales.y, axes.values.slice(2), index - 2)));
+  const waiting = !wrong.includes(true) && [scales.x, scales.y].every((scale) => scale.ok || scale.problem !== "close");
   const field = (index: number) => {
-    const scale = index < 2 ? scales.x : scales.y;
-    const wrong = !scale.ok && scale.problem !== "pins" && scale.problem !== "close";
+    const empty = axes.pins[index] !== null && !axes.values[index].trim();
     return (
       <div className={`axis-field at-${index}`} key={pinNames[index]}>
         <label htmlFor={`value-${index}`} translate="no">
@@ -55,7 +64,8 @@ function AxesOptions({ editor, work, scales }: Props) {
           spellCheck={false}
           placeholder={t("value")}
           aria-label={t("Value at {name}", { name: pinNames[index] })}
-          aria-invalid={wrong || undefined}
+          aria-invalid={wrong[index] || undefined}
+          data-wanted={empty || undefined}
           value={axes.values[index]}
           onChange={(event) => edit((now) => setValue(now, index, event.target.value), `value-${index}`)}
         />
@@ -77,7 +87,7 @@ function AxesOptions({ editor, work, scales }: Props) {
         </div>
       </div>
       {problems.length > 0 && (
-        <ul className="trouble">
+        <ul className="trouble" data-waiting={waiting || undefined}>
           {problems.map((one) => (
             <li key={one}>{one}</li>
           ))}

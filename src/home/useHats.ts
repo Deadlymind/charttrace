@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { missesAgainst } from "@/engine/check";
 import { type Probe, probe } from "@/engine/colour";
-import { strokeAt } from "@/engine/line";
+import { readAt } from "@/engine/line";
 import { readValue, scaleOf } from "@/engine/scale";
 import type { Area, Point } from "@/engine/types";
 import { axesOf, firstYear, hats, hatsLost, placeOn, type Print } from "@/prints/prints";
@@ -85,7 +85,7 @@ export function useHats(): Hats {
         if (aside >= circle.radius) return null;
         [near, reach] = [circle.centre.y, Math.sqrt(circle.radius ** 2 - aside ** 2)];
       }
-      const height = strokeAt(scan.pixels, x * scale, near * scale, reach * scale, ink.look, ink.area);
+      const height = readAt(scan.pixels, x * scale, near * scale, reach * scale, ink.look, ink.area);
       return height === null ? null : height / scale;
     },
     [scan, ink, xOf, print],

@@ -19,7 +19,7 @@ const steps = [
   },
   {
     title: "Check the reading",
-    text: ["The tracing paper lays the result over the original. The check measures the distance between the two along the whole line and shows where it is largest.", "It also says what one pixel is worth on your chart: nothing finer than that can be read."],
+    text: ["The tracing paper lays the result over the original. The check measures the distance between the two along the whole line and shows where it is largest.", "It also tells you how close a single reading is likely to be. That is worked out from your picture: a thick, dusty line is read less exactly than a thin, clean one."],
   },
   {
     title: "Save the numbers",

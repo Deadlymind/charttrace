@@ -14,7 +14,7 @@ It is one of the free tools in [Loadout](https://deadlymind.com/en/loadout). It 
 - **Reads lines** from end to end by their colour: over the grid, through crossings, across the gaps of dashes. Points come at even steps, every so many pixels, or only where the line bends.
 - **Reads bars**, upright, lying, stacked or side by side, and **dots**, also when they touch. One click finds all of them.
 - **Reads dates.** Type a date at two pins, and the table has a row for the first of every month, or whatever step you choose.
-- **Checks itself.** The tracing paper lays the result over the original. The check measures the distance between the two along the whole line, shows where it is largest, and says what one pixel is worth on your chart.
+- **Checks itself.** The tracing paper lays the result over the original. The check measures the distance between the two along the whole line, shows where it is largest, and works out from the picture how far off a single reading may be.
 - **Fits a curve**: straight line, polynomial, exponential, logarithm or power, with its equation, R² and a formula for a spreadsheet.
 - **Leaves you the last word.** Points can be added, dragged, nudged with the arrow keys, typed in and removed. Everything can be undone.
 - **Saves** CSV, TSV or JSON, or sends the table to [ChartSnap](https://chartsnap.deadlymind.com), which draws a new chart from it. A project file keeps the picture together with the work. Up to six series fit in one table.

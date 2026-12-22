@@ -102,7 +102,7 @@ test.describe("home", () => {
     if (!box) throw Error("no print");
     for (const [index, value] of hats.entries()) await page.mouse.move(box.x + 80 + index * 40, box.y + 392 - (value / 500) * 320, { steps: 4 });
     await expect(page.locator(".verdict")).toContainText("hats off on average");
-    near(await readings(page), hats, 4);
+    near(await readings(page), hats, 1);
     await shoot(page, "charttrace-home-read");
     await page.getByRole("button", { name: "Open this in the editor" }).click();
     await page.waitForURL("**/editor/");
@@ -125,7 +125,7 @@ test.describe("home", () => {
     }
     await expect(loupe).toHaveAttribute("aria-valuetext", /^1913: 1\d\d hats$/);
     await expect(page.locator(".verdict")).toContainText("hats off on average");
-    near(await readings(page), hats, 4);
+    near(await readings(page), hats, 1);
     await page.getByRole("button", { name: "Start again" }).click();
     await expect(page.getByText("1 of 20 years read")).toBeVisible();
   });
@@ -168,7 +168,7 @@ test.describe("home", () => {
     const lines = (await textOf(await saved(page, "Save CSV"))).split("\r\n");
     expect(lines[0]).toBe("x,y");
     expect(lines).toHaveLength(21);
-    near(lines.slice(1).map((line) => Number(line.split(",")[1])), hats, 4);
+    near(lines.slice(1).map((line) => Number(line.split(",")[1])), hats, 1);
     await page.getByText("JSON", { exact: true }).click();
     const [series] = JSON.parse(await textOf(await saved(page, "Save JSON")));
     expect(series.points[0].x).toBe(1894);
@@ -204,8 +204,8 @@ test.describe("editor", () => {
     expect(lines[0]).toBe("series,x,y");
     const rows = lines.slice(1).map((line) => line.split(","));
     expect(rows.slice(0, 2).map(([name, x]) => `${name} ${x}`)).toEqual(['"Black" 1925', '"Black" 1926']);
-    near(rows.filter(([name]) => name === '"Black"').map(([, , y]) => Number(y)), black, 1.2);
-    near(rows.filter(([name]) => name === '"Red"').map(([, , y]) => Number(y)), red, 1.2);
+    near(rows.filter(([name]) => name === '"Black"').map(([, , y]) => Number(y)), black, 0.4);
+    near(rows.filter(([name]) => name === '"Red"').map(([, , y]) => Number(y)), red, 0.4);
     await shoot(page, "charttrace-saved");
 
     await page.getByRole("combobox", { name: "Arrangement of the table" }).selectOption("columns");
@@ -238,6 +238,7 @@ test.describe("editor", () => {
     await expect.poll(value).toBe(before);
 
     await page.getByRole("button", { name: "Point 5", exact: true }).click();
+    for (const name of ["X", "Y"]) expect((await page.locator(".point-form").getByRole("textbox", { name }).boundingBox())?.width ?? 0, `room for ${name}`).toBeGreaterThan(90);
     const field = page.locator(".point-form").getByRole("textbox", { name: "Y" });
     await field.fill("77.5");
     await field.press("Enter");
@@ -291,7 +292,7 @@ test.describe("editor", () => {
       await page.getByText("JSON", { exact: true }).click();
       const [{ points }] = JSON.parse(await textOf(await saved(page, "Save JSON")));
       const years = points.filter(({ x }: { x: number }) => Number.isInteger(x));
-      near(years.map(({ y }: { y: number }) => y), shares, 0.6);
+      near(years.map(({ y }: { y: number }) => y), shares, 0.35);
     }
   });
 
@@ -552,7 +553,7 @@ test.describe("on a phone", () => {
     await expect(page.locator(".pin")).toHaveCount(4);
     await shoot(page, "charttrace-phone-axes");
     const lines = (await textOf(await saved(page, "Save CSV"))).split("\r\n");
-    near(lines.slice(13).map((line) => Number(line.split(",")[2])), red, 1.2);
+    near(lines.slice(13).map((line) => Number(line.split(",")[2])), red, 0.4);
     expect(problems).toEqual([]);
   });
 
@@ -569,7 +570,7 @@ test.describe("on a phone", () => {
     for (let step = 0; step <= 76; step += 1) await touch("touchMove", from + ((to - from) * step) / 76);
     await touch("touchEnd", to);
     await expect(page.locator(".verdict")).toContainText("hats off on average");
-    near(await readings(page), hats, 7);
+    near(await readings(page), hats, 2);
     await shoot(page, "charttrace-phone-home-read");
   });
 });

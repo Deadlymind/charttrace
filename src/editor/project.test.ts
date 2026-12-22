@@ -8,7 +8,7 @@ const work: Work = {
     { id: "p1", name: "tides.png", width: 640, height: 480, source: { file: new Blob([], { type: "image/png" }) } },
     { pins: [{ x: 50.12345, y: 250 }, { x: 350, y: 250 }, null, { x: 50, y: 50 }], values: ["1,5", "10", "", "100"], logs: [false, true], tilted: true, frame: { left: 1, top: 2, right: 300, bottom: 200 } },
     [
-      { ...newSeries("line"), name: "Tide; high", points: [{ x: 1.23456, y: 2 }], ink: [1, 2, 3], seed: { x: 4, y: 5 }, tolerance: 40, spacing: { by: "pixels", step: 12 }, path: { left: 3, centres: [1.98765, 2, 3], thickness: 2, ink: [1, 2, 3], paper: [255, 255, 255], tolerance: 33 } },
+      { ...newSeries("line"), name: "Tide; high", points: [{ x: 1.23456, y: 2 }], ink: [1, 2, 3], seed: { x: 4, y: 5 }, tolerance: 40, spacing: { by: "pixels", step: 12 }, path: { left: 3, centres: [1.98765, 2, 3], bends: [{ x: 4.56789, y: 2.5 }], thickness: 2, ink: [1, 2, 3], paper: [255, 255, 255], tolerance: 33 } },
       { ...newSeries("bars"), points: [{ x: 1, y: 2 }, { x: 3, y: 4 }], labels: ["Jan", null], widths: [9, 9], base: 200, lying: false, spacing: { by: "corners" } },
     ],
   ),
@@ -33,6 +33,7 @@ describe("project file", () => {
     expect(back?.picture).toEqual({ name: "tides.png", width: 640, height: 480, type: "image/png", bytes: "aGF0" });
     expect(back?.axes).toEqual({ ...work.axes, pins: [{ x: 50.123, y: 250 }, { x: 350, y: 250 }, null, { x: 50, y: 50 }] });
     expect(back?.series[0].path?.centres).toEqual([1.988, 2, 3]);
+    expect(back?.series[0].path?.bends).toEqual([{ x: 4.568, y: 2.5 }]);
     expect(back?.series[0].points).toEqual([{ x: 1.235, y: 2 }]);
     expect(back?.series[1].labels).toEqual(["Jan", null]);
     expect(back?.series[1].spacing).toEqual({ by: "corners" });
@@ -65,6 +66,7 @@ describe("project file", () => {
       ["series", []],
       ["series.0.kind", "pie"],
       ["series.0.path.centres", []],
+      ["series.0.path.bends", [[1, "2"]]],
     ];
     for (const [place, value] of broken) expect(put(place, value)).toBeNull();
   });

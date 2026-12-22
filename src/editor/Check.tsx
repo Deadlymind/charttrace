@@ -1,7 +1,7 @@
 "use client";
 import { Crosshair, Plus } from "lucide-react";
 import { useMemo } from "react";
-import { checkLine, edgeError, type LineCheck } from "@/engine/check";
+import { checkLine, type LineCheck } from "@/engine/check";
 import { type Scales, type Series, valueSide } from "@/engine/document";
 import type { Scale } from "@/engine/scale";
 import type { Point } from "@/engine/types";
@@ -50,7 +50,6 @@ export function Check({ editor, work, scales, tracing, onTracing, onReveal }: Pr
   const check = useMemo(() => checkOf(series), [series]);
   const scale = scales[valueSide(series)];
   const place = series.points[Math.floor(series.points.length / 2)] ?? { x: work.picture.width / 2, y: work.picture.height / 2 };
-  const own = edgeError(series.softness ?? 1);
   return (
     <div className="check">
       <Slider label={t("Tracing paper over the original")} value={Math.round(tracing * 100)} min={0} max={100} unit="%" onChange={(value) => onTracing(value / 100)} />
@@ -61,10 +60,10 @@ export function Check({ editor, work, scales, tracing, onTracing, onReveal }: Pr
             <dt>One pixel is worth</dt>
             <dd data-user-content="">{worthOf(scale, place, 1)}</dd>
           </div>
-          {series.points.length > 0 && series.kind !== "hand" && (
+          {series.points.length > 0 && series.error !== undefined && (
             <div>
               <dt>One reading is good to about</dt>
-              <dd data-user-content="">± {worthOf(scale, place, own)}</dd>
+              <dd data-user-content="">± {worthOf(scale, place, series.error)}</dd>
             </div>
           )}
           {check && (

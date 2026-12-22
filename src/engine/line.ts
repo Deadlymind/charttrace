@@ -1,5 +1,6 @@
 // Follows a line across the picture, column by column, and finds its middle to
 // a fraction of a pixel.
+import { sharpen, straight } from "./bends";
 import { colourAt, cover, difference, matcher, probe } from "./colour";
 import { type Area, clamp, type Pixels, type Point, type Rgb } from "./types";
 
@@ -7,6 +8,8 @@ export type Path = {
   /** The first column. The middle of the line in column `left + i` is `centres[i]`. */
   left: number;
   centres: readonly number[];
+  /** Sharp corners. They mostly lie between two columns, and the middles beside them are on the strokes that meet there. */
+  bends: readonly Point[];
   /** Thickness of the stroke, in pixels. */
   thickness: number;
   ink: Rgb;
@@ -253,7 +256,9 @@ export function followLine(pixels: Pixels, seed: Point, { area, tolerance }: Lin
   const left = walk(-1).reverse();
   const centres = [...left, origin, ...right];
   for (const [from, to] of holes) mendHole(centres, from - column + left.length, to - column + left.length, Math.ceil(usual * 0.6));
-  return { left: column - left.length, centres, thickness: usual, ink: start.ink, paper: start.paper, tolerance: allowed };
+  const edge = column - left.length;
+  const bends = sharpen(centres, usual).map(({ at, height }) => ({ x: edge + at + 0.5, y: height }));
+  return { left: edge, centres, bends, thickness: usual, ink: start.ink, paper: start.paper, tolerance: allowed };
 }
 
 /**
@@ -283,13 +288,22 @@ export const pathEnd = (path: Path): number => path.left + path.centres.length;
 
 /** The height of the line at any horizontal position, between columns too. Null beyond its ends. */
 export function heightAt(path: Path, x: number): number | null {
+  const { centres } = path;
   const at = x - path.left - 0.5;
-  // A line often stops a pixel short of the axis it starts from.
-  if (at < -2 || at > path.centres.length + 1) return null;
-  const low = clamp(Math.floor(at), 0, path.centres.length - 1);
-  const high = Math.min(path.centres.length - 1, low + 1);
-  const part = clamp(at - low, 0, 1);
-  return path.centres[low] * (1 - part) + path.centres[high] * part;
+  const last = centres.length - 1;
+  // A line often stops a pixel short of the axis it starts from. It goes on in the direction it had.
+  const over = at < 0 ? -at : at - last;
+  if (!(over <= 2)) return null;
+  const inner = Math.min(2, last);
+  if (over > 0) return at < 0 ? centres[0] + ((centres[0] - centres[inner]) / (inner || 1)) * over : centres[last] + ((centres[last] - centres[last - inner]) / (inner || 1)) * over;
+  const low = Math.min(Math.floor(at), Math.max(0, last - 1));
+  const high = Math.min(last, low + 1);
+  const part = at - low;
+  const bend = path.bends.find((one) => Math.abs(one.x - x) < 1);
+  // The way from one column to the next leads over the corner between them.
+  const turn = bend ? bend.x - path.left - 0.5 - low : 0;
+  if (bend && turn > 0 && turn < 1) return part < turn ? centres[low] + ((bend.y - centres[low]) * part) / turn : bend.y + ((centres[high] - bend.y) * (part - turn)) / (1 - turn);
+  return centres[low] * (1 - part) + centres[high] * part;
 }
 
 /** Points on the line at the given horizontal positions. Positions it does not reach are left out. */
@@ -298,6 +312,18 @@ export function pointsAt(path: Path, positions: readonly number[]): Point[] {
     const y = heightAt(path, x);
     return y === null ? [] : [{ x, y }];
   });
+}
+
+/** Columns on each side of a place that say how the line runs there. */
+const around = 60;
+
+/** Reads a line at one place, without following it from end to end. The columns beside it tell whether it has a corner there. */
+export function readAt(pixels: Pixels, x: number, near: number, reach: number, look: { ink: Rgb; paper: Rgb; tolerance: number }, area: Area): number | null {
+  const height = strokeAt(pixels, x, near, reach, look, area);
+  if (height === null) return null;
+  const part = { ...area, left: Math.max(area.left, Math.floor(x) - around), right: Math.min(area.right, Math.floor(x) + around + 1) };
+  const path = followLine(pixels, { x, y: height }, { area: part, tolerance: look.tolerance });
+  return (path && heightAt(path, x)) ?? height;
 }
 
 /** A point every so many pixels, with the place of the click as one of them. */
@@ -309,29 +335,6 @@ export function pointsEvery(path: Path, step: number, through: number): Point[] 
   const positions: number[] = [];
   for (let x = anchor - Math.floor((anchor - low) / gap) * gap; x <= high + 1e-9; x += gap) positions.push(x);
   return pointsAt(path, positions);
-}
-
-/** The straight line through some columns of a path, by least squares. */
-function straight(path: Path, from: number, to: number): { at: (x: number) => number; slope: number; rest: number } {
-  const count = to - from + 1;
-  let sumX = 0;
-  let sumY = 0;
-  for (let i = from; i <= to; i += 1) {
-    sumX += i;
-    sumY += path.centres[i];
-  }
-  const meanX = sumX / count;
-  const meanY = sumY / count;
-  let xy = 0;
-  let xx = 0;
-  for (let i = from; i <= to; i += 1) {
-    xy += (i - meanX) * (path.centres[i] - meanY);
-    xx += (i - meanX) ** 2;
-  }
-  const slope = xx ? xy / xx : 0;
-  let square = 0;
-  for (let i = from; i <= to; i += 1) square += (path.centres[i] - meanY - slope * (i - meanX)) ** 2;
-  return { at: (x) => meanY + slope * (x - path.left - 0.5 - meanX), slope, rest: Math.sqrt(square / count) };
 }
 
 /**
@@ -368,18 +371,19 @@ export function corners(path: Path, tolerance = 1): Point[] {
   const pieces = at.slice(1).map((to, index) => {
     const from = at[index];
     const inner = Math.min(margin, Math.floor((to - from) / 4));
-    return to - from >= 5 ? straight(path, from + inner, to - inner) : null;
+    const piece = to - from >= 5 ? straight(centres, from + inner, to - inner) : null;
+    return piece && piece.rest * Math.hypot(1, piece.slope) < 0.45 ? piece : null;
   });
-  const clean = (piece: ReturnType<typeof straight> | null | undefined) => (piece && piece.rest < 0.45 ? piece : null);
+  const place = (column: number, height: number): Point => ({ x: path.left + column + 0.5, y: height });
   return at.map((column, index) => {
-    const x = path.left + column + 0.5;
-    const plain = { x, y: centres[column] };
-    const before = clean(pieces[index - 1]);
-    const after = clean(pieces[index]);
-    if (index === 0) return after ? { x: pathStart(path), y: after.at(pathStart(path)) } : plain;
-    if (index === at.length - 1) return before ? { x: pathEnd(path), y: before.at(pathEnd(path)) } : plain;
-    if (!before || !after || Math.abs(before.slope - after.slope) < 0.02) return plain;
-    const meet = x + (after.at(x) - before.at(x)) / (before.slope - after.slope);
-    return Math.abs(meet - x) <= path.thickness + 2 ? { x: meet, y: before.at(meet) } : plain;
+    const before = pieces[index - 1];
+    const after = pieces[index];
+    if (index === 0) return after ? place(-0.5, after.at(-0.5)) : place(column, centres[column]);
+    if (index === at.length - 1) return before ? place(last + 0.5, before.at(last + 0.5)) : place(column, centres[column]);
+    const bend = path.bends.find((one) => Math.abs(one.x - path.left - 0.5 - column) <= 1.5);
+    if (bend) return bend;
+    if (!before || !after || Math.abs(before.slope - after.slope) < 0.02) return place(column, centres[column]);
+    const meet = column + (after.at(column) - before.at(column)) / (before.slope - after.slope);
+    return Math.abs(meet - column) <= path.thickness + 2 ? place(meet, before.at(meet)) : place(column, centres[column]);
   });
 }

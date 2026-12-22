@@ -1,5 +1,7 @@
 // Draws a smooth law through the points: a straight line, a polynomial or an
 // exponential, by least squares, with its equation and how well it explains them.
+import { polynomial, weigh } from "./squares";
+
 export type FitKind = "line" | "polynomial" | "exponential" | "power" | "logarithm";
 export type Fit = {
   kind: FitKind;
@@ -17,31 +19,6 @@ export type Fit = {
 };
 export type FitProblem = "few" | "same" | "positive" | "positive-x" | "none";
 type Pair = readonly [x: number, y: number];
-
-/** Solves a small system of equations. Null when it has no single answer. */
-function solve(matrix: number[][], right: number[]): number[] | null {
-  const size = right.length;
-  const rows = matrix.map((row, index) => [...row, right[index]]);
-  for (let column = 0; column < size; column += 1) {
-    let pivot = column;
-    for (let row = column + 1; row < size; row += 1) if (Math.abs(rows[row][column]) > Math.abs(rows[pivot][column])) pivot = row;
-    if (Math.abs(rows[pivot][column]) < 1e-13) return null;
-    [rows[column], rows[pivot]] = [rows[pivot], rows[column]];
-    for (let row = 0; row < size; row += 1) {
-      if (row === column) continue;
-      const factor = rows[row][column] / rows[column][column];
-      for (let at = column; at <= size; at += 1) rows[row][at] -= factor * rows[column][at];
-    }
-  }
-  return rows.map((row, index) => row[size] / row[index]);
-}
-
-/** Least squares for a sum of known shapes. */
-function weigh(shapes: number[][], values: readonly number[]): number[] | null {
-  const matrix = shapes.map((a) => shapes.map((b) => a.reduce((sum, value, index) => sum + value * b[index], 0)));
-  const right = shapes.map((a) => a.reduce((sum, value, index) => sum + value * values[index], 0));
-  return solve(matrix, right);
-}
 
 function judge(pairs: readonly Pair[], at: (x: number) => number, terms: number): { r2: number; error: number } {
   const mean = pairs.reduce((sum, [, y]) => sum + y, 0) / pairs.length;
@@ -87,14 +64,9 @@ export function fitCurve(points: readonly Pair[], kind: FitKind, degree = 2, log
   if (low === high || new Set(xs).size < terms) return "same";
   const from = kind === "power" || kind === "logarithm" ? 0 : origin(low, high);
   if (kind === "line" || kind === "polynomial") {
-    // Years as x would drown everything else in their own powers. Scaled to −1…1 they behave.
-    const middle = (low + high) / 2;
-    const half = (high - low) / 2;
-    const scaled = xs.map((x) => (x - middle) / half);
-    const found = weigh(Array.from({ length: terms }, (_, power) => scaled.map((t) => t ** power)), ys);
+    const found = polynomial(xs, ys, terms - 1);
     if (!found) return "none";
-    const at = (x: number) => found.reduceRight((sum, value) => sum * ((x - middle) / half) + value, 0);
-    return { kind, degree: terms - 1, terms: expand(found, middle - from, half), from, at, ...judge(pairs, at, terms) };
+    return { kind, degree: terms - 1, terms: expand(found.terms, found.middle - from, found.half), from, at: found.at, ...judge(pairs, found.at, terms) };
   }
   if (kind === "logarithm") {
     if (low <= 0) return "positive-x";

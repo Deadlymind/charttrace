@@ -1,6 +1,7 @@
 // The work on one chart and everything that can be done to it. Each step
 // returns a new value and leaves the old one alone, so that it can be undone.
 import type { Bars } from "@/engine/bars";
+import { dotError, lineError } from "@/engine/check";
 import { type Digits, emptyAxes, barPoints, newSeries, samplePath, scalesOf, type Series } from "@/engine/document";
 import type { Dots } from "@/engine/dots";
 import { heightAt, type Path } from "@/engine/line";
@@ -134,9 +135,11 @@ export function take(work: Work, found: Found, tolerance: number | null, into?: 
   const base: Series = { id, name, spacing, kind: found.kind, points: [], seed: found.seed, tolerance };
   const others = next.series.filter((one) => one.id !== id);
   let fresh: Series;
-  if (found.kind === "line") fresh = resample({ ...base, path: found.path, ink: found.path.ink, used: found.path.tolerance }, next.axes);
-  else if (found.kind === "dots") fresh = { ...base, points: found.dots.points, radius: found.dots.radius, ink: found.dots.look.ink, used: found.dots.look.tolerance };
-  else {
+  if (found.kind === "line") fresh = resample({ ...base, path: found.path, error: lineError(found.path), ink: found.path.ink, used: found.path.tolerance }, next.axes);
+  else if (found.kind === "dots") {
+    const { points, parted, radius, look } = found.dots;
+    fresh = { ...base, points, radius, error: dotError(points.length, parted), ink: look.ink, used: look.tolerance };
+  } else {
     const read = barPoints(found.bars, others);
     // Names that were already typed in stay with their bars.
     const kept = target.kind === "bars" ? target : null;

@@ -1,5 +1,6 @@
 // What the editor works on: the axes, the series and what their points are worth.
 import type { Bars } from "./bars";
+import { barError } from "./check";
 import { daysBetween, daysIn, pointSteps, stepNear, writeDay } from "./dates";
 import { heightAt, type Path, corners, pathEnd, pathStart, pointsAt, pointsEvery } from "./line";
 import { type Axes, multiples, readValue, roundStep, type Scale, type NoScale, scaleOf, tidyOn } from "./scale";
@@ -30,8 +31,8 @@ export type Series = {
   path?: Path;
   /** Bars that lie have their value on X. */
   lying?: boolean;
-  /** How soft the edges in the picture are, in pixels. */
-  softness?: number;
+  /** How far off one reading may be, in pixels, as far as the picture tells. */
+  error?: number;
   /** Thickness of each bar, in the order of the points, and the line they all stand on. */
   widths?: readonly number[];
   base?: number | null;
@@ -161,7 +162,7 @@ export function samplePath(path: Path, spacing: Spacing, x: Scale | NoScale, thr
 }
 
 /** Turns found bars into the points of a series. Bars that stand where another series has bars take over their names. */
-export function barPoints(found: Bars, others: readonly Series[]): Pick<Series, "points" | "labels" | "lying" | "softness" | "widths" | "base"> {
+export function barPoints(found: Bars, others: readonly Series[]): Pick<Series, "points" | "labels" | "lying" | "error" | "widths" | "base"> {
   const points = found.bars.map((bar) => bar.end);
   const along = (point: Point) => (found.upright ? point.x : point.y);
   const gap = points.length > 1 ? Math.min(...points.slice(1).map((point, index) => Math.abs(along(point) - along(points[index])))) : 40;
@@ -173,7 +174,7 @@ export function barPoints(found: Bars, others: readonly Series[]): Pick<Series, 
     }
     return null;
   });
-  return { points, labels, lying: !found.upright, softness: found.softness, widths: found.bars.map((bar) => bar.width), base: found.base };
+  return { points, labels, lying: !found.upright, error: barError(found.softness), widths: found.bars.map((bar) => bar.width), base: found.base };
 }
 
 /** Gives a bar a name. Bars of other series with the same place in the row follow. */

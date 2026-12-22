@@ -413,7 +413,7 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
             <Maximize size={17} strokeWidth={2} aria-hidden="true" />
           </button>
         </div>
-        <p className="stage-size" data-user-content="">
+        <p className="stage-size" dir="ltr" data-user-content="">
           {picture.width} × {picture.height} px
         </p>
         <button type="button" className="tracing-switch" aria-pressed={tracing > 0} onClick={() => onTracing(tracing === 0)}>

@@ -35,7 +35,7 @@ export function writeProject(work: Work, look: { format: Format; layout: Layout 
     title: work.title,
     picture: { name, width, height, ...("print" in source ? { print: source.print } : { type: source.file.type, bytes }) },
     axes: { ...work.axes, pins: work.axes.pins.map((pin) => pin && spot(pin)) },
-    series: work.series.map(({ points, seed, path, ...rest }) => ({ ...rest, points: points.map(spot), seed: seed && spot(seed), path: path && { ...path, centres: path.centres.map(short) } })),
+    series: work.series.map(({ points, seed, path, ...rest }) => ({ ...rest, points: points.map(spot), seed: seed && spot(seed), path: path && { ...path, centres: path.centres.map(short), bends: path.bends.map(spot) } })),
     active: work.active,
     digits: work.digits,
     ...look,
@@ -83,7 +83,8 @@ function pathOf(value: unknown): Path {
   const one = object(value);
   const centres = list(one.centres, 20_000).map((height) => number(height));
   need(centres.length > 0);
-  return { left: number(one.left), centres, thickness: number(one.thickness, 0), ink: rgb(one.ink), paper: rgb(one.paper), tolerance: number(one.tolerance, 0, 500) };
+  const bends = list(one.bends, centres.length).map(point);
+  return { left: number(one.left), centres, bends, thickness: number(one.thickness, 0), ink: rgb(one.ink), paper: rgb(one.paper), tolerance: number(one.tolerance, 0, 500) };
 }
 
 function spacingOf(value: unknown): Spacing {
@@ -121,7 +122,7 @@ function seriesOf(value: unknown): Series {
     seed: maybe(one.seed, point),
     used: maybe(one.used, (part) => number(part, 0, 500)),
     path: maybe(one.path, pathOf),
-    softness: maybe(one.softness, (part) => number(part, 0, 1000)),
+    error: maybe(one.error, (part) => number(part, 0, 1000)),
     base: maybe(one.base, (part) => number(part)),
     radius: maybe(one.radius, (part) => number(part, 0)),
     lying: maybe(one.lying, flag),

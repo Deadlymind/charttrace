@@ -122,6 +122,28 @@ h3 {
 p {
   text-wrap: pretty;
 }
+/*
+ * Arabic, Urdu, Hindi and Bengali letters come from a typeface of their own,
+ * set in language.css. Figures and Latin names stay in ours, and headings are
+ * set a little smaller, because these letters are wide and reach far up and down.
+ */
+html:is([lang="ar"], [lang="ur"], [lang="hi"], [lang="bn"]) {
+  --display: var(--font-display), "Loadout Script", Georgia, serif;
+  --text: var(--font-text), "Loadout Script", system-ui, sans-serif;
+}
+html:is([lang="ar"], [lang="ur"], [lang="hi"], [lang="bn"]) :is(body, p, button, a, summary, select, input, label, dt, dd, th, td) {
+  font-family: var(--text) !important;
+}
+html:is([lang="ar"], [lang="ur"], [lang="hi"], [lang="bn"]) :is(h1, h2, h3, .title-field, .equation, .brand, .verdict-line, .damage-result) {
+  font-family: var(--display) !important;
+  line-height: 1.32 !important;
+}
+html:is([lang="ar"], [lang="ur"], [lang="hi"], [lang="bn"]) h1 {
+  font-size: clamp(38px, 5vw, 68px);
+}
+html:is([lang="ar"], [lang="ur"], [lang="hi"], [lang="bn"]) h2 {
+  font-size: clamp(30px, 3.5vw, 48px);
+}
 a {
   color: var(--blue);
   text-decoration-thickness: 1px;

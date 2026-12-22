@@ -33,7 +33,8 @@ function drawAxes(pen: Pen, { view, work }: Scene, { x, y }: Scales, strength: n
   pen.lineWidth = 1.5;
   pen.strokeStyle = "#1d50bf";
   pen.fillStyle = "#163f99";
-  pen.font = "600 12px system-ui, sans-serif";
+  // A canvas knows no variables: the typeface of the page has to be asked for.
+  pen.font = `600 12px ${getComputedStyle(pen.canvas).fontFamily}`;
   for (const side of [0, 1] as const) {
     const [a, b] = [pins[side * 2], pins[side * 2 + 1]];
     if (!a || !b) continue;
