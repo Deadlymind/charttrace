@@ -40,6 +40,20 @@ test("a click tells for itself what it was meant for", () => {
   for (let x = 42; x < 610; x += 1) drawBox(field, x, 180 - 60 * Math.sin(x / 90), x + 1, 299, blue);
   expect(markAt(field, { x: 300, y: 250 }, area)).toBe("line");
   expect(markAt(board(), { x: 300, y: 120 }, area)).toBeNull();
+  // Narrow bars that are only outlined, and rings: the click falls on the paper inside of them.
+  const outlined = board();
+  const heights = [60, 120, 90, 150, 80, 130, 100, 70];
+  heights.forEach((height, index) => {
+    drawBox(outlined, 70 + index * 40, 299 - height, 82 + index * 40, 299, [31, 78, 121]);
+    drawBox(outlined, 71.5 + index * 40, 300.5 - height, 80.5 + index * 40, 299, [255, 255, 255]);
+  });
+  expect(markAt(outlined, { x: 196, y: 220 }, area)).toBe("bars");
+  const rings = board();
+  heights.forEach((height, index) => {
+    drawDot(rings, 70 + index * 40, 280 - height, 6, [31, 78, 121]);
+    drawDot(rings, 70 + index * 40, 280 - height, 4, [255, 255, 255]);
+  });
+  expect(markAt(rings, { x: 190, y: 130 }, area)).toBe("dots");
 });
 
 test("a click that only hit the grid or an axis is no line", () => {

@@ -5,10 +5,11 @@ import { clamp, type Point, type Rgb } from "./types";
 
 /**
  * `early`: ink of its colour goes on beyond the last point. `hidden`: a longer
- * part lies behind something else. `steps`: it jumps from level to level.
- * `jagged`: it turns every few pixels.
+ * part lies behind something else. `grid`: a part runs along a line of the grid
+ * that looks the same. `steps`: it jumps from level to level. `jagged`: it
+ * turns every few pixels.
  */
-export const lineDoubts = ["early", "hidden", "steps", "jagged"] as const;
+export const lineDoubts = ["early", "hidden", "grid", "steps", "jagged"] as const;
 export type LineDoubt = (typeof lineDoubts)[number];
 
 export type Path = {

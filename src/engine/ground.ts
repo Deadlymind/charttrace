@@ -11,6 +11,8 @@ export type Grid = (x: number, y: number) => Shades;
 
 const none: Shades = [];
 const alike = 14;
+/** Two shades that are closer than this cannot be told apart. */
+const least = 18;
 
 /** The middle one of some colours, channel by channel. */
 export const usualColour = (colours: readonly Rgb[]): Rgb => [median(colours.map(([red]) => red)), median(colours.map(([, green]) => green)), median(colours.map(([, , blue]) => blue))];
@@ -20,6 +22,8 @@ export const usualColour = (colours: readonly Rgb[]): Rgb => [median(colours.map
  * than what lies on both sides of it, and of the same shade wherever that is
  * the same. A line as dark as the ink is none, and in an area that has the
  * colour of the ink itself, up to `tolerance`, the grid does not matter.
+ * A line nearly as dark as the ink may be a level piece of the line that is
+ * followed. Three of them in the same shade are the grid.
  */
 export function gridBehind(pixels: Pixels, area: Area, { paper, ink, tolerance }: { paper: Rgb; ink: Rgb; tolerance: number }): Grid {
   const contrast = difference(paper, ink);
@@ -32,9 +36,9 @@ export function gridBehind(pixels: Pixels, area: Area, { paper, ink, tolerance }
   const seek = (from: number, to: number, low: number, high: number, across: number, onward: number) => {
     const step = Math.max(1, (to - from) / 160);
     const usual = Math.max(3, Math.round((high - low) * 0.008) + 1);
-    /** Null where the two sides differ, so that nothing can be said. */
-    const look = (at: number, reach: number): Shades | null => {
-      if (at < low || at >= high) return none;
+    /** Null where the two sides differ, so that nothing can be said. The shades of `close` come near to the ink. */
+    const look = (at: number, reach: number): { shades: Shades; close: Shades } | null => {
+      if (at < low || at >= high) return { shades: none, close: none };
       const groups: { ground: Rgb; seen: Rgb[] }[] = [];
       let [all, thin] = [0, 0];
       const [before, after] = [(at - reach < low ? at + reach : at - reach) * across, (at + reach >= high ? at - reach : at + reach) * across];
@@ -53,22 +57,44 @@ export function gridBehind(pixels: Pixels, area: Area, { paper, ink, tolerance }
         else groups.push({ ground: colourOf(ground), seen: [colourOf(here)] });
       }
       if (all < (to - from) / step / 3) return null;
-      if (thin < all * 0.6) return none;
-      return groups.flatMap(({ ground, seen }) => {
+      if (thin < all * 0.6) return { shades: none, close: none };
+      const lines = groups.flatMap(({ ground, seen }) => {
         if (difference(ground, ink) <= tolerance) return [];
         const shade = usualColour(seen);
         const like = seen.filter((one) => difference(one, shade) < alike).length;
-        return seen.length < 6 || like < seen.length * 0.6 || difference(shade, ink) < Math.min(contrast, difference(ground, ink)) * 0.45 ? [] : [{ ground, shade }];
+        const far = difference(shade, ink);
+        const clear = far >= Math.min(contrast, difference(ground, ink)) * 0.45;
+        return seen.length < 6 || like < seen.length * 0.6 || !(clear || far >= least) ? [] : [{ ground, shade, clear }];
       });
+      return { shades: lines.filter(({ clear }) => clear), close: lines.filter(({ clear }) => !clear) };
     };
-    const known = new Map<number, Shades>();
-    return (at: number) => {
+    const known = new Map<number, { shades: Shades; close: Shades }>();
+    const seen = (at: number) => {
       const before = known.get(at);
       if (before) return before;
       // The next line of the grid may be just that far away.
-      const shades = look(at, usual) ?? look(at, usual + 1) ?? look(at, usual + 2) ?? none;
-      known.set(at, shades);
-      return shades;
+      const found = look(at, usual) ?? look(at, usual + 1) ?? look(at, usual + 2) ?? { shades: none, close: none };
+      known.set(at, found);
+      return found;
+    };
+    /** The shades near to the ink that three lines or more have in common. */
+    let common: Rgb[] | null = null;
+    const isCommon = (shade: Rgb) => {
+      if (!common) {
+        const all: { at: number; shade: Rgb }[] = [];
+        for (let at = low; at < high; at += 1) for (const { shade: one } of seen(at).close) all.push({ at, shade: one });
+        common = all.filter(({ shade: one }) => {
+          const same = all.filter((other) => difference(other.shade, one) < alike);
+          return same.filter((other, index) => !index || other.at - same[index - 1].at > usual).length > 2;
+        }).map((one) => one.shade);
+      }
+      return common.some((one) => difference(one, shade) < alike);
+    };
+    return (at: number): Shades => {
+      const { shades, close } = seen(at);
+      if (!close.length) return shades;
+      const own = close.filter(({ shade }) => isCommon(shade));
+      return own.length ? [...shades, ...own] : shades;
     };
   };
   const row = seek(area.left, area.right, area.top, area.bottom, 4 * pixels.width, 4);

@@ -131,27 +131,21 @@ async function placesOn(page: Page, { width, height }: Drawn, tilt = 0): Promise
   };
 }
 
-/** Where to click a series: in its largest bar, on the dot that is furthest from others, or on a line where no other one is near. */
-function seedOf(sheet: Sheet, { spots }: Pick<Drawn, "spots">, index: number): Spot {
+/** Where to click a series, the best places first: in its largest bar, on the dot that is furthest from others, or on a line where no other one is near. */
+function seedsOf(sheet: Sheet, { spots }: Pick<Drawn, "spots">, index: number): Spot[] {
   const [row, own] = [sheet.series[index], spots[index]];
   const others = spots.filter((_, at) => at !== index);
-  if (sheet.kind === "lying" || row.type === "bar") {
-    const sizes = row.data.map((one) => Math.abs(Number(one)));
-    return own[sizes.indexOf(Math.max(...sizes))];
-  }
-  if (row.type === "dot") {
-    const room = own.map((spot, at) => Math.min(...[...others.flat(), ...own.filter((_, other) => other !== at)].map((other) => Math.hypot(other.x - spot.x, other.y - spot.y))));
-    return own[room.indexOf(Math.max(...room))];
-  }
-  let best = { room: -1, spot: own[0] };
-  for (let at = 1; at < own.length; at += 1) {
-    const [from, to] = [own[at - 1], own[at]];
-    const spot = { x: (from.x + to.x) / 2, y: row.step ? from.y : (from.y + to.y) / 2 };
-    const near = others.map((list) => Math.abs((list[Math.min(at, list.length - 1)].y + list[Math.min(at, list.length) - 1].y) / 2 - spot.y));
-    const room = Math.min(1e9, ...near) - Math.abs(to.y - from.y) * 0.2;
-    if (room > best.room) best = { room, spot };
-  }
-  return best.spot;
+  const sorted = (list: { spot: Spot; good: number }[]) => list.sort((a, b) => b.good - a.good).map(({ spot }) => spot);
+  if (sheet.kind === "lying" || row.type === "bar") return sorted(own.map((spot, at) => ({ spot, good: Math.abs(Number(row.data[at])) })));
+  if (row.type === "dot") return sorted(own.map((spot, at) => ({ spot, good: Math.min(...[...others.flat(), ...own.filter((_, other) => other !== at)].map((other) => Math.hypot(other.x - spot.x, other.y - spot.y))) })));
+  return sorted(
+    own.slice(1).map((to, before) => {
+      const [from, at] = [own[before], before + 1];
+      const spot = { x: (from.x + to.x) / 2, y: row.step ? from.y : (from.y + to.y) / 2 };
+      const near = others.map((list) => Math.abs((list[Math.min(at, list.length - 1)].y + list[Math.min(at, list.length) - 1].y) / 2 - spot.y));
+      return { spot, good: Math.min(1e9, ...near) - Math.abs(to.y - from.y) * 0.2 };
+    }),
+  );
 }
 
 export async function visit(page: Page, name: string, sheet: Sheet, drawn: Drawn, way: Way, two: boolean): Promise<Seen> {
@@ -205,13 +199,14 @@ export async function visit(page: Page, name: string, sheet: Sheet, drawn: Drawn
     if (way !== "clicked") await page.getByRole("radio", { name: tool, exact: true }).check();
     const before = await page.locator(".series li").count();
     const empty = (await active()) < 0;
-    const seed = place(seedOf(sheet, drawn, index));
-    const at = await page.evaluate((spot) => {
+    // Nobody clicks what he cannot see, because the label of a pin lies over it.
+    const at = await page.evaluate((spots) => {
       const box = document.querySelector(".sheet")?.getBoundingClientRect();
       const canvas = document.querySelector<HTMLCanvasElement>(".sheet canvas");
       if (!box || !canvas) throw Error("no picture");
-      return { x: box.left + (spot.x * box.width) / canvas.width, y: box.top + (spot.y * box.height) / canvas.height };
-    }, seed);
+      const list = spots.map((spot) => ({ x: box.left + (spot.x * box.width) / canvas.width, y: box.top + (spot.y * box.height) / canvas.height }));
+      return list.find(({ x, y }) => !document.elementFromPoint(x, y)?.closest(".pin")) ?? list[0];
+    }, seedsOf(sheet, drawn, index).map(place));
     const said = async () => (await page.locator(".note").innerText()).trim();
     await settled(page, () => page.mouse.click(at.x, at.y), 12_000);
     // Taken for a line of the grid: the visitor knows better, and clicks once more as he is told.

@@ -10,15 +10,16 @@ It is one of the free tools in [Loadout](https://deadlymind.com/en/loadout). It 
 
 ## What it does
 
-- **Finds the axes.** Four pins go to the first and last printed number of each axis. The numbers are read as well: years, decimals, thousands, percentages, currencies, powers of ten. Logarithmic axes are recognised, and pages that were scanned askew may stay that way.
-- **Reads lines** from end to end by their colour: over the grid, through crossings, across the gaps of dashes. Points come at even steps, every so many pixels, or only where the line bends.
-- **Reads bars**, upright, lying or side by side, and **dots**, also when they touch. One click finds all of them. For bars that stand on others it reads where each one ends.
-- **Says what it doubts**: a line that is hidden behind another one, a bar without a name, a dot that belongs to the key. The doubt stays beside the save button until you have checked it ([`doubts.ts`](src/engine/doubts.ts)).
+- **Finds the axes.** Four pins go to the first and last printed number of each axis. The numbers are read as well: years, decimals, thousands, percentages, currencies, powers of ten. If 8.000 can mean eight or eight thousand, it asks. Logarithmic axes are recognised. A page that lies up to three degrees askew is read as it is, and a photo that lies further askew is turned straight first.
+- **Knows names.** Months or countries along an axis are counted. Typed once, or pasted from a spreadsheet, they stand in the table.
+- **Reads lines** from end to end by their colour: over the grid, through crossings, across the gaps of dashes, under marks of their own or another colour. Points come at even steps, every so many pixels, or only where the line bends.
+- **Reads bars**, upright, lying, side by side or stacked, filled or only outlined, and **dots**, also when they touch. One click finds all of them, and tells for itself whether it was meant for a line, a bar or a dot. For bars that stand on others the table holds the length of each one, or where it ends if you prefer.
+- **Says what it doubts**: a line that is hidden behind another one, a bar that seems to be missing, a dot that may belong to the key. The doubt stays beside the save button until you have checked it ([`doubts.ts`](src/engine/doubts.ts)).
 - **Reads dates.** Type a date at two pins, and the table has a row for the first of every month, or whatever step you choose.
 - **Checks itself.** The tracing paper lays the result over the original. The check measures the distance between the two along the whole line, shows where it is largest, and works out from the picture how far off a single reading may be.
 - **Fits a curve**: straight line, polynomial, exponential, logarithm or power, with its equation, R² and a formula for a spreadsheet.
 - **Leaves you the last word.** Points can be added, dragged, nudged with the arrow keys, typed in and removed. Everything can be undone.
-- **Saves** CSV, TSV or JSON, or sends the table to [ChartSnap](https://chartsnap.deadlymind.com), which draws a new chart from it. A project file keeps the picture together with the work. Up to six series fit in one table.
+- **Saves** CSV, TSV or JSON, with a point or a comma for the decimals, or sends the table to [ChartSnap](https://chartsnap.deadlymind.com), which draws a new chart from it. A project file keeps the picture together with the work. Up to six series fit in one table.
 
 It cannot read pie charts, radar charts, maps or anything drawn in perspective, and it does not open PDF files. Times of day on an axis are not supported.
 
@@ -39,6 +40,8 @@ Everything that looks at pixels lives in [`src/engine`](src/engine), as plain fu
 - **Corners.** A line drawn from point to point is cut into straight pieces, and the pieces are extended until they meet. That gives back the points it was drawn from, without the rounding of the corner ([`bends.ts`](src/engine/bends.ts)).
 - **Axes.** The picture is squeezed into profiles along both directions, and all tilts up to three degrees are tried: with the right one, the lines of the grid add up to sharp peaks. Marks, dashes, frames and digits are then told apart by how evenly their ink is spread ([`frame.ts`](src/engine/frame.ts)).
 - **Numbers beside the axes.** There is no trained model to download. The page draws digits in the typefaces of its own system, compares them with the printed ones, and accepts a reading only if at least three numbers fit one even scale, linear or logarithmic ([`signs.ts`](src/engine/signs.ts), [`labels.ts`](src/engine/labels.ts)). A misread digit falls out of the pattern. The four values are still worth a look before you go on.
+- **Photos.** The edges in the picture fall into sharp lines when the page is turned back by the right angle, across and down alike. That angle is looked for up to twenty degrees ([`turn.ts`](src/engine/turn.ts)).
+- **Marks on a line.** A shape that comes back along a line, in its own colour or in another one, is a mark. Its middle is a point of the line, and what it hides is worked out from the straight pieces beside it ([`marks.ts`](src/engine/marks.ts), [`lids.ts`](src/engine/lids.ts)).
 - **Dots that touch.** The place where a dot of the usual size covers the most ink is a dot. Its ink is taken away, and the search goes on until too little is left for another one ([`dots.ts`](src/engine/dots.ts)).
 - **Nothing is staged.** The old prints on the home page are drawn from numbers that are listed in [`prints.ts`](src/prints/prints.ts), turned into pixels, aged with stains and dust, and read with the same code as your own picture. The errors shown beside them are measured in your browser.
 
@@ -53,6 +56,7 @@ npm ci
 npm run dev      # http://localhost:3000
 npm run check    # lint, types, unit tests and the static build in out/
 npm run e2e      # browser tests against that build
+npx playwright test -c measure   # reads hundreds of charts with known numbers
 ```
 
 `src/engine` reads pictures, `src/prints` draws the samples, `src/editor` is the workspace, `src/home` the first page, and `src/kit` is shared with the other Loadout apps. A push to `main` builds both designs, tries them in a browser and publishes them.

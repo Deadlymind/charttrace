@@ -158,6 +158,51 @@ test("a line that disappears behind another one, or stops too early, is said to 
   expect(follow(whole, between(line, 0)).doubts).toBeUndefined();
 });
 
+test("a pale line is followed across a grid of nearly the same colour, and in the same colour that is said", () => {
+  const level = [30, 80, 83, 81, 90, 150, 60, 110];
+  const board = (line: Rgb, grid: Rgb) => {
+    const pixels = sheet(640, 340);
+    for (let y = 60; y < 300; y += 40) drawBox(pixels, 40, y, 610, y + 1, grid);
+    drawLine(pixels, places(level), 2.5, line);
+    return pixels;
+  };
+  const close = follow(board([200, 200, 200], axisLine), between(places(level), 5));
+  expect(Math.max(...misses(close, places(level)))).toBeLessThan(1);
+  expect(close.doubts).toBeUndefined();
+  // Between the third and the fifth point it lies on a line of the grid.
+  expect(follow(board(axisLine, axisLine), between(places(level), 5)).doubts).toContain("grid");
+});
+
+test("evenly spaced points that stand beside the numbers of the axis say that a pin is wrong", () => {
+  const { names: _, ...numbers } = axes;
+  const followed = (list: readonly Point[]): Series => {
+    const pixels = sheet(640, 340);
+    drawLine(pixels, list, 2, blue);
+    return { ...newSeries("line"), path: follow(pixels, between(list, 0)), points: [...list] };
+  };
+  const bars = barsAt(columns([values], [blue]), { x: 66, y: 290 });
+  const middles = bars.points.map(({ x }) => x);
+  const barAxes = (scales: Axes, off = 0): Axes => ({ ...scales, pins: [{ x: middles[0], y: 300 }, { x: middles[7] + off, y: 300 }, scales.pins[2], scales.pins[3]] });
+  const line = followed(places(values));
+  const moved = (scales: Axes, off: number): Axes => ({ ...scales, pins: [scales.pins[0], { x: 570 + off, y: 300 }, scales.pins[2], scales.pins[3]] });
+  for (const scales of [axes, numbers]) {
+    expect(doubtsOf(line, scales)).toEqual([]);
+    expect(doubtsOf(line, moved(scales, 1.5))).toEqual([]);
+    expect(doubtsOf(line, moved(scales, 12))).toEqual(["beside"]);
+    expect(doubtsOf(bars, barAxes(scales))).toEqual([]);
+    expect(doubtsOf(bars, barAxes(scales, 12))).toEqual(["beside"]);
+  }
+  // The years are right with one value, and not with another one that was mistyped.
+  const years = (last: string): Axes => ({ ...numbers, values: ["2010", last, "0", "200"] });
+  for (const last of ["2017", "2024", "2045"]) expect(doubtsOf(line, years(last))).toEqual([]);
+  for (const last of ["2021", "2027", "2071"]) expect(doubtsOf(line, years(last))).toEqual(["beside"]);
+  // From 0 to 10 in seven parts, as a program divides it, is all right as well.
+  expect(doubtsOf(line, { ...numbers, values: ["0", "10", "0", "200"] })).toEqual([]);
+  // Corners that are not evenly spaced say nothing.
+  const wild = followed([80, 131, 217, 260, 388, 431, 570].map((x, index) => ({ x, y: 300 - values[index] })));
+  expect(doubtsOf(wild, moved(numbers, 12))).toEqual([]);
+});
+
 test("the dot in the key is left out, and dots that hide each other are said to be uncertain", () => {
   const pixels = sheet(640, 340);
   const dots = Array.from({ length: 14 }, (_, index) => ({ x: 70 + index * 35, y: 120 + ((index * 53) % 150) }));

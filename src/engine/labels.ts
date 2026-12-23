@@ -76,9 +76,9 @@ function wordsAt(limit: number, { sheet: { area, inkAt, known }, near }: Strip, 
 }
 
 /**
- * Whether a word beside the axis reaches to the edge of the picture. Where all
- * of them do, some of their signs may be missing: 1500 is then 500. A part of
- * the missing sign may still be there.
+ * Whether a word beside the axis reaches to the edge of the picture. Some of
+ * its signs may be missing then: 1500 has become 500. A part of the missing
+ * sign may still be there.
  */
 function isCutOff(word: Area, { near, sheet: { area, inkAt } }: Strip, height: number): boolean {
   if (near === "top" || near === "bottom") return false;
@@ -211,7 +211,8 @@ export function findLaw(labels: readonly Label[]): Law | null {
   let best: Law | null = null;
   const tried = new Set<string>();
   for (const log of [false, true]) {
-    const usable = legible.map((label) => ({ order: label.order, guesses: label.guesses.filter((guess) => !log || guess.value > 0).slice(0, 6) }));
+    // A zero has no place on a logarithmic axis. Where it is what the word most likely says, the axis is none.
+    const usable = legible.map((label) => ({ order: label.order, best: label.guesses[0].cost, guesses: label.guesses.filter((guess) => !log || guess.value > 0).slice(0, 6) }));
     for (let i = 0; i <= usable.length - 2; i += 1) {
       for (let j = i + 1; j < usable.length; j += 1) {
         for (const one of usable[i].guesses) {
@@ -239,7 +240,7 @@ export function findLaw(labels: readonly Label[]): Law | null {
                 if (!fitting || (guess.cost < fitting.cost + 0.1 && off < Math.abs(fitting.value - wanted) / 2)) fitting = guess;
               }
               if (!fitting) continue;
-              if (fitting.cost <= label.guesses[0].cost + 0.02) sure += 1;
+              if (fitting.cost <= label.best + 0.02) sure += 1;
               score += 1 - fitting.cost;
               cost += fitting.cost;
               fits.set(label.order, fitting);
@@ -314,7 +315,10 @@ function readList(words: readonly Word[], marks: readonly number[], side: Side, 
     const nearest = marks.reduce((best, place) => (Math.abs(place - one.at) < Math.abs(best - one.at) ? place : best), Number.POSITIVE_INFINITY);
     return Math.abs(nearest - one.at) <= reach ? [[one.order, nearest] as const] : [];
   });
-  const onMarks = marks.length > 2 && marked.length >= 2 && marked.length >= steps.length * 0.6 && !(leaning && between && farOff(middles) < farOff(lineThrough(marked)));
+  const inside = marks.filter((place) => place > row.start - near && place < row.start + row.step * (count - 1) + near).length;
+  // Where every mark of the axis has its word, they are right, however few of them could be seen.
+  const enough = marked.length >= steps.length * 0.6 || (marked.length > 2 && marked.length >= inside);
+  const onMarks = marks.length > 2 && marked.length >= 2 && enough && !(leaning && between && farOff(middles) < farOff(lineThrough(marked)));
   // Under an area the first word stands at one edge of the chart and the last one at the other. The edges are known better than the middles of the words.
   const toTheEdges = count > 2 && farOff(ends) <= Math.max(1.5, row.step * 0.02);
   // One mark in a wrong place must not carry a pin.
@@ -441,7 +445,10 @@ export function readLabels(page: Grey, axes: FoundAxes & { marked?: Area }, glyp
     upright("right", { ...all, left: left - wide, right: left }, false);
     upright("left", { ...all, left: right, right: right + wide }, true);
   }
+  const besideBox = (place: number, room: number) => (side === "x" ? place > box.left - room && place < box.right + room : place > box.top - room && place < box.bottom + room);
   let spare: AxisLabels | null = null;
+  /** Whether `spare` was found on a straight strip, as blots. */
+  let blots = false;
   let straight = false;
   for (const make of strips) {
     const strip = make();
@@ -449,18 +456,24 @@ export function readLabels(page: Grey, axes: FoundAxes & { marked?: Area }, glyp
     const found = wordsIn(strip, size, glyphs);
     let best: ReturnType<typeof readList> = null;
     const worth = (one: ReturnType<typeof readList>) => (one ? (one.from && !one.names ? 1000 : 0) + one.words : 0);
-    for (const words of candidates(found, strip)) {
-      const list = !strip.leaning && words.every((word) => isCutOff(word, strip, found.height)) ? words.map((word) => ({ ...word, guesses: [] })) : words;
-      const labels = readList(list, marks, side, found.height, box, strip);
+    const lists = candidates(found, strip);
+    // Names that lean leave high blots on a straight strip, and those that stand leave one sign above the other.
+    const [row = []] = lists;
+    straight ||= !strip.leaning && row.length > 1 && found.words.filter((word) => heightOf(word) > found.height * 1.8).length < found.words.length * 0.3 && !isPiled(row, found.words, found.height);
+    const leaning = strip.leaning || (side === "x" && !straight);
+    // Next to this chart there can be another one, with words of its own in the same row.
+    const own = lists.map((list) => list.filter((word) => besideBox(strip.placeOf(word), found.height * 1.5))).filter((list, index) => list.length > 1 && list.length < lists[index].length);
+    for (const words of [...lists, ...own]) {
+      // What is left of a number can still fit in with others: of 1,250 and 2,500 at the edge of the picture 250 and 500 remain.
+      const list = strip.leaning ? words : words.map((word) => (isCutOff(word, strip, found.height) ? { ...word, guesses: [] } : word));
+      const labels = readList(list, marks, side, found.height, box, { ...strip, leaning });
       if (worth(labels) > worth(best)) best = labels;
     }
-    // Names that lean leave high blots on a straight strip, and those that stand leave one sign above the other.
-    const [row = []] = candidates(found, strip);
-    straight ||= !strip.leaning && row.length > 1 && found.words.filter((word) => heightOf(word) > found.height * 1.8).length < found.words.length * 0.3 && !isPiled(row, found.words, found.height);
     if (!best) continue;
     const labels: AxisLabels = { ...best, far: strip.far };
     if ((!labels.names && labels.from) || straight || side === "y") return labels;
-    spare ??= labels;
+    // The middle of a leaning word is not where it belongs. Its end next to the axis is.
+    if (!spare || (blots && strip.leaning && labels.parts === spare.parts)) [spare, blots] = [labels, !strip.leaning];
   }
   return spare;
 }

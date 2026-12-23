@@ -91,10 +91,14 @@ const shares = [12, 18, 15, 27, 33, 30, 41, 38, 52, 47];
 async function officeChart(page: Page, kind: "png" | "jpeg", { labels = [0, 10, 20, 30, 40, 50, 60].map((share) => `${share}%`), turn = 0 }: { labels?: string[]; turn?: number } = {}) {
   const data = await page.evaluate(
     ({ shares, kind, labels, turn }) => {
+      // A camera has more pixels than a screen.
+      const dense = turn ? 2 : 1;
+      const [width, height] = [720 * dense, 330 * dense];
       const canvas = document.createElement("canvas");
-      [canvas.width, canvas.height] = [720, 330];
+      [canvas.width, canvas.height] = [width, height];
       const pen = canvas.getContext("2d");
       if (!pen) throw Error("no canvas");
+      pen.scale(dense, dense);
       pen.fillStyle = "white";
       pen.fillRect(0, 0, 720, 330);
       pen.font = "12px Arial, sans-serif";
@@ -123,7 +127,7 @@ async function officeChart(page: Page, kind: "png" | "jpeg", { labels = [0, 10, 
       // A photo of the sheet, which lies askew on a table.
       const [sin, cos] = [Math.sin((turn * Math.PI) / 180), Math.cos((turn * Math.PI) / 180)];
       const photo = document.createElement("canvas");
-      [photo.width, photo.height] = [Math.ceil(720 * cos + 330 * sin), Math.ceil(330 * cos + 720 * sin)];
+      [photo.width, photo.height] = [Math.ceil(width * cos + height * sin), Math.ceil(height * cos + width * sin)];
       const camera = photo.getContext("2d");
       if (!camera) throw Error("no canvas");
       camera.fillStyle = "#6b5a48";
@@ -131,7 +135,7 @@ async function officeChart(page: Page, kind: "png" | "jpeg", { labels = [0, 10, 
       camera.imageSmoothingQuality = "high";
       camera.translate(photo.width / 2, photo.height / 2);
       camera.rotate((turn * Math.PI) / 180);
-      camera.drawImage(canvas, -360, -165);
+      camera.drawImage(canvas, -width / 2, -height / 2);
       return photo.toDataURL(`image/${kind}`, 0.9).split(",")[1];
     },
     { shares, kind, labels, turn },
@@ -567,11 +571,16 @@ test.describe("editor", () => {
     await page.setViewportSize(sizes.desktop);
     await openEditor(page);
     await page.locator("input[type=file]").setInputFiles(await officeChart(page, "png", { labels: ["0", "1.000", "2.000", "3.000", "4.000", "5.000", "6.000"] }));
-    await expect(note(page)).toContainText(/6\.000 at Y₂ can mean (6 or 6000|6000 or 6)\./, { timeout: 20_000 });
+    await expect(note(page)).toContainText("read their numbers", { timeout: 20_000 });
+    // Beside a plain 0 these are thousands: the whole axis shows it.
+    const top = page.getByRole("textbox", { name: "Value at Y₂" });
+    await expect(top).toHaveValue(/^6[.,]?000$/);
     await clickSheet(page, 350, 280.5 - 33 * 4);
-    // Without an answer the numbers can be saved, but not without a warning.
-    await expect(page.locator(".export-doubt")).toContainText("6.000 at Y₂ can mean");
+    await expect(note(page)).toContainText("points along the line");
     await page.getByRole("radio", { name: "Axes" }).check();
+    // Somebody types what is printed there. Without an answer the numbers can be saved, but not without a warning.
+    await top.fill("6.000");
+    await expect(page.locator(".export-doubt")).toContainText("6.000 at Y₂ can mean");
     await settle(page);
     await shoot(page, "charttrace-question");
     await page.getByRole("button", { name: "It means 6000" }).click();
@@ -593,33 +602,33 @@ test.describe("editor", () => {
     await settle(page);
     await shoot(page, "charttrace-straightened");
     const middle = await page.locator(".sheet canvas").evaluate((canvas: HTMLCanvasElement) => ({ x: canvas.width / 2, y: canvas.height / 2 }));
-    await clickSheet(page, middle.x + 350 - 360, middle.y + 280.5 - 33 * 4 - 165);
+    await clickSheet(page, middle.x + 2 * (350 - 360), middle.y + 2 * (280.5 - 33 * 4 - 165));
     await expect(note(page)).toContainText("points along the line");
     await page.getByText("JSON", { exact: true }).click();
     const [{ points }] = JSON.parse(await textOf(await saved(page, "Save JSON")));
     near(points.filter(({ x }: { x: number }) => Number.isInteger(x)).map(({ y }: { y: number }) => y), shares, 0.7);
     for (let step = 0; step < 2; step += 1) await page.locator(".desk-undo").getByRole("button", { name: "Undo" }).click();
-    await expect(page.locator(".stage-size")).toHaveText("747 × 392 px");
+    await expect(page.locator(".stage-size")).toHaveText("1493 × 783 px");
   });
 
-  test("pins on a part of a line leave a warning that there is more of it", async ({ page }) => {
+  test("a second line of the same colour beyond the pins leaves a warning", async ({ page }) => {
     await page.setViewportSize(sizes.desktop);
     await openEditor(page);
-    // Neither axes nor numbers: only a line on an empty page.
+    // Neither axes nor numbers: only a line on an empty page, and a second one of the same colour beside it.
     await page.locator("input[type=file]").setInputFiles(
       png(720, 400, (x, y) => {
         const away = Math.abs(y + 0.5 - wave(x + 0.5)) / Math.hypot(1, (70 / 60) * Math.cos((x + 0.5) / 60));
-        const ink = x >= 90 && x < 670 ? Math.min(1, Math.max(0, 2 - away)) : 0;
+        const ink = (x >= 90 && x < 330) || (x >= 430 && x < 670) ? Math.min(1, Math.max(0, 2 - away)) : 0;
         return [255 - 225 * ink, 255 - 175 * ink, 255 - 55 * ink, 255];
       }, "bare.png"),
     );
     await expect(note(page)).toContainText("Put the four pins on the axes", { timeout: 20_000 });
-    for (const [x, y] of [[200, 360], [400, 360], [150, 321], [150, 41]]) await clickSheet(page, x, y);
+    for (const [x, y] of [[150, 360], [300, 360], [140, 321], [140, 41]]) await clickSheet(page, x, y);
     await expect(page.locator(".pin")).toHaveCount(4);
-    for (const [name, text] of [["X₁", "200"], ["X₂", "400"], ["Y₁", "0"], ["Y₂", "280"]]) await page.getByRole("textbox", { name: `Value at ${name}` }).fill(text);
+    for (const [name, text] of [["X₁", "150"], ["X₂", "300"], ["Y₁", "0"], ["Y₂", "280"]]) await page.getByRole("textbox", { name: `Value at ${name}` }).fill(text);
     await expect(page.locator(".trouble")).toHaveCount(0);
     await page.getByRole("radio", { name: "Line" }).check();
-    await clickSheet(page, 300, wave(300));
+    await clickSheet(page, 250, wave(250));
     await expect(note(page)).toHaveAttribute("data-tone", "doubt");
     await expect(note(page)).toContainText("It is not known where this chart ends, and there is more of this colour beyond the pins.");
     await expect(page.locator(".series-doubt")).toHaveCount(1);
@@ -953,7 +962,9 @@ test.describe("where numbers have a comma", () => {
     await openEditor(page);
     const german = (await textOf(await saved(page, "Save CSV"))).split("\r\n");
     expect(german[0]).toBe("series;x;y");
-    expect(german[1]).toMatch(/^"Black";1925;\d+,\d+$/);
+    expect(german[1]).toMatch(/^"Black";1925;\d/);
+    expect(german.slice(1).join("\n")).toMatch(/;\d+,\d+$/m);
+    expect(german.join("")).not.toContain(".");
     near(german.slice(1).map((line) => Number(line.split(";")[2].replace(",", "."))), black, 0.4);
     await page.getByRole("combobox", { name: "Decimals" }).selectOption("point");
     const plain = (await textOf(await saved(page, "Save CSV"))).split("\r\n");

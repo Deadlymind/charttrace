@@ -7,19 +7,19 @@ export const metadata = pageMetadata("/guide/", "How it works", "Set four pins o
 const steps = [
   {
     title: "Open the picture",
-    text: ["Choose a PNG, JPG or WebP, drop it on the page, or paste a screenshot.", "The larger the chart is in the picture, the better. Enlarge it on screen before you take the screenshot."],
+    text: ["Choose a PNG, JPG or WebP, drop it on the page, or paste a screenshot. A photo that lies askew is turned straight.", "The larger the chart is in the picture, the better. Enlarge it on screen before you take the screenshot."],
   },
   {
     title: "Tell it what the axes say",
-    text: ["ChartTrace looks for the axes, puts four pins on them and reads the numbers printed beside them. Check these values, or type in your own. Dates are fine too: 2024-03-31, Mar 2024 or 31.3.2024.", "Drag a pin to move it. Pins belong on two marks of each axis, as far apart as possible. Turn on the logarithmic scale if equal steps multiply the value."],
+    text: ["ChartTrace looks for the axes, puts four pins on them and reads the numbers printed beside them. Check these values, or type in your own. Dates are fine too: 2024-03-31, Mar 2024 or 31.3.2024.", "Drag a pin to move it. Pins belong on two marks of each axis, as far apart as possible. Turn on the logarithmic scale if equal steps multiply the value.", "Names along an axis are counted from 1 on. Type them once, or paste them from a spreadsheet, and they stand in the table."],
   },
   {
     title: "Click what you want to read",
-    text: ["Line follows the colour you click from end to end. Bars and Dots find everything that looks like the one you clicked. By hand sets a point wherever you click.", "Each chart holds up to six series. Points can be dragged, nudged with the arrow keys, added and deleted."],
+    text: ["Click a line, a bar or a dot, and ChartTrace picks the tool for it. Line follows a colour from end to end. Bars and Dots find everything that looks like the one you clicked. By hand sets a point wherever you click.", "Each chart holds up to six series. Points can be dragged, nudged with the arrow keys, added and deleted."],
   },
   {
     title: "Check the reading",
-    text: ["The tracing paper lays the result over the original. The check measures the distance between the two along the whole line and shows where it is largest.", "It also tells you how close a single reading is likely to be. That is worked out from your picture: a thick, dusty line is read less exactly than a thin, clean one."],
+    text: ["Where ChartTrace is not sure, a sign stands beside the series, with the reason. Compare that place with the picture, then press “I have checked it”.", "The tracing paper lays the result over the original. The check measures the distance between the two along the whole line and shows where it is largest.", "It also tells you how close a single reading is likely to be. That is worked out from your picture: a thick, dusty line is read less exactly than a thin, clean one."],
   },
   {
     title: "Save the numbers",

@@ -38,11 +38,13 @@ function standsFirm({ runs, left, top, right, bottom }: Region, upright: boolean
 /** Tells what lies under a click. Null when there is nothing but paper. */
 export function markAt(pixels: Pixels, seed: Point, area: Area, reach = 8): Mark | null {
   const near = probe(pixels, seed, area, reach);
-  const [x, y] = near ? [near.x, near.y] : [Math.floor(seed.x), Math.floor(seed.y)];
+  const [sx, sy] = [Math.floor(seed.x), Math.floor(seed.y)];
+  const [x, y] = near ? [near.x, near.y] : [sx, sy];
   if (!inArea(area, x, y)) return null;
   const ink = near?.ink ?? colourAt(pixels, x, y);
+  const onPaper = inArea(area, sx, sy) && groundsOf(pixels).some((ground) => difference(ground, colourAt(pixels, sx, sy)) < 16);
   // Bars can be an outline around the colour of the paper. Everything else of that colour is the paper.
-  if (!near && groundsOf(pixels).some((ground) => difference(ground, ink) < 16)) return typeof findBars(pixels, seed, { area }) === "string" ? null : "bars";
+  if (!near && onPaper) return typeof findBars(pixels, seed, { area }) === "string" ? null : "bars";
   const contrast = difference(ink, near?.paper ?? commonColour(pixels, area, 2, ink));
   if (contrast < 24) return null;
   const all = regionsIn(area, matcher(pixels, ink, near?.tolerance ?? contrast * 0.36));
@@ -58,9 +60,14 @@ export function markAt(pixels: Pixels, seed: Point, area: Area, reach = 8): Mark
     const dotted = alike.length > 12 && second <= long * 3 && second - first <= Math.max(1.5, first * 0.25);
     if (alike.length >= 3) return dotted ? "line" : "dots";
   }
-  if (short < 5) return "line";
+  // The click fell on paper, with ink of one colour near on both sides: that may be the inside of a narrow bar that is only outlined.
+  const inkTo = (dx: number, dy: number) => Array.from({ length: 2 * reach }, (_, step) => [sx + dx * (step + 1), sy + dy * (step + 1)] as const).some(([px, py]) => inArea(area, px, py) && difference(colourAt(pixels, px, py), ink) < 40);
+  const inside = onPaper && ((inkTo(-1, 0) && inkTo(1, 0)) || (inkTo(0, -1) && inkTo(0, 1)));
+  if (short < 5 && !inside) return "line";
   const bars = findBars(pixels, seed, { area });
   const found = typeof bars === "string" ? 0 : bars.bars.length;
+  if (inside && found > 1) return "bars";
+  if (short < 5) return "line";
   // A single bar has a colour of its own. A field that reaches from one side to the other is the area under a line.
   if (fillOf(own) > 0.8 && (found > 1 || (found === 1 && short >= 8 && widthOf(own) < widthOf(area) * 0.6))) return "bars";
   return typeof bars !== "string" && found > 1 && (near?.thickness ?? short) >= 5 && standsFirm(own, bars.upright) ? "bars" : "line";

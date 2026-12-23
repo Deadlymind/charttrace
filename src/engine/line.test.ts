@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { checkLine, lineError } from "./check";
-import { probe } from "./colour";
-import { addNoise, drawBox, drawLine, sheet } from "./drawing";
+import { difference, probe } from "./colour";
+import { addNoise, drawBox, drawDot, drawLine, sheet } from "./drawing";
 import { followLine, readAt, strokeAt } from "./line";
 import { corners, heightAt, type Path, pointsAt, pointsEvery } from "./path";
 import { type Point, type Rgb, wholeArea } from "./types";
@@ -48,6 +48,39 @@ test("follows lines of any thickness to a tenth of a pixel, over a grid", () => 
     drawLine(pixels, truth, width, [5, 134, 117]);
     const path = follow(pixels, { x: 300, y: heightOn(truth, 300) + 2 }, { area: wholeArea(pixels) });
     expect(worst(path, truth, width + 3)).toBeLessThan(0.15);
+  }
+});
+
+test("a hairline has its full colour, wherever it is clicked", () => {
+  const colour: Rgb = [31, 119, 180];
+  // The level part lies between two rows of pixels, and neither of them is ever filled.
+  const line = [98, 104, 111, 121.6, 150, 170.3, 174, 186, 236.04, 236.04, 246, 259, 258, 258.6].map((y, index) => ({ x: 48.5 + index * 31.85, y }));
+  const pixels = sheet(500, 340);
+  drawLine(pixels, line, 1.5, colour);
+  for (let index = 0; index < line.length - 1; index += 1) {
+    const x = line[index].x + 16;
+    const path = follow(pixels, { x, y: heightOn(line, x) }, { area: wholeArea(pixels) });
+    expect(difference(path.ink, colour)).toBeLessThan(20);
+    expect(path.doubts).toBeUndefined();
+    expect(worst(path, line)).toBeLessThan(0.4);
+  }
+});
+
+test("a hairline goes on behind marks of another colour", () => {
+  const line = [30, 73, 80, 87, 90, 150, 60, 110].map((value, index) => ({ x: 80 + index * 70, y: 300 - value }));
+  const colours: Rgb[] = [[150, 150, 150], [120, 170, 220]];
+  for (const width of [1, 1.5]) {
+    for (const colour of colours) {
+      for (const radius of [3, 5]) {
+        const pixels = sheet(640, 340);
+        for (let y = 60; y < 300; y += 40) drawBox(pixels, 40, y, 610, y + 1, [217, 217, 217]);
+        drawLine(pixels, line, width, colour);
+        for (const { x, y } of line) drawDot(pixels, x, y, radius, [31, 78, 121]);
+        const path = follow(pixels, { x: 465, y: 195 }, { area: wholeArea(pixels) });
+        expect(Math.max(...line.map(({ x, y }) => Math.abs((heightAt(path, x) ?? 1e9) - y)))).toBeLessThan(1);
+        expect(path.doubts).toBeUndefined();
+      }
+    }
   }
 });
 

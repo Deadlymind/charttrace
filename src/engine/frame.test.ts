@@ -71,6 +71,21 @@ test("bars in front of the grid, and a chart with lines in one direction only", 
   expect(found.marks.y).toHaveLength(6);
 });
 
+test("bars that are only outlined stand one row lower than the axis between them", () => {
+  for (const count of [4, 5]) {
+    const pixels = sheet(640, 360);
+    for (let y = 60; y < 296; y += 47) drawBox(pixels, 60, y, 580, y + 1, [217, 217, 217]);
+    drawBox(pixels, 60, 60, 61, 296, [0, 0, 0]);
+    drawBox(pixels, 60, 295, 580, 296, [0, 0, 0]);
+    [183, 145, 27, 90, 57].slice(0, count).forEach((value, index) => {
+      const x = 60 + Math.round((520 / count) * (index + 0.5) - 22.5);
+      drawBox(pixels, x, 296 - value, x + 45, 297, [31, 56, 100]);
+      drawBox(pixels, x + 1, 297 - value, x + 44, 296, [255, 255, 255]);
+    });
+    expectPins(pixels, [[60.5, 295.5], [580, 295.5], [60.5, 295.5], [60.5, 60.5]]);
+  }
+});
+
 test("no straight lines, no axes", () => {
   const pixels = sheet(800, 500);
   curve(pixels);

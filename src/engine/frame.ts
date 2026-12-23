@@ -163,7 +163,6 @@ function longLines(view: View, level: boolean): { lines: Line[]; slope: number; 
   // Of neighbouring rows only the strongest is the line.
   const peaks = lines.filter((line) => !lines.some((other) => other !== line && Math.abs(other.at - line.at) <= reach && (other.strength > line.strength || (other.strength === line.strength && other.at < line.at))));
   const exact = peaks.flatMap((line) => {
-    const placeAt = (a: number) => Math.round(line.at + (a - length / 2) * slope);
     /** All ink in one row. It has a sign: lines are darker than what is around them, or lighter. */
     const inkIn = (c: number) => {
       let sum = 0;
@@ -172,6 +171,8 @@ function longLines(view: View, level: boolean): { lines: Line[]; slope: number; 
     };
     const peak = [0, -1, 1].map((off) => line.at + off).reduce((most, one) => (Math.abs(inkIn(one)) > Math.abs(inkIn(most)) ? one : most));
     const own = inkIn(peak);
+    let row = line.at;
+    const placeAt = (a: number) => Math.round(row + (a - length / 2) * slope);
     /** The strongest of three neighbouring rows, averaged over a few pixels, so that dust does not count. The inside of a 0 is no ink. */
     const solid = (a: number, spread: number) => {
       let strongest = 0;
@@ -255,7 +256,14 @@ function longLines(view: View, level: boolean): { lines: Line[]; slope: number; 
       return { stop: outer, far, exact: Math.abs(end) < 1.5 ? end : 0 };
     };
     const inside = Math.round((line.from + line.to) / 2);
-    const [low, high] = [end(inside, -1), end(inside, 1)];
+    let [low, high] = [end(inside, -1), end(inside, 1)];
+    if (peak !== row) {
+      // Bars with an outline can stand one row lower than the axis between them. From the darkest row on, both can be seen.
+      row = peak;
+      const [left, right] = [end(inside, -1), end(inside, 1)];
+      if (low.stop - left.stop > length * 0.12) low = left;
+      if (right.stop - high.stop > length * 0.12) high = right;
+    }
     return [{ ...line, at: moment / weight, from: low.stop - low.exact, to: high.stop + 1 + high.exact, first: Math.min(low.stop, low.far), last: Math.max(high.stop, high.far) + 1 }];
   });
   // With the lines known, the slope can be measured between pixels: every line counts, block by block.

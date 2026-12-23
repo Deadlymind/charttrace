@@ -128,11 +128,25 @@ function thickPlaces(stroke: number, own: Inked, inked: Inked, soft: Soft, area:
   return marks;
 }
 
+/** How large a share of a mark something else covers. */
+function shareOver({ x, y, radius }: Mark, over: Inked): number {
+  let [all, covered] = [0, 0];
+  for (let row = Math.floor(y - radius); row <= y + radius; row += 1) {
+    for (let column = Math.floor(x - radius); column <= x + radius; column += 1) {
+      if (Math.hypot(column + 0.5 - x, row + 0.5 - y) > radius) continue;
+      all += 1;
+      if (over(column, row)) covered += 1;
+    }
+  }
+  return covered / all;
+}
+
 /** The marks of the kind that sits on this line, wherever they are in the area. `another` says that they have another colour than the line. */
-function marksLike(path: Path, stroke: number, own: Inked, inked: Inked, soft: Soft, area: Area, onGrid: Inked, another: boolean): Mark[] {
+function marksLike(path: Path, stroke: number, own: Inked, inked: Inked, soft: Soft, area: Area, onGrid: Inked, over: Inked, another: boolean): Mark[] {
   // Where the line crosses a grid of its own colour is no mark.
   const marks = thickPlaces(stroke, own, inked, soft, area).filter((mark) => mark.radius > 1.8 * stroke || !onGrid(mark.x, mark.y));
-  const along = marks.filter((mark) => mark.x > path.left - mark.radius && mark.x < path.left + path.centres.length + mark.radius && Math.abs(heightOn(path, mark.x) - mark.y) <= mark.radius + stroke);
+  // What is left of a mark behind another one looks like many things, and says nothing about the others.
+  const along = marks.filter((mark) => mark.x > path.left - mark.radius && mark.x < path.left + path.centres.length + mark.radius && Math.abs(heightOn(path, mark.x) - mark.y) <= mark.radius + stroke && shareOver({ ...mark, radius: mark.radius + 1.5 }, over) < 0.2);
   // Where the line leaves a mark at a slant, the ink is a little thicker once more. That is still the same mark.
   const near = along.filter((mark) => !along.some((other) => other.radius > mark.radius && Math.hypot(other.x - mark.x, other.y - mark.y) < other.radius + mark.radius + 1));
   // Marks stand apart. Where two lines run together, one thick place touches the next.
@@ -326,13 +340,61 @@ function heightsAt(xs: readonly number[], places: readonly Point[], marks: Reado
   return [...height];
 }
 
+/** What the marks of a line look like: at every place around the middle, how large a share of them has ink there. */
+type Shape = { wide: number; tall: number; part: (dx: number, dy: number) => number };
+
+function shapeOf(marks: readonly Mark[], ink: Inked): Shape {
+  const radius = median(marks.map((mark) => mark.radius));
+  const [wide, tall] = [Math.ceil(radius), Math.ceil(radius * 1.5) + 2];
+  const parts = new Map<number, number>();
+  const key = (dx: number, dy: number) => (dy + tall) * (2 * wide + 1) + dx + wide;
+  for (const { x, y } of marks) {
+    for (let dy = -tall; dy <= tall; dy += 1) for (let dx = -wide; dx <= wide; dx += 1) if (ink(Math.floor(x + dx), Math.floor(y + dy))) parts.set(key(dx, dy), (parts.get(key(dx, dy)) ?? 0) + 1 / marks.length);
+  }
+  return { wide, tall, part: (dx, dy) => parts.get(key(dx, dy)) ?? 0 };
+}
+
+/**
+ * The height of a mark that something else covers in part. What can still be
+ * seen of it, and the paper beside it, allow only few places for a mark of this
+ * shape. Null when too many are left. `aside` says that a place belongs to the
+ * strokes that lead to the mark.
+ */
+function heightBehind(x: number, near: number, shape: Shape, ink: Inked, over: Inked, aside: (x: number, y: number, middle: number) => boolean): number | null {
+  const tries: { y: number; wrong: number }[] = [];
+  const far = 1.5 * shape.tall;
+  for (let y = near - far; y <= near + far; y += 0.25) {
+    let [wrong, seen] = [0, 0];
+    for (let dy = -shape.tall; dy <= shape.tall; dy += 1) {
+      for (let dx = -shape.wide; dx <= shape.wide; dx += 1) {
+        const part = shape.part(dx, dy);
+        const [column, row] = [Math.floor(x + dx), Math.floor(y + dy)];
+        if ((part > 0.2 && part < 0.8) || over(column, row)) continue;
+        const has = ink(column, row);
+        if (part >= 0.8) {
+          if (has) seen += 1;
+          else wrong += 1;
+        } else if (has && !aside(column + 0.5, row + 0.5, y)) wrong += 1;
+      }
+    }
+    if (seen > 2) tries.push({ y, wrong });
+  }
+  if (!tries.length) return null;
+  const least = Math.min(...tries.map(({ wrong }) => wrong));
+  const good = tries.filter(({ wrong }) => wrong <= least + 1).map(({ y }) => y);
+  return least > 3 || good[good.length - 1] - good[0] > 2 ? null : (good[0] + good[good.length - 1]) / 2;
+}
+
 /**
  * Draws a line whose marks stand at even distances: straight from one to the
  * next. `marks` are those the line was followed over, `all` the others of
  * their kind as well: where the line was lost behind something, they show how
- * it goes on. Null when it does not run straight.
+ * it goes on. Null when it does not run straight. `ink` is what the marks are
+ * made of, and `over` what may cover them. `lost` counts the points that
+ * nothing in the picture shows, and `sure` is the share of the marks that were
+ * seen in their places.
  */
-function evenLine(path: Path, marks: readonly Mark[], all: readonly Mark[], shift: number, middle: Middle): Point[] | null {
+function evenLine(path: Path, marks: readonly Mark[], all: readonly Mark[], shift: number, middle: Middle, stroke: number, ink: Inked, over: Inked): { points: Point[]; lost: number; sure: number } | null {
   const even = evenly(marks);
   if (!even) return null;
   const radius = median(marks.map((mark) => mark.radius));
@@ -359,8 +421,9 @@ function evenLine(path: Path, marks: readonly Mark[], all: readonly Mark[], shif
   const known = new Map([...row].flatMap(([index, mark]): [number, number][] => (mark === null ? [] : [[index - first, mark.y]])));
   /** Where strokes meet, the height is known best. */
   const met = new Map(marks.filter((mark) => mark.met).map((mark) => [Math.round((mark.x - start) / step) - first, mark.y + shift]));
-  // Most of them have to be seen, or they are something else, such as crossings with a grid.
-  if (known.size < xs.length * 0.6) return null;
+  // Most of them have to be seen, or they are something else, such as crossings with a grid. Those behind something else do not count.
+  const behind = xs.filter((x, index) => !known.has(index) && shareOver({ x, y: heightOn(path, x) - shift, radius }, over) > 0.1).length;
+  if (known.size < (xs.length - behind) * 0.6) return null;
   const places: Point[] = [];
   for (let column = Math.ceil(xs[0]); column < xs[xs.length - 1]; column += 1) {
     const x = column + 0.5;
@@ -381,11 +444,34 @@ function evenLine(path: Path, marks: readonly Mark[], all: readonly Mark[], shif
   const own = median([...known].map(([index, y]) => heights[index] - y));
   // A mark that is off by more than the others is half hidden: the strokes know better.
   const placed = new Map([...known].flatMap(([index, y]): [number, number][] => (Math.abs(heights[index] - y - own) > 0.9 ? [] : [[index, y + own]])).concat([...met]));
+  const covered = xs.map((x, index) => shareOver({ x, y: heights[index] - own, radius }, over) > 0.1);
+  const open = marks.filter((mark) => ((index) => !covered[index] && placed.has(index))(Math.round((mark.x - start) / step) - first));
+  let lost = 0;
+  if (open.length > 1 && covered.includes(true)) {
+    const shape = shapeOf(open, ink);
+    covered.forEach((one, index) => {
+      if (!one || met.has(index)) return;
+      const ends = [index - 1, index + 1].flatMap((other) => (heights[other] === undefined ? [] : [{ x: xs[other], y: heights[other] }]));
+      const y = heightBehind(xs[index], heights[index] - own, shape, ink, over, (px, py, at) =>
+        ends.some((end) => {
+          const slope = (end.y - at - own) / (end.x - xs[index]);
+          return Math.sign(px - xs[index]) === Math.sign(end.x - xs[index]) && Math.abs(at + own + slope * (px - xs[index]) - py) <= (stroke / 2 + 1) * Math.hypot(1, slope);
+        }),
+      );
+      if (y !== null) placed.set(index, y + own);
+      else {
+        placed.delete(index);
+        // Then only the strokes can tell. Where the column is known, one that can be seen close to it will do.
+        const leads = (way: 1 | -1) => places.map((place) => (place.x - xs[index]) * way).filter((far) => far > 0 && far < Math.min(step, radius + 18)).length > 7;
+        if (!leads(-1) && !leads(1)) lost += 1;
+      }
+    });
+  }
   let kept = places;
   for (let round = 0; round < 3; round += 1) {
     heights = heightsAt(xs, kept, placed, (index) => (met.has(index) ? 40 : 1));
     const rests = places.map((place) => off(heights, place));
-    if (round === 2) return median(rests) < 0.4 && rests.filter((rest) => rest < 1.2).length > places.length * 0.8 ? xs.map((x, index) => ({ x, y: met.get(index) ?? heights[index] })) : null;
+    if (round === 2) return median(rests) < 0.4 && rests.filter((rest) => rest < 1.2).length > places.length * 0.8 ? { points: xs.map((x, index) => ({ x, y: met.get(index) ?? heights[index] })), lost, sure: placed.size / xs.length } : null;
     const limit = Math.max(0.6, 3 * median(rests));
     kept = places.filter((_, index) => rests[index] <= limit);
   }
@@ -414,10 +500,11 @@ function joined(path: Path, points: readonly Point[]): Path {
  * `sure` is the share of the points, or of the ways between them, that was
  * really seen and measured. The larger it is, the better the points are known.
  */
-export function overMarks(path: Path, stroke: number, seed: Point, area: Area, { own, inked, soft, middle, onGrid }: { own: Inked; inked: Inked; soft: Soft; middle: Middle; onGrid: Inked }, lid?: { own: Inked; inked: Inked; soft: Soft; akin: boolean; fits: (marks: readonly Mark[]) => boolean }): Path & { sure?: number } {
+export function overMarks(path: Path, stroke: number, seed: Point, area: Area, { own, inked, soft, middle, onGrid, over }: { own: Inked; inked: Inked; soft: Soft; middle: Middle; onGrid: Inked; over: Inked }, lid?: { own: Inked; inked: Inked; soft: Soft; akin: boolean; fits: (marks: readonly Mark[]) => boolean }): Path & { sure?: number; lost?: number } {
   // What is this thick is no stroke with marks on it.
   if (stroke > Math.max(9, Math.min(area.right - area.left, area.bottom - area.top) * 0.03)) return path;
-  const all = lid ? marksLike(path, stroke, lid.own, lid.inked, lid.soft, area, () => false, !lid.akin) : marksLike(path, stroke, own, inked, soft, area, onGrid, false);
+  const [ink, hides] = lid ? [lid.own, (x: number, y: number) => over(x, y) && !lid.own(x, y)] : [own, over];
+  const all = lid ? marksLike(path, stroke, lid.own, lid.inked, lid.soft, area, () => false, hides, !lid.akin) : marksLike(path, stroke, own, inked, soft, area, onGrid, over, false);
   if (all.length < 3) return path;
   const onPath = (mark: Mark) => mark.x >= path.left - mark.radius && mark.x <= path.left + path.centres.length + mark.radius && Math.abs(heightOn(path, mark.x) - mark.y) <= mark.radius * 2;
   const known = all.filter(onPath);
@@ -440,8 +527,8 @@ export function overMarks(path: Path, stroke: number, seed: Point, area: Area, {
     const meet = meeting(mark, [ways[index - 1] ?? null, ways[index] ?? null]);
     return meet ? { ...mark, x: meet.x, y: meet.y - shift, met: true } : mark;
   });
-  const even = evenLine(path, exact, all.map((mark) => exact[known.indexOf(mark)] ?? mark), shift, middle);
-  if (even) return { ...joined(path, even), sure: Math.min(1, known.length / even.length) };
+  const even = evenLine(path, exact, all.map((mark) => exact[known.indexOf(mark)] ?? mark), shift, middle, stroke, ink, hides);
+  if (even) return { ...joined(path, even.points), sure: even.sure, lost: even.lost };
   // The gaps of a dashed line are the same everywhere. Where there is less ink than elsewhere, the line bends between two marks.
   const solid = Math.max(0, ...sharesAt(shift)) || 1;
   const straight = (a: Mark, b: Mark) => {

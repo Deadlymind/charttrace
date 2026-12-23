@@ -1,28 +1,46 @@
 {
   "known 0": [
-    "found",
-    "moved",
-    "words",
-    "clicked"
+    "found"
   ],
   "known 7001": [
     "found",
-    "moved",
-    "words",
     "clicked"
   ],
   "other 7001": [
-    "found",
-    "moved",
-    "words",
-    "clicked"
+    "found"
   ],
   "rare 1": [
-    "found",
-    "clicked"
+    "found"
   ],
   "rare 7001": [
     "found",
     "clicked"
+  ],
+  "known 9001": [
+    "found",
+    "moved",
+    "words",
+    "clicked"
+  ],
+  "known 9002": [
+    "found"
+  ],
+  "other 9001": [
+    "found",
+    "clicked"
+  ],
+  "other 9002": [
+    "found"
+  ],
+  "rare 9001": [
+    "found",
+    "clicked"
+  ],
+  "rare 9002": [
+    "found",
+    "clicked"
+  ],
+  "rare 9003": [
+    "found"
   ]
 }

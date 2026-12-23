@@ -190,6 +190,71 @@ test("numbers that the edge of the picture cuts through are left to the visitor"
   for (const right of [30, 34, 37, 39, 42]) expect(years(right)?.from ?? "").toBe("");
 });
 
+test("what the edge of the picture leaves of some numbers does not make a scale of its own", () => {
+  // 0, 1250, 2500, 3750 and 5000 without their first digits: 0, 250, 500 and 750 would go up evenly.
+  const numbers = (right: number) => {
+    const pixels = sheet(900, 520);
+    drawBox(pixels, 99.5, 40, 100.5, 440, [30, 30, 34]);
+    for (let index = 0; index < 5; index += 1) {
+      drawBox(pixels, 100, 439.5 - index * 100, 780, 440.5 - index * 100, [217, 217, 217]);
+      write(pixels, String(index * 1250), right, 433 - index * 100, { side: -1 });
+    }
+    return read(pixels).y;
+  };
+  expect(numbers(80)).toMatchObject({ from: "0", to: "5000" });
+  for (const right of [35, 36]) expect(numbers(right)?.from ?? "").toBe("");
+});
+
+test("zeros that could just be something else do not make a logarithmic axis", () => {
+  const guess = (text: string, cost: number) => ({ text, value: Number(text), room: 0.0005, cost });
+  const zeros = ["9", "0.9", "0.09", "0.009"].map((text, order) => ({ order, guesses: [guess("0.000", 0.18), guess(text, 0.29)] }));
+  expect(findLaw(zeros)).toBeNull();
+  expect(findLaw(zeros.map((label) => ({ ...label, guesses: label.guesses.slice(1) })))?.log).toBe(true);
+});
+
+test("the names below the chart beside this one are not its own", () => {
+  const pixels = sheet(1100, 520);
+  /** Slim blots stand for names: they cannot be read, but they stand in a row. */
+  const half = (left: number, names: number, name: number) => {
+    for (let index = 0; index < 6; index += 1) {
+      drawBox(pixels, left, 439.5 - index * 80, left + 440, 440.5 - index * 80, [217, 217, 217]);
+      write(pixels, String(index * 10), left - 8, 433 - index * 80, { side: -1 });
+    }
+    for (let index = 0; index < names; index += 1) for (let sign = 0; sign < 3; sign += 1) drawBox(pixels, left + ((index + 0.5) * 440) / names + (sign - 1) * 9 - name, 454, left + ((index + 0.5) * 440) / names + (sign - 1) * 9 + name, 466, [30, 30, 34]);
+  };
+  half(60, 11, 2.5);
+  half(620, 11, 2.5);
+  const found = findAxes(pixels);
+  const left = found?.box.left ?? 0;
+  const x = found && readLabels({ grey: greyOf(pixels), width: 1100, height: 520 }, found, glyphs, "x");
+  expect(x).toMatchObject({ from: "1", to: "11", names: true, words: 11 });
+  expect(Math.abs((x?.at[0] ?? 0) - left - 20)).toBeLessThan(1);
+});
+
+test("the end of a leaning name next to the axis says where it belongs", () => {
+  const pixels = sheet(900, 560);
+  for (let y = 40; y <= 440; y += 100) drawBox(pixels, 100, y - 0.5, 820, y + 0.5, [217, 217, 217]);
+  for (let index = 0; index < 6; index += 1) {
+    // Five strokes beside each other, as in a word that leans by 45 degrees and ends below its place.
+    for (let sign = 0; sign < 5; sign += 1) for (let step = 0; step < 5; step += 1) drawBox(pixels, 158 + index * 120 - sign * 7 - step * 2, 460 + sign * 7 - step * 2, 161 + index * 120 - sign * 7 - step * 2, 463 + sign * 7 - step * 2, [30, 30, 34]);
+  }
+  const { x } = read(pixels);
+  expect(x).toMatchObject({ from: "1", to: "6", names: true });
+  expect(Math.abs((x?.at[0] ?? 0) - 160) + Math.abs((x?.at[1] ?? 0) - 760)).toBeLessThan(1);
+});
+
+test("where all marks that can be seen have a number, they count more than the edges of the field", () => {
+  const pixels = chart(["0", "5", "10", "15", "20", "25", "30"], ["0", "1", "2"]);
+  const axes = findAxes(pixels);
+  if (!axes) throw Error("no axes");
+  // The sides of a pale field are hard to see in a JPEG file, and some of the lines on it cannot be seen at all.
+  const at = (x: number) => ({ x, y: 440 });
+  const blurred = { ...axes, box: { ...axes.box, left: 101.7, right: 818.6 }, marks: { ...axes.marks, x: [at(220), at(460), at(580), at(700)] } };
+  const x = readLabels({ grey: greyOf(pixels), width: 900, height: 520 }, blurred, glyphs, "x");
+  expect(x).toMatchObject({ from: "0", to: "30" });
+  expect(Math.abs((x?.at[0] ?? 0) - 100) + Math.abs((x?.at[1] ?? 0) - 820)).toBeLessThan(0.5);
+});
+
 test("numbers that follow no scale are left to the visitor", () => {
   // The pins still stand at the first and the last of them, but nothing is typed in.
   const { x } = read(chart(["7", "2", "9", "1", "4"], ["0", "1", "2"]));

@@ -190,10 +190,53 @@ test("a line behind another one is read as far as it can be seen, and the rest i
   const found = follow(drawBoth(marked, [148, 117, 126, 86, 106, 84, 140, 156], true), { x: 269, y: 194.6 });
   expect(worst(found, places(marked))).toBeLessThan(0.6);
   expect(found.doubts).toContain("hidden");
-  // Both run on together, and only one of them can be seen.
-  const lost = follow(drawBoth([128, 103, 68, 66, 64, 61, 71, 103], [129, 112, 72, 72, 59, 53, 72, 100], true), { x: 171, y: 207.5 });
-  expect(lost.left + lost.centres.length).toBeLessThan(560);
-  expect(lost.doubts).toContain("early");
+  // Both run on together, and at the seventh point only one of them can be seen.
+  const together = [128, 103, 68, 66, 64, 61, 71, 103];
+  const lost = follow(drawBoth(together, [129, 112, 72, 72, 59, 53, 72, 100], true), { x: 171, y: 207.5 });
+  expect(worst(lost, places(together))).toBeLessThan(2.5);
+  expect(lost.doubts).toEqual(["hidden"]);
+});
+
+/** Two lines with the same kind of marks. The second one lies on top. */
+const twoLines = (lists: readonly (readonly number[])[], width: number, step = 70): Pixels => {
+  const pixels = sheet(640, 340);
+  gridOf(pixels);
+  lists.forEach((list, series) => {
+    drawLine(pixels, places(list, 80, step), width, [blue, orange, green][series]);
+    for (const { x, y } of places(list, 80, step)) drawDot(pixels, x, y, 4, [blue, orange, green][series]);
+  });
+  return pixels;
+};
+
+test("a mark that lies half behind another one is found by the part that can be seen", () => {
+  // The last mark lies four pixels below that of the third line.
+  const own = [65, 64, 107, 109, 81, 56, 97, 71, 97, 117, 125, 81];
+  const step = 490 / 11;
+  const three = twoLines([[74, 91, 115, 117, 92, 64, 97, 138, 139, 104, 120, 119], own, [154, 109, 133, 133, 138, 133, 116, 130, 163, 142, 130, 85]], 1.5, step);
+  const path = follow(three, { x: 414, y: 216 });
+  expect(worst(path, places(own, 80, step).slice(0, -1))).toBeLessThan(0.6);
+  expect(Math.abs(path.centres[path.centres.length - 1] - 219)).toBeLessThan(0.8);
+  expect(path.doubts).toBeUndefined();
+  // Side by side all the way. Where neither the marks nor the strokes tell enough, that is said.
+  const pairs: [values: number[], others: number[], width: number, at: number, limit: number][] = [
+    [[74, 116, 72, 77, 128, 60, 136, 119], [70, 124, 66, 66, 127, 69, 138, 124], 1.5, 2, 3],
+    [[104, 94, 101, 65, 107, 104, 65, 117], [111, 101, 108, 69, 116, 101, 57, 128], 2.25, 0, 3],
+    [[63, 122, 101, 110, 144, 101, 66, 51], [58, 116, 90, 102, 137, 99, 58, 45], 2.25, 2, 3],
+    [[102, 119, 108, 80, 93, 99, 132, 141], [102, 115, 102, 88, 96, 103, 135, 132], 1.5, 3, 3],
+  ];
+  for (const [values, others, width, at, limit] of pairs) {
+    const found = follow(twoLines([values, others], width), between(places(values), at));
+    const off = worst(found, places(values));
+    if (!found.doubts) expect(off).toBeLessThan(1.5);
+    else expect(found.doubts.includes("early") || off < limit).toBe(true);
+  }
+});
+
+test("a line that is lost behind another one right after a mark says so", () => {
+  const values = [95, 72, 143, 81, 142, 87, 58, 85];
+  const path = follow(twoLines([values, [104, 76, 143, 85, 138, 93, 55, 92]], 1.5), { x: 115, y: 216.5 });
+  if (path.left + path.centres.length < 560) expect(path.doubts).toContain("early");
+  else expect(worst(path, places(values)) < 1.5 || path.doubts).toBeTruthy();
 });
 
 test("a number that touches a bar does not move its end, and a very low bar counts", () => {

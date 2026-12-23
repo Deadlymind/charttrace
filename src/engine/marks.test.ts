@@ -2,13 +2,13 @@ import { expect, test } from "vitest";
 import { type Bars, findBars } from "./bars";
 import { findDots } from "./dots";
 import { addNoise, chance, drawBox, drawDot, sheet } from "./drawing";
-import { type Pixels, type Point, type Rgb, wholeArea } from "./types";
+import { type Area, type Pixels, type Point, type Rgb, wholeArea } from "./types";
 
 const blue: Rgb = [30, 110, 180];
 const orange: Rgb = [230, 120, 40];
 const tops = [320.4, 210, 156.7, 402.2, 90.5, 260, 300.9, 180.3];
-const bars = (pixels: Pixels, seed: Point): Bars => {
-  const found = findBars(pixels, seed, { area: wholeArea(pixels) });
+const bars = (pixels: Pixels, seed: Point, area: Area = wholeArea(pixels)): Bars => {
+  const found = findBars(pixels, seed, { area });
   if (typeof found === "string") throw Error(found);
   return found;
 };
@@ -145,6 +145,28 @@ test("bars: the paper between the lines of a grid is none, but an outline around
     drawBox(outlined, 62 + index * 65, 301 - value, 93 + index * 65, 297, index % 2 ? [150, 150, 150] : [255, 255, 255]);
   });
   near(bars(outlined, { x: 205, y: 280 }).bars.map((bar) => bar.end.y), [270, 245, 210, 240]);
+});
+
+test("bars: an outline counts, but not the paper between it and the axes", () => {
+  const [black, navy]: Rgb[] = [[0, 0, 0], [31, 56, 100]];
+  const area = { left: 40, top: 20, right: 610, bottom: 301 };
+  for (const grid of [false, true]) {
+    for (const wide of [35, 65]) {
+      const pixels = sheet(640, 340);
+      if (grid) for (let y = 60; y < 299; y += 40) drawBox(pixels, 40, y, 610, y + 1, [217, 217, 217]);
+      drawBox(pixels, 40, 20, 41, 300, black);
+      drawBox(pixels, 40, 299, 610, 300, black);
+      // 115 and 75 end a few pixels below a line of the grid. Three bars of the same height share their outlines when there is no gap.
+      const values = [30, 115, 115, 115, 75, 150, 60, 110];
+      values.forEach((value, index) => {
+        const x = 70 + index * 65;
+        drawBox(pixels, x, 300 - value, x + wide + 1, 301, navy);
+        drawBox(pixels, x + 1, 301 - value, x + wide, 300, [255, 255, 255]);
+      });
+      near(bars(pixels, { x: 70 + 65 + 17, y: 260 }, area).bars.map((bar) => bar.end.y), values.map((value) => 300.5 - value));
+      expect(findBars(pixels, { x: 55, y: 200 }, { area })).toBe("nothing");
+    }
+  }
 });
 
 const dots = (pixels: Pixels, seed: Point) => {

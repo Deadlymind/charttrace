@@ -180,6 +180,41 @@ export function rulesIn(pixels: Pixels, area: Area, paper: Rgb): (x: number, y: 
 const paperShare = 0.33;
 
 /**
+ * The colour of a hairline. Where it lies between two rows of pixels, each of
+ * them shows only a part of it. A little further along it lies on one row, and
+ * there the whole colour can be seen. Marks on the line do not count: they are
+ * thicker.
+ */
+function fullColour(pixels: Pixels, area: Area, from: Point, ink: Rgb, paper: Rgb, level: boolean): Rgb {
+  const at = (along: number, across: number): Rgb | null => ((x, y) => (inArea(area, x, y) ? colourAt(pixels, x, y) : null))(level ? along : across, level ? across : along);
+  const contrast = difference(ink, paper);
+  /** How much ink a pixel holds, compared with the one at the start. Null when it has another colour. */
+  const inkAt = (along: number, across: number): number | null => {
+    const colour = at(along, across);
+    if (!colour) return null;
+    const part = [0, 1, 2].reduce((sum, index) => sum + (colour[index] - paper[index]) * (ink[index] - paper[index]), 0) / contrast ** 2;
+    return Math.hypot(...[0, 1, 2].map((index) => colour[index] - paper[index] - part * (ink[index] - paper[index]))) < 26 ? part : null;
+  };
+  const start = level ? from : { x: from.y, y: from.x };
+  const parts: { part: number; colour: Rgb }[] = [];
+  for (const way of [1, -1]) {
+    let across = start.y;
+    for (let step = way > 0 ? 0 : 1; step <= 30; step += 1) {
+      const along = start.x + way * step;
+      const best = [across, across - 1, across + 1].map((one) => ({ one, part: inkAt(along, one) ?? 0 })).reduce((most, next) => (next.part > most.part ? next : most));
+      if (best.part < 0.4) break;
+      across = best.one;
+      const thick = [-3, -2, -1, 1, 2, 3].filter((off) => ((colour) => colour !== null && difference(colour, paper) > 0.6 * best.part * contrast)(at(along, across + off))).length;
+      const colour = at(along, across);
+      if (thick < 2 && best.part < 2.2 && colour) parts.push({ part: best.part, colour });
+    }
+  }
+  const most = Math.max(1, ...parts.map(({ part }) => part));
+  const full = parts.filter(({ part }) => part > most * 0.93).map(({ colour }) => colour);
+  return most > 1.05 && full.length > 1 ? ([0, 1, 2].map((index) => Math.round(full.reduce((sum, colour) => sum + colour[index], 0) / full.length)) as unknown as Rgb) : ink;
+}
+
+/**
  * Finds the mark that was meant by a click. Hands are not exact, so a click on
  * the paper next to a line counts for the line, up to `reach` pixels away.
  * Returns null when there is only paper, or one large area of colour.
@@ -236,8 +271,8 @@ export function probe(pixels: Pixels, seed: Point, area: Area, reach = 8): Probe
     if (next.x === x && next.y === y) break;
     ({ x, y } = next);
   }
-  const ink = averageNear(pixels, around(area, x, y, 2), colourAt(pixels, x, y), 1, 26);
-  const contrast = difference(ink, paper);
+  let ink = averageNear(pixels, around(area, x, y, 2), colourAt(pixels, x, y), 1, 26);
+  let contrast = difference(ink, paper);
   if (contrast < 24) return null;
   const inked = matcher(pixels, ink, contrast * 0.5);
   const length = (dx: number, dy: number) => {
@@ -252,7 +287,12 @@ export function probe(pixels: Pixels, seed: Point, area: Area, reach = 8): Probe
     }
     return found;
   };
-  const thickness = Math.min(length(1, 0), length(0, 1));
+  const [wide, tall] = [length(1, 0), length(0, 1)];
+  const thickness = Math.min(wide, tall);
+  if (thickness <= 2) {
+    ink = fullColour(pixels, area, { x, y }, ink, paper, tall <= wide);
+    contrast = difference(ink, paper);
+  }
   // A hairline never reaches its full colour, so it needs more room.
   const tolerance = Math.round(clamp(contrast * (thickness <= 2 ? 0.6 : 0.36), 14, 150));
   return { x, y, ink, paper, contrast, thickness, tolerance };
