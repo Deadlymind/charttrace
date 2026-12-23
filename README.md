@@ -22,9 +22,13 @@ It is one of the free tools in [Loadout](https://deadlymind.com/en/loadout). It 
 
 It cannot read pie charts, radar charts, maps or anything drawn in perspective, and it does not open PDF files. Times of day on an axis are not supported.
 
+## Two designs
+
+Two designs of this app live at the same address: the classic one, which visitors see first, and this new one. The button in the header changes between them, and a cookie remembers the choice. The branch `new-design` holds the finished state of the new design, [`main`](https://github.com/Deadlymind/charttrace/tree/main) the classic one. `.github/workflows/publish.yml` on `main` builds both and publishes them together, and `src/design/` explains how the change works.
+
 ## Privacy
 
-Pictures are opened, read and saved by the page itself. There is no upload, no account, no tracking and no server that could receive a chart. The editor keeps your last chart in the storage of your browser, and the privacy page has a button that deletes it.
+Pictures are opened, read and saved by the page itself. There is no upload, no account, no tracking and no server that could receive a chart. The editor keeps your last chart in the storage of your browser, and the privacy page has a button that deletes it. The one cookie there is remembers the design if you change it.
 
 ## How it works
 
@@ -51,4 +55,4 @@ npm run check    # lint, types, unit tests and the static build in out/
 npm run e2e      # browser tests against that build
 ```
 
-`src/engine` reads pictures, `src/prints` draws the samples, `src/editor` is the workspace, `src/home` the first page, and `src/kit` is shared with the other Loadout apps. A push to `main` checks everything and publishes `out/`.
+`src/engine` reads pictures, `src/prints` draws the samples, `src/editor` is the workspace, `src/home` the first page, and `src/kit` is shared with the other Loadout apps. A push to `main` builds both designs, tries them in a browser and publishes them.

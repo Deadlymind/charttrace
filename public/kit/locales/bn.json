@@ -51,6 +51,7 @@
   "Turn it into a favicon": "ফেভিকন বানান",
   "Build colour palettes and scales, and check their contrast.": "কালার প্যালেট ও স্কেল বানান এবং কনট্রাস্ট যাচাই করুন।",
   "Pick its colours": "এর রংগুলো নিন",
+  "Make a gradient from it": "গ্রেডিয়েন্ট বানান",
   "Design CSS gradients, shadows and glass effects by eye.": "দেখে দেখে CSS গ্রেডিয়েন্ট, শ্যাডো ও গ্লাস ইফেক্ট ডিজাইন করুন।",
   "Optimise, edit and convert SVG files.": "SVG ফাইল অপটিমাইজ, এডিট ও কনভার্ট করুন।",
   "Clean up the SVG": "SVG পরিষ্কার করুন",
@@ -135,8 +136,16 @@
   "Goes well with {app}": "{app}-এর সঙ্গে মানানসই",
   "Apps": "অ্যাপ",
   "You also changed this in another tab. Here is the newer version.": "আপনি অন্য একটি ট্যাবেও এটি বদলেছেন। এটি বেশি নতুন সংস্করণ।",
+  "Your saved work is open. What you changed before that was put aside.": "আপনার সংরক্ষিত কাজ খোলা হয়েছে। তার আগে আপনি যা বদলেছিলেন, তা আলাদা করে রাখা হয়েছে।",
+  "This is what you changed before your saved work opened.": "আপনার সংরক্ষিত কাজ খোলার আগে আপনি এটি বদলেছিলেন।",
   "Show the other one": "অন্যটি দেখান",
   "This is the version from the other tab.": "এটি অন্য ট্যাবের সংস্করণ।",
   "Switch back": "ফিরে যান",
-  "Put it on a product": "কোনো পণ্যের গায়ে বসান"
+  "Put it on a product": "কোনো পণ্যের গায়ে বসান",
+  "Not every file could be opened.": "সব ফাইল খোলা যায়নি।",
+  "Left out: {names}": "বাদ পড়েছে: {names}",
+  "Only {name} was opened.": "শুধু {name} খোলা হয়েছে।",
+  "This app takes one file at a time.": "এই অ্যাপ একবারে একটিই ফাইল খোলে।",
+  "You also changed this in the classic design.": "আপনি ক্লাসিক ডিজাইনেও এটি বদলেছেন।",
+  "Open that version": "সেই সংস্করণটি খুলুন"
 }

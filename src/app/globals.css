@@ -490,12 +490,20 @@ input[type="radio"] {
 .page-menu a[aria-current] {
   box-shadow: inset 3px 0 0 var(--blue);
 }
+.page-menu .menu-design {
+  margin-block-start: 6px;
+  border-block-start: 1px solid var(--rule);
+}
 @media (max-width: 939px) {
   .top-links {
     display: none;
   }
   .only-small {
     display: inline-grid;
+  }
+  /* The other design is a row in the menu. */
+  .top-tools .ld-lang.ld-design {
+    display: none;
   }
   .top-row {
     min-height: 56px;

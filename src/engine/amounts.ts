@@ -70,7 +70,7 @@ export function amountOf(text: string, sign: Sign | null = null): Amount {
   const front = /^([+\-\u2212\u2013]?)\s*([A-Z]{0,3}\p{Sc}|[A-Z]{3}(?=[\s\d]))\s*(?=[+\-\u2212\u2013\d.,])/u.exec(plain);
   const bare = front ? front[1] + plain.slice(front[0].length) : plain;
   const [, number = bare, behind = ""] = /^(.*\d)\s*([^\d\s.,][^\d]*)$/u.exec(bare) ?? [];
-  const words = behind.match(/\p{Sc}|[^\s\p{Sc}]+/gu) ?? [];
+  const words: string[] = behind.match(/\p{Sc}|[^\s\p{Sc}]+/gu) ?? [];
   // A name of a month belongs to a date.
   if (words.length && (!/[\p{L}\p{Sc}%‰°]/u.test(behind) || behind.length > 24 || words.some(isMonth))) return whole;
   const times = words.length ? sizeOf(words[0]) : 1;

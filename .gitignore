@@ -44,3 +44,7 @@ next-env.d.ts
 /e2e/.report
 /e2e/.results
 /e2e/.shots
+
+# measurement of the reader
+/measure/.report
+/measure/.results

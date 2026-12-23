@@ -1,3 +1,4 @@
+import { DesignNote } from "@/design/DesignSwitch";
 import { pageMetadata } from "../meta";
 import { ClearWork } from "./ClearWork";
 import "../pages.css";
@@ -17,6 +18,7 @@ export default function Page() {
         <h2>What this browser keeps</h2>
         <p>So that you can go on where you stopped, the editor stores your last chart, with its picture and points, in the storage of this browser. Your language and theme are stored the same way. Other people who use this browser profile can see them.</p>
         <ClearWork />
+        <DesignNote />
       </section>
       <section>
         <h2>Files you save or send</h2>

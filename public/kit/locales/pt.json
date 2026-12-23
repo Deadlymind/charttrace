@@ -51,6 +51,7 @@
   "Turn it into a favicon": "Transformar em favicon",
   "Build colour palettes and scales, and check their contrast.": "Monte paletas e escalas de cores e verifique o contraste.",
   "Pick its colours": "Extrair as cores",
+  "Make a gradient from it": "Criar um gradiente",
   "Design CSS gradients, shadows and glass effects by eye.": "Crie no olho gradientes CSS, sombras e efeitos de vidro.",
   "Optimise, edit and convert SVG files.": "Otimize, edite e converta arquivos SVG.",
   "Clean up the SVG": "Limpar o SVG",
@@ -135,8 +136,16 @@
   "Goes well with {app}": "Combina com {app}",
   "Apps": "Aplicativos",
   "You also changed this in another tab. Here is the newer version.": "Você também alterou isto em outra aba. Esta é a versão mais recente.",
+  "Your saved work is open. What you changed before that was put aside.": "Seu trabalho salvo está aberto. O que você alterou antes foi deixado de lado.",
+  "This is what you changed before your saved work opened.": "Isto é o que você alterou antes de o seu trabalho salvo abrir.",
   "Show the other one": "Mostrar a outra",
   "This is the version from the other tab.": "Esta é a versão da outra aba.",
   "Switch back": "Voltar",
-  "Put it on a product": "Colocar em um produto"
+  "Put it on a product": "Colocar em um produto",
+  "Not every file could be opened.": "Nem todos os arquivos puderam ser abertos.",
+  "Left out: {names}": "Ignorados: {names}",
+  "Only {name} was opened.": "Somente {name} foi aberto.",
+  "This app takes one file at a time.": "Este app abre um arquivo por vez.",
+  "You also changed this in the classic design.": "Você também alterou isto no design clássico.",
+  "Open that version": "Abrir essa versão"
 }

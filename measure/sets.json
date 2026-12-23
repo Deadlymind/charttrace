@@ -1,0 +1,4 @@
+{
+  "sets": ["known 0", "known 7001", "other 7001"],
+  "ways": ["found", "moved", "words"]
+}

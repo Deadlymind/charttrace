@@ -3,6 +3,7 @@ import { Menu, Moon, Sun } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { ThemeProvider, useTheme } from "next-themes";
 import { useRef } from "react";
+import { DesignSwitch } from "@/design/DesignSwitch";
 import { Kit, LoadoutButton } from "@/kit";
 import { LanguageMenu } from "./language";
 import { product } from "./product";
@@ -15,8 +16,8 @@ export const pages = [
   { href: "/privacy/", title: "Privacy" },
 ];
 
-/** The app's sign: a loupe over a curve. The same drawing as in the tab of the browser. */
-const Mark = ({ size = 30 }: { size?: number }) => <img src="/icon.svg" alt="" width={size} height={size} className="mark" />;
+/** The app's sign: a loupe over a curve. The same drawing as in the tab of the browser, under a name that the classic design does not use. */
+const Mark = ({ size = 30 }: { size?: number }) => <img src="/kit/icons/charttrace.svg" alt="" width={size} height={size} className="mark" />;
 
 function ThemeButton() {
   const { resolvedTheme, setTheme } = useTheme();
@@ -55,6 +56,7 @@ function Frame({ children }: { children: React.ReactNode }) {
             <Links from={1} to={4} />
           </nav>
           <div className="top-tools">
+            <DesignSwitch here="new" />
             <LanguageMenu />
             <ThemeButton />
             <button type="button" className="icon-button only-small" aria-label="Menu" popoverTarget="page-menu">
@@ -67,6 +69,7 @@ function Frame({ children }: { children: React.ReactNode }) {
           <nav aria-label="Menu">
             <Links onFollow={() => menu.current?.hidePopover()} />
           </nav>
+          <DesignSwitch here="new" row className="menu-design" />
         </div>
       </header>
       <main id="workspace" tabIndex={-1}>

@@ -1,0 +1,99 @@
+# Measures the reader: charts with known numbers are drawn, opened in the built site and read with one
+# click for each series. Fails when a wrong number would be saved without a warning. measure/sets.json
+# says which charts, and the summary of the run shows the result.
+name: Measure
+
+on:
+  push:
+    branches: [flagship]
+    paths: [src/engine/**, src/editor/**, src/prints/**, measure/**, .github/workflows/measure.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: measure-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: 1
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26.15.1
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx next build
+        env:
+          NEXT_PUBLIC_SITE_URL: https://charttrace.deadlymind.com
+          STATIC_EXPORT: 1
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: measured-site
+          path: |
+            out
+            !out/social
+          include-hidden-files: true
+          retention-days: 1
+
+  read:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26.15.1
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: measured-site
+          path: out
+      # The typefaces of the usual programs, or others with the same shapes.
+      - run: for try in 1 2; do timeout 90 sudo apt-get install -y -qq --no-install-recommends fonts-crosextra-carlito fonts-dejavu-core fonts-liberation fonts-open-sans fonts-roboto-unhinted > /dev/null && break; done || true
+      - run: fc-match Carlito; fc-match "DejaVu Sans"; fc-match "Open Sans"; fc-match Roboto; fc-match "Liberation Sans"
+      - run: npx playwright test -c measure --shard=${{ matrix.part }}/10
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: part-${{ matrix.part }}
+          path: measure/.report
+          include-hidden-files: true
+          retention-days: 10
+
+  sum:
+    needs: read
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26.15.1
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: part-*
+          path: parts
+      - run: node measure/sum.mjs parts
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: measurement
+          path: |
+            parts/summary.md
+            parts/all.json
+          retention-days: 30

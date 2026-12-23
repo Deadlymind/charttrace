@@ -1,10 +1,11 @@
 "use client";
 import { Maximize, Minus, Plus, SquareDashed } from "lucide-react";
-import { type PointerEvent, type Ref, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
-import type { Scales } from "@/engine/document";
+import { type PointerEvent, type Ref, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { colourAt, commonColour, difference } from "@/engine/colour";
+import type { Scales, Series } from "@/engine/document";
 import type { Fit } from "@/engine/fit";
 import { heightAt } from "@/engine/path";
-import { clamp, type Point } from "@/engine/types";
+import { clamp, type Point, wholeArea } from "@/engine/types";
 import { t } from "@/i18n";
 import { useLocale } from "@/use-locale";
 import type { Cross } from "./cross";
@@ -171,12 +172,22 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
     return () => element?.removeEventListener("wheel", turn);
   }, []);
 
+  const paper = useMemo(() => loaded && commonColour(loaded.pixels, wholeArea(loaded.pixels), 3), [loaded]);
+  /** Whether a place lies on a mark that has another colour than this series. */
+  const onOther = ({ ink }: Series, place: Point): boolean => {
+    const { x, y } = toPicture(view, place);
+    if (!loaded || !paper || !ink || x < 0 || y < 0 || x >= picture.width || y >= picture.height) return false;
+    const colour = colourAt(loaded.pixels, Math.floor(x), Math.floor(y));
+    return difference(colour, paper) > 60 && difference(colour, ink) > 60;
+  };
+
   /** The point next to a place on screen: first of the active series, then of the others. */
-  const pointNear = (place: Point, reach: number): { id: string; index: number } | null => {
+  const pointNear = (place: Point, touch: boolean): { id: string; index: number } | null => {
     const active = activeOf(work);
     for (const series of [active, ...work.series.filter((one) => one !== active)]) {
       let best = -1;
-      let least = reach;
+      // Who clicks on a bar means that bar, and not the end of the one below it.
+      let least = onOther(series, place) ? (touch ? 8 : 5) : touch ? 20 : 9;
       series.points.forEach((point, index) => {
         const spotted = toScreen(view, point);
         const away = Math.hypot(spotted.x - place.x, spotted.y - place.y);
@@ -244,7 +255,7 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
       return;
     }
     if (touch) setTouching(true);
-    const near = tool === "axes" ? null : pointNear(at, touch ? 20 : 9);
+    const near = tool === "axes" ? null : pointNear(at, touch);
     if (near) {
       if (near.id !== work.active) activate(near.id);
       setSelected(near.index);

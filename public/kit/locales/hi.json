@@ -51,6 +51,7 @@
   "Turn it into a favicon": "फ़ेविकॉन बनाएँ",
   "Build colour palettes and scales, and check their contrast.": "कलर पैलेट और स्केल बनाएँ और उनका कंट्रास्ट जाँचें।",
   "Pick its colours": "इसके रंग चुनें",
+  "Make a gradient from it": "ग्रेडिएंट बनाएँ",
   "Design CSS gradients, shadows and glass effects by eye.": "CSS ग्रेडिएंट, शैडो और ग्लास इफ़ेक्ट देखकर डिज़ाइन करें।",
   "Optimise, edit and convert SVG files.": "SVG फ़ाइलों को ऑप्टिमाइज़, एडिट और कन्वर्ट करें।",
   "Clean up the SVG": "SVG साफ़ करें",
@@ -135,8 +136,16 @@
   "Goes well with {app}": "{app} के साथ उपयोगी",
   "Apps": "ऐप",
   "You also changed this in another tab. Here is the newer version.": "आपने इसे दूसरे टैब में भी बदला था। यह ज़्यादा नया संस्करण है।",
+  "Your saved work is open. What you changed before that was put aside.": "आपका सहेजा हुआ काम खुल गया है। उससे पहले आपने जो बदला था, उसे अलग रख दिया गया है।",
+  "This is what you changed before your saved work opened.": "यह वह है जो आपने अपना सहेजा हुआ काम खुलने से पहले बदला था।",
   "Show the other one": "दूसरा दिखाएँ",
   "This is the version from the other tab.": "यह दूसरे टैब वाला संस्करण है।",
   "Switch back": "वापस जाएँ",
-  "Put it on a product": "किसी उत्पाद पर लगाएँ"
+  "Put it on a product": "किसी उत्पाद पर लगाएँ",
+  "Not every file could be opened.": "कुछ फ़ाइलें नहीं खुल सकीं।",
+  "Left out: {names}": "छोड़ी गईं: {names}",
+  "Only {name} was opened.": "केवल {name} खोली गई।",
+  "This app takes one file at a time.": "यह ऐप एक बार में एक ही फ़ाइल खोलता है।",
+  "You also changed this in the classic design.": "आपने इसे क्लासिक डिज़ाइन में भी बदला था।",
+  "Open that version": "वह संस्करण खोलें"
 }

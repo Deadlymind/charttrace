@@ -200,7 +200,7 @@
   "The values are estimates. Line thickness, image resolution and calibration all affect precision.": "Các giá trị chỉ là ước tính. Độ chính xác phụ thuộc vào độ dày của đường biểu diễn, độ phân giải ảnh và cách hiệu chuẩn các trục.",
   "This browser remembers your language and theme until you clear site data. ChartTrace doesn’t save your chart or points automatically.": "Trình duyệt ghi nhớ ngôn ngữ và giao diện bạn chọn cho đến khi bạn xóa dữ liệu trang web. ChartTrace không tự động lưu biểu đồ hay các điểm đã đánh dấu.",
   "This browser remembers your language and theme. Clear site data to remove saved preferences and local drafts.": "Trình duyệt ghi nhớ ngôn ngữ và giao diện bạn đã chọn. Xóa dữ liệu trang web để xóa các tùy chọn và bản nháp đã lưu trên thiết bị.",
-  "Toggle theme": "Đổi giao diện",
+  "Toggle theme": "Đổi chế độ sáng tối",
   "Try again": "Thử lại",
   "Try again, or reopen it with a smaller file.": "Thử lại hoặc mở tệp nhỏ hơn.",
   "Turn a chart image into a data table": "Chuyển ảnh biểu đồ thành bảng dữ liệu",
