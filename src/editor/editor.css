@@ -206,6 +206,12 @@ html:not([lang="en"]) .rail label {
   overflow-wrap: normal;
   hyphens: manual;
 }
+@media (min-width: 940px) and (max-width: 1240px) {
+  html:is([lang="es"], [lang="pt"]) .rail label {
+    font-size: 13px;
+    letter-spacing: -0.01em;
+  }
+}
 
 /* The picture on the table */
 .middle {
@@ -1543,6 +1549,16 @@ html:not([lang="en"]) .export .button {
   .pin[data-flat] .pin-tag,
   .pin[data-flat][data-side="left"] .pin-tag {
     top: 1px;
+  }
+}
+/* "Speichern" and "Enregistrer" need the room of the symbol on the smallest phones. */
+@media (max-width: 345px) {
+  html:not([lang="en"]) .export .save {
+    padding-inline: 6px;
+    font-size: 14px;
+  }
+  html:not([lang="en"]) .export .save svg {
+    display: none;
   }
 }
 /* A phone on its side has no height to give away. */
