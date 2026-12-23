@@ -350,7 +350,10 @@ function readList(words: readonly Word[], marks: readonly number[], few: readonl
     const [low, high] = steps.map(({ at }) => ((stroke) => (Math.abs(stroke - at) <= reach ? stroke : at))(nearestOf([...marks, ...few], at)));
     return { from: "", to: "", at: turned ? [high, low] : [low, high], parts: 1, span: [low, high], log: false, names: false, agree: 0, words: 2 };
   }
-  if (!between && !beyond && !(farOff(ends) <= near && count > 2)) return null;
+  if (!between && !beyond && !(farOff(ends) <= near && count > 2)) {
+    // Numbers that are too small to be read still show which marks have one. The edge of the chart may stand in a row with them, and has none.
+    return onMarks && marked.length > 2 && (side === "y" || figures >= steps.length * 0.5) ? result(0, count - 1, "", "", { log: false, names: false, agree: 0 }) : null;
+  }
   const names = figures < steps.length * 0.5 && (side === "x" || ((between || beyond) && !onMarks));
   if (!names && count < 3) return null;
   return result(0, count - 1, names ? "1" : "", names ? String(count) : "", { log: false, names, agree: 0 });
@@ -447,7 +450,8 @@ export function readLabels(page: Grey, axes: FoundAxes & { marked?: Area }, glyp
     }
     upright("bottom", { ...all, top: head - high, bottom: head }, true);
   } else {
-    const [left, right] = [Math.floor(outer.left) - 3, Math.ceil(outer.right) + 3];
+    // In a small picture the numbers end three pixels from the marks. What reaches the edge of the strip counts as cut.
+    const [left, right] = [Math.floor(outer.left) - 2, Math.ceil(outer.right) + 2];
     upright("right", { ...all, left: left - wide, right: left }, false);
     upright("left", { ...all, left: right, right: right + wide }, true);
   }

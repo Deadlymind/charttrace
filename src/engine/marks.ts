@@ -167,6 +167,8 @@ function marksLike(path: Path, stroke: number, own: Inked, inked: Inked, soft: S
   if (same.length < 3 || same.length < near.length * 0.5) return [];
   // Marks of another colour cannot be mistaken for a corner of the line.
   if (another) return marks.filter(alike).sort((a, b) => a.x - b.x);
+  // Nobody draws marks that are hardly wider than their line. The dust of a poor picture is.
+  if (usual < 0.85 * stroke + 0.5) return [];
   const slope = (x: number, way: 1 | -1) => (heightOn(path, x + way * (usual * 1.4 + 7)) - heightOn(path, x + way * usual * 1.4)) / (7 * way);
   // The inside of a sharp corner is thick as well, and the sharper it is the thicker. A mark is as large at a gentle one.
   if (usual < 2.4 * stroke) {

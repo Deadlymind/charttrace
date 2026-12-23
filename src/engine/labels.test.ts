@@ -249,6 +249,30 @@ test("the names below the chart beside this one are not its own", () => {
   expect(Math.abs((x?.at[0] ?? 0) - left - 20)).toBeLessThan(1);
 });
 
+test("numbers right beside the marks count, and not the title behind them", () => {
+  const pixels = sheet(900, 520);
+  for (let index = 0; index < 4; index += 1) {
+    drawBox(pixels, 100, 39.5 + index * 100, 820, 40.5 + index * 100, [217, 217, 217]);
+    write(pixels, String(40 - index * 10), 97, 33 + index * 100, { side: -1 });
+  }
+  // A title that runs upwards, in three pieces.
+  for (const [top, bottom] of [[150, 171], [176, 200], [206, 221]]) drawBox(pixels, 20, top, 34, bottom, [30, 30, 34]);
+  expect(read(pixels).y).toMatchObject({ from: "10", to: "40", agree: 4, words: 4 });
+});
+
+test("numbers that cannot be read still show where the pins belong", () => {
+  const pixels = sheet(700, 450);
+  // The upper edge of the field stands in a row with the lines of the grid, but has no number.
+  drawBox(pixels, 60, 40, 640, 380, [229, 236, 246]);
+  for (const y of [140, 240, 340]) {
+    drawBox(pixels, 60, y - 0.5, 640, y + 0.5, [255, 255, 255]);
+    // Blots of nobody's typeface.
+    for (const x of [32, 42]) drawBox(pixels, x, y - 5, x + 7, y + 5, [40, 40, 44]);
+  }
+  const [, , low, high] = suggestAxes(pixels, glyphs)?.pins ?? [];
+  expect([low?.y, high?.y].map((y) => Math.round((y ?? 0) * 2) / 2)).toEqual([340, 140]);
+});
+
 test("the end of a leaning name next to the axis says where it belongs", () => {
   const pixels = sheet(900, 560);
   for (let y = 40; y <= 440; y += 100) drawBox(pixels, 100, y - 0.5, 820, y + 0.5, [217, 217, 217]);

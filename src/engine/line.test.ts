@@ -3,7 +3,7 @@ import { sharpen } from "./bends";
 import { checkLine, lineError } from "./check";
 import { difference, probe } from "./colour";
 import { addNoise, drawBox, drawDot, drawLine, sheet } from "./drawing";
-import { followLine, readAt, strokeAt } from "./line";
+import { better, followLine, readAt, strokeAt } from "./line";
 import { corners, heightAt, type Path, pointsAt, pointsEvery } from "./path";
 import { type Point, type Rgb, wholeArea } from "./types";
 
@@ -263,6 +263,37 @@ test("a few thick places on a line are no marks", () => {
   const path = follow(pixels, { x: 390, y: 232.5 }, { area: wholeArea(pixels) });
   expect(path.marks).toBe(undefined);
   for (const index of [2, 8, 11, 12]) expect(Math.abs((heightAt(path, line[index].x) ?? 0) - line[index].y), String(index)).toBeLessThan(0.6);
+});
+
+test("thick places that are hardly wider than the line are no marks either, however many there are", () => {
+  const heights = [305.5, 225.5, 270.6, 229.4, 258.1, 288.4, 217.7, 208.4, 147, 220.8, 241, 283.8, 203.7, 196, 214.6, 254.2];
+  const line = heights.map((y, index) => ({ x: 60.5 + index * 34.667, y }));
+  const pixels = sheet(700, 450);
+  drawLine(pixels, line, 2, [0, 204, 150]);
+  // Beside nearly every corner, as in a picture that was sent around.
+  for (const [x, y, radius] of [[95.4, 226.9, 1.8], [159.8, 234.7, 1.6], [173.7, 237.2, 1.7], [233.7, 287.3, 1.5], [263.6, 227.6, 1.6], [280.3, 214.3, 1.6], [313.5, 190.5, 1.5], [325.8, 168.5, 1.7], [337.7, 149.4, 2.1], [345.2, 161.7, 1.6], [441.5, 282.4, 1.7]]) drawDot(pixels, x, y, radius, [0, 204, 150]);
+  const path = follow(pixels, { x: 112.5, y: 248 }, { area: wholeArea(pixels) });
+  expect(path.marks).toBe(undefined);
+  for (const [index, { x, y }] of line.entries()) expect(Math.abs((heightAt(path, x) ?? 0) - y), String(index)).toBeLessThan(0.4);
+});
+
+test("of two ways to follow a line, the one with the marks of that line counts", () => {
+  /** A level line from `left` to `right`. Around its marks the ink has another colour. */
+  const way = (left: number, right: number, marks: number[]): Parameters<typeof better>[0] => ({
+    path: { left, centres: Array.from({ length: right - left }, () => 100), bends: [], thickness: 1.5, ink, paper: [255, 255, 255], tolerance: 90, ...(marks.length ? { marks: marks.map((x) => ({ x, y: 100 })) } : {}) },
+    off: Array.from({ length: right - left }, (_, index) => (marks.some((x) => Math.abs(x - left - index) < 12) ? 99 : 5)),
+    mixed: 0,
+    hidden: 0,
+    veiled: 0,
+    gaps: [],
+    seen: [left, right - 1],
+  });
+  // A strict look may lose the dark squares at both ends, and stop in front of them.
+  const whole = way(102, 530, [102, 209, 316, 423, 530]);
+  expect(better(whole, way(115, 517, []))).toBe(whole);
+  // A generous one takes the crossings with another line for marks.
+  const even = way(110, 545, [110, 197, 284, 371, 458, 545]);
+  expect(better(way(109, 549, [110, 162, 197, 237, 284, 371, 458, 494, 525]), even)).toBe(even);
 });
 
 test("a corner right beside a crossing with another line keeps its height", () => {

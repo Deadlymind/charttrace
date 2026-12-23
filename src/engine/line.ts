@@ -1088,7 +1088,7 @@ const strictly = 40;
 const distinct = 26;
 
 /** Of two ways to follow a line, the one that stays closer to its colour. */
-function better(one: Trace, other: Trace | null): Trace {
+export function better(one: Trace, other: Trace | null): Trace {
   if (!other) return one;
   const [a, b] = [one.path, other.path];
   const strange = ({ off }: Trace, index: number) => (Number.isNaN(off[index]) ? 30 : Math.min(60, off[index]));
@@ -1100,10 +1100,15 @@ function better(one: Trace, other: Trace | null): Trace {
     apart += 1;
     more += strange(one, x - a.left) - strange(other, x - b.left);
   }
+  /** Around a mark of another colour nothing has the colour of the line, and yet it is there. */
+  const atMark = ({ path }: Trace, x: number) => path.marks?.some((mark) => Math.abs(mark.x - x) < 8 * Math.max(1, path.thickness));
   // What only one of the two has followed counts for it, as long as it has the colour of the line.
-  const alone = (own: Trace) => own.path.centres.reduce((sum, _, index) => (own.path.left + index >= low && own.path.left + index < high ? sum : sum + (strange(own, index) < 26 ? 1 : -1)), 0);
+  const alone = (own: Trace) => own.path.centres.reduce((sum, _, index) => (own.path.left + index >= low && own.path.left + index < high ? sum : sum + (strange(own, index) < 26 ? 1 : atMark(own, own.path.left + index) ? 0 : -1)), 0);
   const longer = alone(other) - alone(one);
   if (Math.abs(longer) > Math.max(3, a.centres.length * 0.02)) return longer > 0 ? other : one;
+  // Marks at even distances are those of the line. Where there are more, crossings with other lines were taken for some of them.
+  const areEven = ({ marks = [] }: Path) => marks.length > 4 && marks.slice(2).every(({ x }, index) => Math.abs(x - 2 * marks[index + 1].x + marks[index].x) < 1);
+  if (a.marks && b.marks && areEven(a) !== areEven(b)) return areEven(a) ? one : other;
   // Marks look smaller to a strict eye, and may then be missed.
   const [some, others] = [a.marks?.length ?? 0, b.marks?.length ?? 0];
   if (Math.min(some, others) < Math.max(some, others) * 0.8) return some > others ? one : other;
