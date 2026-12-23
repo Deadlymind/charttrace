@@ -88,7 +88,8 @@ export function draw(pen: Pen, points: readonly Point[], width: number, colour: 
 
 export type Lettering = { size: number; colour: string; style?: string; align?: CanvasTextAlign; face?: "display" | "text" | "typewriter"; width?: number };
 
-const faces = { display: ["--font-display", "Georgia, serif"], text: ["--font-text", "Arial, sans-serif"], typewriter: ["", "'Courier New', 'Liberation Mono', monospace"] } as const;
+// "Loadout Script" holds the Arabic, Hindi and Bengali letters of the site, see language.css.
+const faces = { display: ["--font-display", "'Loadout Script', Georgia, serif"], text: ["--font-text", "'Loadout Script', Arial, sans-serif"], typewriter: ["", "'Courier New', 'Liberation Mono', 'Loadout Script', monospace"] } as const;
 
 /** The font of the page, by its real name, for use on a canvas. */
 export function fontOf(face: keyof typeof faces, size: number, style = ""): string {
