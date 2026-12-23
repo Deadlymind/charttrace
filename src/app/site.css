@@ -315,6 +315,12 @@
   line-height: 1.38;
   letter-spacing: normal;
 }
+/* The words of the longest languages make room for the button of the other design. The question mark stays. */
+@media (max-width: 1399px) {
+  html:is([lang="ru"], [lang="uk"]) .site-guide span {
+    display: none;
+  }
+}
 @media (max-width: 1100px) {
   .site-top .row {
     gap: 6px;
