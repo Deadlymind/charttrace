@@ -2,7 +2,8 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { Languages } from "lucide-react";
-import { normalizeKey, t, setDictionary } from "@/i18n";
+import { DesignSwitch } from "@/design/DesignSwitch";
+import { isTranslated, normalizeKey, t, setDictionary, wordFor } from "@/i18n";
 import { useLocale } from "@/use-locale";
 import "./language.css";
 
@@ -86,26 +87,29 @@ export function LanguageMenu() {
   const lang =
     code(useSyncExternalStore(subscribed, snapshot, original)) || "en";
   return (
-    <label
-      translate="no"
-      className="ld-lang"
-      title={hint[lang] + " · " + languages[lang]}
-    >
-      <Languages aria-hidden="true" size={17} />
-      <span>{lang.toUpperCase()}</span>
-      <select
-        value={lang}
-        aria-label={hint[lang]}
-        data-language=""
-        onChange={(e) => request(code(e.currentTarget.value) || "en")}
+    <>
+      <DesignSwitch here="classic" />
+      <label
+        translate="no"
+        className="ld-lang"
+        title={hint[lang] + " · " + languages[lang]}
       >
-        {(Object.keys(languages) as Locale[]).map((k) => (
-          <option key={k} lang={k} value={k}>
-            {languages[k]}
-          </option>
-        ))}
-      </select>
-    </label>
+        <Languages aria-hidden="true" size={17} />
+        <span>{lang.toUpperCase()}</span>
+        <select
+          value={lang}
+          aria-label={hint[lang]}
+          data-language=""
+          onChange={(e) => request(code(e.currentTarget.value) || "en")}
+        >
+          {(Object.keys(languages) as Locale[]).map((k) => (
+            <option key={k} lang={k} value={k}>
+              {languages[k]}
+            </option>
+          ))}
+        </select>
+      </label>
+    </>
   );
 }
 
@@ -121,7 +125,7 @@ const attrs = [
   "label",
 ];
 function lookup(words: Dictionary, s: string) {
-  if (words[s]) return t(s);
+  if (words[s]) return wordFor(s);
   if (s.length > 120) return;
   const suffix = /^(.+?) (\d+(?:[.,]\d+)?%?)$/.exec(s);
   if (suffix && words[suffix[1]]) return words[suffix[1]] + " " + suffix[2];
@@ -266,6 +270,8 @@ export function LanguageRuntime() {
       if (!source || source.length > 16384) return;
       const s = normalizeKey(source);
       if (!s) return;
+      // What t() has translated is not an English text any more, even if it looks like one.
+      if (source === value && isTranslated(s)) return;
       const translation = lookup(words, s);
       if (!translation && !prior) return;
       const next = translation
@@ -330,19 +336,19 @@ export function LanguageRuntime() {
           current === "en"
             ? source
             : words[name]
-              ? t(name)
+              ? wordFor(name)
               : name
                   .split(/(\s+[·|]\s+)/)
                   .map((label) =>
                     words[label]
-                      ? t(label)
+                      ? wordFor(label)
                       : label
                           .split(/(\s+—\s+)/)
                           .map((part) =>
                             words[part]
-                              ? t(part)
+                              ? wordFor(part)
                               : words[part + "."]
-                                ? t(part + ".")
+                                ? wordFor(part + ".")
                                 : part,
                           )
                           .join(""),
@@ -405,9 +411,10 @@ export function LanguageRuntime() {
       let map: Dictionary = {};
       if (lang !== "en") {
         try {
-          const response = await fetch(
-            "/locales/" + lang + ".json?v=20261222-4",
-            { credentials: "omit" },
+          // Only a second failure counts: the first may just be a page that is being left.
+          const load = () => fetch("/locales/" + lang + ".json?v=20261222-4", { credentials: "omit" });
+          const response = await load().catch(() =>
+            new Promise((again) => setTimeout(again, 900)).then(load),
           );
           if (!response.ok) throw Error();
           map = await response.json();
