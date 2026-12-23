@@ -89,6 +89,14 @@ function isSteep({ path, points }: Series): boolean {
   return points.some(({ x }) => Math.abs(heightOn(Math.floor(x) + 2) - heightOn(Math.floor(x) - 2)) > 24 && bends.every((bend) => Math.abs(bend.x - x) >= 2));
 }
 
+/** Whether so little of the axis is covered that this may be a word, or the sample in the key. */
+function isTiny({ path }: Series, axes: Axes): boolean {
+  const scale = scaleOf(axes, "x");
+  if (!path || !scale.ok) return false;
+  const part = (x: number, y: number) => scale.part({ x, y });
+  return Math.abs(part(pathEnd(path), path.centres[path.centres.length - 1]) - part(pathStart(path), path.centres[0])) < 0.15;
+}
+
 /** What can be doubted about a series by itself. */
 function ownDoubts(series: Series, axes: Axes): Doubt[] {
   const beyond: Doubt[] = series.beyond ? ["beyond"] : [];
@@ -97,7 +105,8 @@ function ownDoubts(series: Series, axes: Axes): Doubt[] {
   if (series.kind === "bars") return [...beyond, ...barDoubts(series, axes), ...beside];
   if (series.kind === "dots") return [...beyond, ...(series.doubts ?? [])];
   if (series.kind !== "line" || !series.path) return [];
-  const { field, doubts = [] } = series.path;
+  const { field, doubts: told = [] } = series.path;
+  const doubts = isTiny(series, axes) && !told.includes("early") ? (["early", ...told] as const) : told;
   const names = namesAlong(axes, "x");
   const short = names > 0 && series.spacing.by === "units" && !series.edited && series.points.length !== names;
   return [...beyond, ...(field === "stacked" ? (["upper"] as const) : []), ...(short ? (["short"] as const) : []), ...doubts, ...beside, ...(isSteep(series) ? (["steep"] as const) : [])];

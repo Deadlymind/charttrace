@@ -244,6 +244,18 @@ test("sets points at given places, every few pixels, and reads single columns", 
   expect(strokeAt(pixels, 30, 10, 5, path, wholeArea(pixels))).toBeNull();
 });
 
+test("wide bars of nearly the same colour do not hold it up", () => {
+  const pixels = sheet(482, 630);
+  const own: Rgb = [31, 119, 180];
+  const line = [[70, 134], [110, 138], [150, 146], [190, 157], [230, 180], [270, 182], [310, 222], [350, 225], [390, 238], [430, 247], [470, 259]].map(([x, y]) => ({ x, y }));
+  drawLine(pixels, line, 2.5, own);
+  for (const [index, height] of [138, 246, 253, 253, 215].entries()) drawBox(pixels, 72 + index * 82, 588 - height, 122 + index * 82, 588, [68, 114, 196]);
+  const began = performance.now();
+  expect(worst(follow(pixels, { x: 210, y: heightOn(line, 210) }, { area: wholeArea(pixels) }), line)).toBeLessThan(0.5);
+  // Every pixel of the bars used to be measured again and again, which took far longer.
+  expect(performance.now() - began).toBeLessThan(5000);
+});
+
 test("the check finds the place that the points cut short", () => {
   const pixels = sheet(300, 200);
   const line = [{ x: 20, y: 150 }, { x: 150, y: 40 }, { x: 280, y: 150 }];

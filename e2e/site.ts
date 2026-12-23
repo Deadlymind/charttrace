@@ -199,7 +199,8 @@ export async function torn(page: Page, names?: Iterable<string>): Promise<string
         // Names of files and the like may break anywhere, a number may not.
         if (/[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/.test(word[0]) || (own && (known?.includes(word[0]) ?? true) && !/^[\p{N}\p{P}]+$/u.test(word[0]))) continue;
         const range = document.createRange();
-        range.setStart(text, word.index);
+        // A piece behind a soft hyphen begins where the hyphen stands: at the end of the line before.
+        range.setStart(text, word.index + (text.data[word.index - 1] === "\u00ad" ? 1 : 0));
         range.setEnd(text, word.index + word[0].length);
         const boxes = [...range.getClientRects()].filter((box) => box.width > 0);
         const tops = boxes.map((box) => box.top);

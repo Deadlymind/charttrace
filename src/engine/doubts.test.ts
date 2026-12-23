@@ -204,6 +204,25 @@ test("evenly spaced points that stand beside the numbers of the axis say that a 
   expect(doubtsOf(wild, moved(numbers, 12))).toEqual([]);
 });
 
+test("a word that was followed like a line does not pass for one", () => {
+  // Letters of a name inside the chart: strokes and gaps, 60 pixels of 490.
+  const pixels = sheet(640, 340);
+  for (const [index, height] of [14, 9, 9, 14, 9, 9, 9].entries()) {
+    const x = 200 + index * 8;
+    drawLine(pixels, [{ x, y: 100 }, { x, y: 100 - height }], 1.5, [20, 20, 20]);
+    drawLine(pixels, [{ x, y: 100 - height / 2 }, { x: x + 6, y: 100 - height / 2 }], 1.5, [20, 20, 20]);
+  }
+  const path = follow(pixels, { x: 203, y: 93 });
+  const { names: _, ...numbers } = axes;
+  const read = (own: Path): Series => ({ ...newSeries("line"), path: own, seed: { x: 203, y: 93 }, points: samplePath(own, { by: "units", step: 0.1 }, scalesOf(numbers).x, 0) });
+  expect(path.centres.length).toBeLessThan(75);
+  expect(read(path).points.length).toBeGreaterThan(5);
+  expect(doubtsOf(read(path), numbers)).toContain("early");
+  const line = sheet(640, 340);
+  drawLine(line, places(values), 2, blue);
+  expect(doubtsOf(read(follow(line, between(places(values), 2))), numbers)).toEqual([]);
+});
+
 test("values on a stroke that is almost upright are said to be uncertain, those in its corners are not", () => {
   const pixels = sheet(640, 340);
   const line = [20, 30, 25, 230, 30, 40, 35, 45].map((value, index) => ({ x: 80 + index * 30, y: 300 - value }));

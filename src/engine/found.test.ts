@@ -5,6 +5,7 @@ import { findDots } from "./dots";
 import { doubtsOf } from "./doubts";
 import { chance, drawBox, drawDot, drawLine, sheet } from "./drawing";
 import { coveredBy, filled } from "./found";
+import { findAxes } from "./frame";
 import { followLine } from "./line";
 import { panelOf } from "./panel";
 import { heightAt, type Path, pathEnd, pathStart } from "./path";
@@ -183,6 +184,18 @@ test("wide bars do not hide the field they stand on", () => {
   for (let y = 60; y < 340; y += 50) drawBox(pixels, 60, y, 600, y + 1, [255, 255, 255]);
   [60, 95, 80, 48, 70].forEach((top, index) => drawBox(pixels, 72 + index * 106, top, 158 + index * 106, 340, orange));
   expect(panelOf(pixels)).toMatchObject({ left: 60, top: 40, right: 600, bottom: 340 });
+});
+
+test("the box around a key does not hide the field either, though it has the same colour", () => {
+  const pixels = sheet(700, 450);
+  const field: Rgb = [229, 236, 246];
+  drawBox(pixels, 60, 60, 580, 390, field);
+  // The topmost line of the grid lies close below the edge, where the end of the axis would be looked for.
+  for (const y of [65, 148, 231, 314]) drawBox(pixels, 60, y, 580, y + 1, white);
+  drawBox(pixels, 600, 184, 684, 222, field);
+  drawBox(pixels, 601, 185, 683, 221, white);
+  expect(panelOf(pixels)).toMatchObject({ left: 60, top: 60, right: 580, bottom: 390 });
+  expect(findAxes(pixels)?.marks.y.map(({ y }) => Math.round(y * 10) / 10)).toEqual([314.5, 231.5, 148.5, 65.5]);
 });
 
 const [red, grey, white, black]: Rgb[] = [[200, 40, 40], [165, 165, 165], [255, 255, 255], [20, 20, 20]];

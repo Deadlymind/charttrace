@@ -57,7 +57,30 @@ function fieldOf(pixels: Pixels, page: Rgb, shade: Rgb): Panel | null {
     const least = list.reduce((most, count) => Math.max(most, count), 0) * 0.1;
     return [list.findIndex((count) => count > least), list.findLastIndex((count) => count > least) + 1];
   };
-  const [[left, right], [top, bottom]] = [reach(columns), reach(rows)];
+  /** The same without the thin lines that stand alone beside it: the box around the key often has the colour of the field. */
+  const body = (list: Uint32Array): [number, number] => {
+    const least = list.reduce((most, count) => Math.max(most, count), 0) * 0.1;
+    const runs: [number, number][] = [];
+    list.forEach((count, at) => {
+      const last = runs.at(-1);
+      if (count <= least) return;
+      if (last?.[1] === at) last[1] = at + 1;
+      else runs.push([at, at + 1]);
+    });
+    const alone = ([from, to]: [number, number], beside: [number, number] | undefined) => beside && to - from <= 4 && Math.max(from - beside[1], beside[0] - to) > 8;
+    while (alone(runs[0], runs[1])) runs.shift();
+    while (alone(runs[runs.length - 1], runs[runs.length - 2])) runs.pop();
+    return [runs[0][0], runs[runs.length - 1][1]];
+  };
+  const fits = (across: [number, number], down: [number, number]) => sidesOf(pixels, page, shade, total, across, down);
+  return fits(reach(columns), reach(rows)) ?? fits(body(columns), body(rows));
+}
+
+/** The field between these columns and rows, with its sides between pixels. Null when this is no field. */
+function sidesOf(pixels: Pixels, page: Rgb, shade: Rgb, total: number, [left, right]: [number, number], [top, bottom]: [number, number]): Panel | null {
+  const { width, height } = pixels;
+  const away = difference(shade, page);
+  const like = matcher(pixels, shade, Math.min(14, away * 0.45));
   if (right - left < width * 0.35 || bottom - top < height * 0.3) return null;
   // Beside a chart there is room for its numbers. Without it, this is the page itself inside a border.
   const room = Math.max(18, Math.min(width, height) * 0.035);

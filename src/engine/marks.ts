@@ -1,7 +1,7 @@
 // The marks that a line carries at its points: circles, squares, diamonds and
 // triangles, filled or hollow. They cover the stroke just where it bends, so
 // the line is drawn anew from mark to mark.
-import type { Inked } from "./hollows";
+import { type Inked, measured } from "./hollows";
 import type { Path } from "./path";
 import { type Area, median, type Point } from "./types";
 
@@ -59,15 +59,16 @@ export function girth(soft: Soft, { x, y }: Point, most: number, least = 0): num
 }
 
 /** Climbs from a pixel to the thickest place of the ink around it, and takes the middle of that place. */
-export function summit(own: Inked, from: Point, most: number): Point & { depth: number } {
+/** The thickest place of the ink around a pixel, and how far it is from there to the next one without ink. `deep` is for whoever asks many times, and remembers. */
+export function summit(own: Inked, from: Point, most: number, deep = (x: number, y: number) => depthAt(own, x, y, most)): Point & { depth: number } {
   let [x, y] = [from.x, from.y];
-  let depth = depthAt(own, x, y, most);
+  let depth = deep(x, y);
   /** The thickest place among those up to so many pixels away. */
   const higher = (far: number) => {
     let next = { x, y, depth };
     for (let dy = -far; dy <= far; dy += 1) {
       for (let dx = -far; dx <= far; dx += 1) {
-        const other = depthAt(own, x + dx, y + dy, most);
+        const other = deep(x + dx, y + dy);
         if (other > next.depth) next = { x: x + dx, y: y + dy, depth: other };
       }
     }
@@ -86,7 +87,7 @@ export function summit(own: Inked, from: Point, most: number): Point & { depth: 
   const reach = Math.ceil(depth / 2);
   for (let dy = -reach; dy <= reach; dy += 1) {
     for (let dx = -reach; dx <= reach; dx += 1) {
-      const high = depthAt(own, x + dx, y + dy, most) - depth + 1;
+      const high = deep(x + dx, y + dy) - depth + 1;
       if (high <= 0) continue;
       weight += high;
       sumX += high * (x + dx + 0.5);
@@ -99,12 +100,15 @@ export function summit(own: Inked, from: Point, most: number): Point & { depth: 
 const heightOn = (path: Path, x: number): number => path.centres[Math.min(path.centres.length - 1, Math.max(0, Math.floor(x) - path.left))];
 
 /** All places in the area where the ink is thicker than the stroke of the line. */
-function thickPlaces(stroke: number, own: Inked, inked: Inked, soft: Soft, area: Area): Mark[] {
+function thickPlaces(stroke: number, own: Inked, inked: Inked, pale: Soft, area: Area): Mark[] {
   const most = Math.max(12, stroke * 6);
   const thick = Math.max(stroke * 0.64, stroke / 2 + 0.4);
   const marks: Mark[] = [];
   // In a large field of this colour every place is thick. There the search would take minutes and find nothing.
   let left = Math.max(60, 1.5e7 / most ** 3);
+  // In bars of this colour many ways lead over the same pixels.
+  const deep = measured(area, (x, y) => depthAt(own, x, y, most));
+  const soft = measured(area, pale);
   for (let x = area.left; x < area.right; x += 1) {
     for (let y = area.top; y < area.bottom; y += 1) {
       if (!inked(x, y)) continue;
@@ -119,7 +123,7 @@ function thickPlaces(stroke: number, own: Inked, inked: Inked, soft: Soft, area:
         if (marks.some((mark) => Math.hypot(mark.x - place.x, mark.y - place.y) <= mark.radius) || girth(soft, place, most, thick * 0.9) < thick * 0.9) continue;
         left -= 1;
         if (left < 0) return [];
-        const { depth: _, ...middle } = summit(own, { x, y: at }, most);
+        const { depth: _, ...middle } = summit(own, { x, y: at }, most, deep);
         const radius = girth(soft, middle, most);
         if (radius >= thick && radius < most && !marks.some((mark) => Math.hypot(mark.x - middle.x, mark.y - middle.y) <= mark.radius)) marks.push({ ...middle, radius });
       }

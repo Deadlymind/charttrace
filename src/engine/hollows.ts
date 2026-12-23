@@ -20,6 +20,20 @@ export function remembered(area: Area, ask: Inked): Inked {
   };
 }
 
+/** The same for what is measured at a pixel. */
+export function measured(area: Area, ask: (x: number, y: number) => number): (x: number, y: number) => number {
+  const rows: (Float64Array | undefined)[] = [];
+  const wide = area.right - area.left;
+  return (x, y) => {
+    if (!inArea(area, x, y)) return ask(x, y);
+    const [line, at] = [y - area.top, x - area.left];
+    const row = rows[line] ?? new Float64Array(wide).fill(Number.NaN);
+    rows[line] = row;
+    if (Number.isNaN(row[at])) row[at] = ask(x, y);
+    return row[at];
+  };
+}
+
 /** Whether a pixel holds some of an ink, down to a thin outline that never reaches its full colour, and little of any other. Where a thin line lies between two rows of pixels it looks paler than it is, so its ink may be darker elsewhere. The grid behind it does not count. */
 export function tinted({ data, width }: Pixels, ink: Rgb, paper: Rgb, grid: Grid, least: number): Inked {
   const [r, g, b] = [ink[0] - paper[0], ink[1] - paper[1], ink[2] - paper[2]];
