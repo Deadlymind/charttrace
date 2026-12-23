@@ -48,6 +48,7 @@ export function doubtText(doubt: Doubt, series: Series, { axes }: Work): string 
     jagged: t("This line has bends only a few pixels apart. Its tips may be a little off."),
     beyond: t("It is not known where this chart ends, and there is more of this colour beyond the pins. Compare the picture with the table."),
     beside: namesAlong(axes, series.lying ? "y" : "x") ? t("This series does not stand at the names on the axis. Check where the pins of that axis stand.") : t("The points of this series are evenly spaced, but not at round numbers of the axis. Check where its pins stand, and their values."),
+    steep: t("Some values lie where the line is very steep. Half a pixel to the side already changes them. Compare them with the picture."),
     short: t("Names on the axis: {names}. This line has a value at {points} of them. Compare its ends with the picture.", { names: namesAlong(axes, "x"), points: series.points.length }),
     upper: t("This area lies on top of another one. Its upper edge was read, which is the sum of both."),
     floating: areLengths(series, scalesOf(axes)) ? t("These bars do not start from one line. The values say how long each bar is, not where it ends.") : t("These bars do not start from one line. The values say where each bar ends, not how long it is."),

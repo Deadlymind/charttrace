@@ -9,11 +9,10 @@ const partsOfYear = [1 / 12, 1 / 6, 1 / 3];
 
 type Row = { start: number; step: number; count: number };
 
-/** The row that most of the places keep to, in pixels. Null when they are not evenly spaced, or when that could be a chance. */
-export function rowOf(places: readonly number[]): Row | null {
+/** The row that most of the places keep to, in pixels, each of them `near` its own. Null when they are not evenly spaced, or when that could be a chance. */
+export function rowOf(places: readonly number[], near = 1.2): Row | null {
   const sorted = [...places].sort((a, b) => a - b).filter((place, index, all) => !index || place - all[index - 1] > 3);
   if (sorted.length < 4) return null;
-  const near = 1.2;
   let best: (Row & { good: number }) | null = null;
   const gaps = new Map(sorted.slice(1).map((place, index) => [Math.round(place - sorted[index]), place - sorted[index]]));
   for (const gap of gaps.values()) {

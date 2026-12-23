@@ -291,8 +291,8 @@ function lawOf(labels: readonly Label[]): Law | null {
   return { ...chosen, fits: new Map([...chosen.fits].map(([order, guess]) => [order, { ...guess, text: guess.printed ?? guess.text }])) };
 }
 
-/** Reads one list of words as the scale of an axis, or as names under it. */
-function readList(words: readonly Word[], marks: readonly number[], side: Side, height: number, box: Area, { placeOf, leaning }: Strip): Omit<AxisLabels, "far"> | null {
+/** Reads one list of words as the scale of an axis, or as names under it. `few` are strokes on the axis that make no row. */
+function readList(words: readonly Word[], marks: readonly number[], few: readonly number[], side: Side, height: number, box: Area, { placeOf, leaning }: Strip): Omit<AxisLabels, "far"> | null {
   const [start, end] = side === "x" ? [box.left, box.right] : [box.top, box.bottom];
   const row = evenRow(words, placeOf, height * 1.15);
   if (!row) return null;
@@ -311,8 +311,9 @@ function readList(words: readonly Word[], marks: readonly number[], side: Side, 
   const spacing = marks.length > 2 ? median(marks.slice(1).map((place, index) => Math.abs(place - marks[index]))) : Number.POSITIVE_INFINITY;
   // A number belongs to the mark in front of it. Between two marks it names the space, and then its own middle counts.
   const reach = leaning ? near : Math.max(3, Math.min(spacing * 0.3, height * (side === "x" ? 1 : 0.7)));
+  const nearestOf = (places: readonly number[], at: number) => places.reduce((best, place) => (Math.abs(place - at) < Math.abs(best - at) ? place : best), Number.POSITIVE_INFINITY);
   const marked = steps.flatMap((one) => {
-    const nearest = marks.reduce((best, place) => (Math.abs(place - one.at) < Math.abs(best - one.at) ? place : best), Number.POSITIVE_INFINITY);
+    const nearest = nearestOf(marks, one.at);
     return Math.abs(nearest - one.at) <= reach ? [[one.order, nearest] as const] : [];
   });
   const inside = marks.filter((place) => place > row.start - near && place < row.start + row.step * (count - 1) + near).length;
@@ -343,8 +344,13 @@ function readList(words: readonly Word[], marks: readonly number[], side: Side, 
     const [first, last] = [orders[0], orders[orders.length - 1]];
     return result(first, last, law.fits.get(first)?.text ?? "", law.fits.get(last)?.text ?? "", { log: law.log, names: false, agree: orders.length });
   }
-  if (!between && !beyond && !(farOff(ends) <= near && count > 2)) return null;
   const figures = steps.filter((one) => one.word.guesses.length && one.word.guesses[0].cost < 0.3).length;
+  // Nothing can confirm a scale of two numbers. But the pins belong to them, and who reads what stands there can type it.
+  if (words.length === 2 && figures === 2) {
+    const [low, high] = steps.map(({ at }) => ((stroke) => (Math.abs(stroke - at) <= reach ? stroke : at))(nearestOf([...marks, ...few], at)));
+    return { from: "", to: "", at: turned ? [high, low] : [low, high], parts: 1, span: [low, high], log: false, names: false, agree: 0, words: 2 };
+  }
+  if (!between && !beyond && !(farOff(ends) <= near && count > 2)) return null;
   const names = figures < steps.length * 0.5 && (side === "x" || ((between || beyond) && !onMarks));
   if (!names && count < 3) return null;
   return result(0, count - 1, names ? "1" : "", names ? String(count) : "", { log: false, names, agree: 0 });
@@ -402,7 +408,7 @@ export function readLabels(page: Grey, axes: FoundAxes & { marked?: Area }, glyp
   const { box, tilt, marked = box } = axes;
   const outer = { left: Math.min(box.left, marked.left), top: Math.min(box.top, marked.top), right: Math.max(box.right, marked.right), bottom: Math.max(box.bottom, marked.bottom) };
   const size = Math.min(page.width, page.height);
-  const marks = axes.marks[side].map((mark) => straightened(mark, tilt)[side]).sort((a, b) => a - b);
+  const [marks, few] = [axes.marks, axes.few].map((all) => all[side].map((mark) => straightened(mark, tilt)[side]).sort((a, b) => a - b));
   // From the straight page back into the picture.
   const back = tilt ? (x: number, y: number) => straightened({ x, y }, -tilt) : null;
   const corners = [straightened({ x: 0, y: 0 }, tilt), straightened({ x: page.width, y: 0 }, tilt), straightened({ x: 0, y: page.height }, tilt), straightened({ x: page.width, y: page.height }, tilt)];
@@ -447,6 +453,8 @@ export function readLabels(page: Grey, axes: FoundAxes & { marked?: Area }, glyp
   }
   const besideBox = (place: number, room: number) => (side === "x" ? place > box.left - room && place < box.right + room : place > box.top - room && place < box.bottom + room);
   let spare: AxisLabels | null = null;
+  /** Two numbers. Only where nothing else is found. */
+  let pair: AxisLabels | null = null;
   /** Whether `spare` was found on a straight strip, as blots. */
   let blots = false;
   let straight = false;
@@ -466,14 +474,18 @@ export function readLabels(page: Grey, axes: FoundAxes & { marked?: Area }, glyp
     for (const words of [...lists, ...own]) {
       // What is left of a number can still fit in with others: of 1,250 and 2,500 at the edge of the picture 250 and 500 remain.
       const list = strip.leaning ? words : words.map((word) => (isCutOff(word, strip, found.height) ? { ...word, guesses: [] } : word));
-      const labels = readList(list, marks, side, found.height, box, { ...strip, leaning });
+      const labels = readList(list, marks, few, side, found.height, box, { ...strip, leaning });
       if (worth(labels) > worth(best)) best = labels;
     }
     if (!best) continue;
     const labels: AxisLabels = { ...best, far: strip.far };
+    if (labels.words === 2 && !labels.from) {
+      pair ??= labels;
+      continue;
+    }
     if ((!labels.names && labels.from) || straight || side === "y") return labels;
     // The middle of a leaning word is not where it belongs. Its end next to the axis is.
     if (!spare || (blots && strip.leaning && labels.parts === spare.parts)) [spare, blots] = [labels, !strip.leaning];
   }
-  return spare;
+  return spare ?? pair;
 }

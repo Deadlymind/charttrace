@@ -232,6 +232,59 @@ test("a mark that lies half behind another one is found by the part that can be 
   }
 });
 
+test("a point that is hidden with all that leads to it is a guess, and says so", () => {
+  const [under, over] = [[31, 31, 31, 39, 31, 44, 36, 28, 35, 26, 30, 34], [44, 55, 48, 40, 32, 44, 56, 47, 55, 50, 45, 36]].map((list) => list.map((value, index) => ({ x: 66 + index * 35, y: 234.5 - value * 3.1 })));
+  const pixels = sheet(520, 300);
+  for (const [line, colour] of [[under, blue], [over, orange]] as const) {
+    drawLine(pixels, line, 2, colour);
+    for (const { x, y } of line) {
+      drawBox(pixels, x - 5, y - 5, x + 5, y + 5, colour);
+      drawBox(pixels, x - 3.5, y - 3.5, x + 3.5, y + 3.5, white);
+    }
+  }
+  const path = follow(pixels, between(under, 8));
+  expect(path.doubts).toContain("hidden");
+  // Never beyond the points beside it, as it was when it fell to the top of the picture.
+  const [low, high] = [under[3].y - 3, under[4].y + 3];
+  const y = heightAt(path, under[4].x) ?? 0;
+  expect(y).toBeGreaterThan(Math.min(low, under[5].y));
+  expect(y).toBeLessThan(high);
+  // All the others are read as they are.
+  for (const [index, point] of under.entries()) if (index !== 4) expect(Math.abs((heightAt(path, point.x) ?? 0) - point.y)).toBeLessThan(1);
+});
+
+test("rings of another colour are found on the pixels as well as between them", () => {
+  const line = [15, 13, 26, 30, 35, 25, 24, 31, 19, 8, 6, 6].map((value, index) => ({ x: 71 + index * 45, y: 308.5 - value * 6.5 }));
+  const pixels = sheet(620, 350);
+  drawLine(pixels, line, 1.5, green);
+  // Two rings as a browser draws them: around the edge between two rows of pixels, and around the middle of one. The full colour is only seen in the first.
+  const shares: Record<string, number> = { ".": 0, a: 0.04, b: 0.165, c: 0.3, d: 1 / 3, e: 0.44, f: 0.5, g: 0.565, h: 2 / 3, i: 0.7, j: 0.84, X: 1 };
+  const rings = [
+    ["...dd...", ".cXhhXc.", ".X....X.", "dh....hd", "dh....hd", ".X....X.", ".cXhhXc.", "...dd..."],
+    [".afjjfa.", ".igbbgi.", "bj....jb", "ee....ee", "bj....jb", ".igbbgi.", ".afjjfa."],
+  ];
+  for (const { x, y } of line) {
+    const ring = rings[y % 1 ? 1 : 0];
+    const top = Math.ceil(y - 4);
+    drawBox(pixels, x - 2, top + 1, x + 2, top + ring.length - 1, white);
+    drawBox(pixels, x - 3, top + 2, x + 3, top + ring.length - 2, white);
+    ring.forEach((row, down) => {
+      [...row].forEach((share, across) => {
+        const at = ((top + down) * pixels.width + x - 4 + across) * 4;
+        [31, 78, 19].forEach((shade, channel) => {
+          pixels.data[at + channel] += (shade - pixels.data[at + channel]) * shares[share];
+        });
+      });
+    });
+  }
+  for (const at of [0, 2, 4, 7, 9]) {
+    const path = follow(pixels, between(line, at));
+    expect(path.marks).toHaveLength(12);
+    for (const [index, point] of (path.marks ?? []).entries()) expect(Math.hypot(point.x - line[index].x, point.y - line[index].y)).toBeLessThan(0.3);
+    expect(path.doubts).toBeUndefined();
+  }
+});
+
 test("a line that is lost behind another one right after a mark says so", () => {
   const values = [95, 72, 143, 81, 142, 87, 58, 85];
   const path = follow(twoLines([values, [104, 76, 143, 85, 138, 93, 55, 92]], 1.5), { x: 115, y: 216.5 });

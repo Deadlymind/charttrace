@@ -101,7 +101,8 @@ export function lidOn(pixels: Pixels, left: number, heights: readonly number[], 
   const ways = [0, 1, 2].map((channel) => [ink[channel] - paper[channel], shade[channel] - paper[channel]]);
   const times = ways.reduce((sum, [one, other]) => sum + one * other, 0) / ways.reduce((sum, [one]) => sum + one * one, 0);
   const akin = times > 1 && Math.hypot(...ways.map(([one, other]) => other - times * one)) < 0.15 * away + 10;
-  return { own, inked: like, akin, soft: (x, y) => (!inArea(area, x, y) ? 0 : own(x, y) ? 1 : part(x, y)) };
+  // A thin ring between the pixels is paler than one that falls right on them, so the search starts wherever a mark is, and not only at its full shade.
+  return { own, inked: own, akin, soft: (x, y) => (!inArea(area, x, y) ? 0 : own(x, y) ? 1 : part(x, y)) };
 }
 
 /** A path that ends in the middle of a mark at one of its sides. */

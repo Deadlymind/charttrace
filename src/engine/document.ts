@@ -262,7 +262,9 @@ function drawnStep(path: Path, scale: Scale): number | null {
   const ends = [pathStart(path), pathEnd(path)].map((x) => ({ x, y: heightAt(path, x) ?? 0 }));
   const own = path.marks?.length ? path.marks : [ends[0], ...path.bends, ends[1]];
   const long = Math.hypot(scale.along.x, scale.along.y);
-  const row = rowOf(own.map((point) => scale.part(point) * long));
+  // The corners of a thick line are less exact, and its round ends go beyond its last points.
+  const near = Math.max(1.2, path.thickness * 0.35);
+  const row = rowOf(own.map((point) => scale.part(point) * long), near);
   const pixel = Math.abs(scale.worth(0.5));
   const off = (value: number, step: number) => Math.abs(value - Math.round(value / step) * step) / pixel;
   /** The largest round step not above another one. */
@@ -272,7 +274,7 @@ function drawnStep(path: Path, scale: Scale): number | null {
   };
   const each = row ? row.step * pixel : 0;
   const steps = [
-    row && roundBelow(each, (one) => off(each, one) * (row.count - 1) <= 4 && [0, row.count - 1].every((order) => off(scale.valueOf((row.start + order * row.step) / long), one) <= 2.5)),
+    row && roundBelow(each, (one) => off(each, one) * (row.count - 1) <= 3 * near && [0, row.count - 1].every((order) => off(scale.valueOf((row.start + order * row.step) / long), one) <= 2 * near)),
     !path.marks?.length && scale.every && roundBelow(scale.every, (one) => off(scale.every ?? 0, one) < 0.1),
   ];
   const step = steps.find((one) => {

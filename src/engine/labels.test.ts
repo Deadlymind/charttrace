@@ -152,6 +152,24 @@ test("the pins stand where a number is printed, not at the edge of the box", () 
   expect([axes?.tilted, axes?.logs]).toEqual([false, [false, false]]);
 });
 
+test("two numbers are too few to be sure of a scale, but the pins stand at them", () => {
+  for (const [tick, foot, head] of [[5, 330, 181], [0, 330, 181]]) {
+    const pixels = chart(["0", "2", "4", "6", "8"], []);
+    for (const [left, top, right, bottom] of [[100, 40, 820, 41], [100, 439, 820, 440], [100, 40, 101, 440], [819, 40, 820, 440]]) drawBox(pixels, left, top, right, bottom, [30, 30, 34]);
+    for (const [at, text] of [[foot, "15"], [head, "20"]] as const) {
+      if (tick) drawBox(pixels, 100, at, 100 + tick, at + 1, [30, 30, 34]);
+      write(pixels, text, 60, Math.round(at + 0.5 - 2.5 * unit));
+    }
+    const axes = suggestAxes(pixels, glyphs);
+    // What they say is left to the visitor.
+    expect(axes?.values).toEqual(["0", "8", "", ""]);
+    // Where a mark is drawn, it is exact. Otherwise the middle of the number has to do.
+    const limit = tick ? 0.05 : 1;
+    expect(Math.abs((axes?.pins[2]?.y ?? 0) - foot - 0.5)).toBeLessThan(limit);
+    expect(Math.abs((axes?.pins[3]?.y ?? 0) - head - 0.5)).toBeLessThan(limit);
+  }
+});
+
 test("a rounded number may stand for a third, but not for its neighbour", () => {
   const guess = (text: string) => ({ text, value: Number(text), room: text.includes(".") ? 0.05 : 0.5, cost: 0.1 });
   const labels = (texts: string[]) => texts.map((text, order) => ({ order, guesses: [guess(text)] }));

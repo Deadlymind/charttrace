@@ -15,6 +15,8 @@ export type FoundAxes = {
   pins: [Point, Point, Point, Point];
   /** Where marks or grid lines meet the axes, as places in the picture. */
   marks: { x: Point[]; y: Point[] };
+  /** Strokes on an axis that has too few of them to make a row. */
+  few: { x: Point[]; y: Point[] };
   /** How far the page is turned, in degrees clockwise. */
   tilt: number;
   /** The frame on the page before it was turned: see `straightened`. */
@@ -584,16 +586,17 @@ export function findAxes(pixels: Pixels): FoundAxes | null {
     const marksOf = (view: View, axis: Line, slope: number, faint: number, grid: Line[], lean: number, outside: 1 | -1) => {
       // Where the grid lines cross this axis.
       const lines = grid.map((line) => line.at + (axis.at - view.breadth / 2) * lean).sort((a, b) => a - b);
-      const ticks = regular(tickMarks(view, axis, slope, faint, outside));
-      const inside = ticks.length ? [] : regular(tickMarks(view, axis, slope, faint, outside > 0 ? -1 : 1));
-      const marks = ticks.length ? ticks : inside;
+      const out = tickMarks(view, axis, slope, faint, outside);
+      const ticks = regular(out);
+      const within = ticks.length ? [] : tickMarks(view, axis, slope, faint, outside > 0 ? -1 : 1);
+      const marks = ticks.length ? ticks : regular(within);
       // Grid lines are certain, ticks may be more in number.
-      if (lines.length >= 3 && lines.length >= marks.length * 0.6) return { places: lines, sure: true };
-      return marks.length ? { places: marks, sure: true } : { places: lines.length >= 2 ? lines : [axis.from, axis.to], sure: false };
+      if (lines.length >= 3 && lines.length >= marks.length * 0.6) return { places: lines, few: [], sure: true };
+      return marks.length ? { places: marks, few: [], sure: true } : { places: lines.length >= 2 ? lines : [axis.from, axis.to], few: [...out, ...within], sure: false };
     };
     const x = marksOf(lying, candidate.x, across.slope, across.faint, candidate.columns, down.slope, 1);
     const y = marksOf(standing, candidate.y, down.slope, down.faint, candidate.rows, across.slope, -1);
-    return { ...candidate, marks: { x: x.places, y: y.places }, score: candidate.score + (x.sure ? 4 : 0) + (y.sure ? 4 : 0) };
+    return { ...candidate, marks: { x: x.places, y: y.places }, few: { x: x.few, y: y.few }, score: candidate.score + (x.sure ? 4 : 0) + (y.sure ? 4 : 0) };
   });
   measured.sort((a, b) => b.score - a.score);
   let found = measured[0];
@@ -631,7 +634,7 @@ export function findAxes(pixels: Pixels): FoundAxes | null {
     const ticks = regular(tickMarks(view, axis, slope, faint, flat ? 1 : -1));
     const marks = ticks.length ? ticks : [axis.from, axis.to];
     const own = single ? [box.from, box.to] : crossings;
-    found = flat ? { x: axis, y: { ...box, at: from }, rows: group, columns: [], score: 0, marks: { x: marks, y: own } } : { x: { ...box, at: to }, y: axis, rows: [], columns: group, score: 0, marks: { x: own, y: marks } };
+    found = flat ? { x: axis, y: { ...box, at: from }, rows: group, columns: [], score: 0, marks: { x: marks, y: own }, few: { x: [], y: [] } } : { x: { ...box, at: to }, y: axis, rows: [], columns: group, score: 0, marks: { x: own, y: marks }, few: { x: [], y: [] } };
   }
   const slopeX = across.slope;
   const slopeY = down.lines.length ? down.slope : -slopeX;
@@ -650,5 +653,5 @@ export function findAxes(pixels: Pixels): FoundAxes | null {
   const frame = { left: Math.floor(outer.left), top: Math.floor(outer.top), right: Math.ceil(outer.right), bottom: Math.ceil(outer.bottom) };
   if (frame.right - frame.left < 20 || frame.bottom - frame.top < 20) return null;
   const tilt = (Math.atan(rows.length ? slopeX : -slopeY) * 180) / Math.PI;
-  return { frame, pins: [marks.x[0], marks.x[marks.x.length - 1], marks.y[0], marks.y[marks.y.length - 1]], marks, tilt, box: around(box.map((point) => straightened(point, tilt))), guessed };
+  return { frame, pins: [marks.x[0], marks.x[marks.x.length - 1], marks.y[0], marks.y[marks.y.length - 1]], marks, few: { x: found.few.x.map(onX), y: found.few.y.map(onY) }, tilt, box: around(box.map((point) => straightened(point, tilt))), guessed };
 }

@@ -5,7 +5,7 @@ import type { DotsDoubt } from "./dots";
 import { standsBeside } from "./evenly";
 import { type LineDoubt, pathEnd, pathStart } from "./path";
 import { type Axes, foundAt, readValue, scaleOf, unclearIn } from "./scale";
-import { median, type Point } from "./types";
+import { clamp, median, type Point } from "./types";
 
 /**
  * `beyond`: more of the same colour lies outside of the pins, and it is not
@@ -15,9 +15,10 @@ import { median, type Point } from "./types";
  * than names. `gap`: a place in the row without a bar. `ground`: bars that start
  * neither at zero nor at the axis. `short`: a line that has no value at some of
  * the names. `beside`: the points are evenly spaced, but not at the numbers or
- * names of the axis. `number`: a value of the axes can be read in two ways.
+ * names of the axis. `steep`: a value was taken where the line rises or falls
+ * almost upright. `number`: a value of the axes can be read in two ways.
  */
-export type Doubt = LineDoubt | DotsDoubt | "beyond" | "beside" | "upper" | "floating" | "count" | "gap" | "ground" | "short" | "number";
+export type Doubt = LineDoubt | DotsDoubt | "beyond" | "beside" | "steep" | "upper" | "floating" | "count" | "gap" | "ground" | "short" | "number";
 
 /** How many words stand along an axis, or 0 when it has numbers. */
 export function namesAlong(axes: Axes, side: "x" | "y"): number {
@@ -80,6 +81,14 @@ function barDoubts(series: Series, axes: Axes): Doubt[] {
   return doubts;
 }
 
+/** Whether a value stands on a stroke that rises or falls by more than six pixels in one. Half a pixel to the side then makes three upwards. In a corner the height itself was measured. */
+function isSteep({ path, points }: Series): boolean {
+  if (!path || path.steps) return false;
+  const { left, centres, bends } = path;
+  const heightOn = (column: number) => centres[clamp(column - left, 0, centres.length - 1)];
+  return points.some(({ x }) => Math.abs(heightOn(Math.floor(x) + 2) - heightOn(Math.floor(x) - 2)) > 24 && bends.every((bend) => Math.abs(bend.x - x) >= 2));
+}
+
 /** What can be doubted about a series by itself. */
 function ownDoubts(series: Series, axes: Axes): Doubt[] {
   const beyond: Doubt[] = series.beyond ? ["beyond"] : [];
@@ -91,7 +100,7 @@ function ownDoubts(series: Series, axes: Axes): Doubt[] {
   const { field, doubts = [] } = series.path;
   const names = namesAlong(axes, "x");
   const short = names > 0 && series.spacing.by === "units" && !series.edited && series.points.length !== names;
-  return [...beyond, ...(field === "stacked" ? (["upper"] as const) : []), ...(short ? (["short"] as const) : []), ...doubts, ...beside];
+  return [...beyond, ...(field === "stacked" ? (["upper"] as const) : []), ...(short ? (["short"] as const) : []), ...doubts, ...beside, ...(isSteep(series) ? (["steep"] as const) : [])];
 }
 
 /** All doubts about a series that nobody has settled yet. */

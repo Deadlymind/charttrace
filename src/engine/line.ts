@@ -691,7 +691,7 @@ function trace(pixels: Pixels, start: Probe, area: Area, allowed: number, tint: 
   /** Whether a pixel and all beside it have the same shade. The soft edge of a stroke is never as wide. */
   const even = (x: number, y: number) => [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dy]) => within(x + dx, y + dy) && difference(colourAt(pixels, x, y), colourAt(pixels, x + dx, y + dy)) < 16);
   /** Marks of another colour than the line, which cover it. */
-  const lid = (marked.sure ?? 0) > 0.6 ? null : lidOn(pixels, edge, centres, stroke, area, { ink, paper }, (x, y) => strength(x, y) >= visible && !inked(x, y) && (unlike(x, y) || strength(x, y) > 1.25 || even(x, y)));
+  const lid = (marked.sure ?? 0) > 0.6 ? null : lidOn(pixels, edge, centres, stroke, area, { ink, paper }, (x, y) => strength(x, y) >= visible && (strength(x, y) > 1.25 || (!inked(x, y) && (unlike(x, y) || even(x, y)))));
   const covering = lid && overMarks(plain, stroke, { x: column, y: origin }, area, pens, { ...lid, fits: (marks) => leadThrough(edge, centres, marks) });
   // The soft edge of a dark mark can look like a ring in the colour of the line.
   const underLids = covering?.marks && covering.marks.length > (marked.marks?.length ?? 0) ? covering.marks : [];

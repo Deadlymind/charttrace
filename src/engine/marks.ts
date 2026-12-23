@@ -327,8 +327,13 @@ function heightsAt(xs: readonly number[], places: readonly Point[], marks: Reado
     right[at] += (1 - t) * y;
     right[at + 1] += t * y;
   }
-  // Three bands of equations, solved from top to bottom and back. A little pull towards the neighbours keeps places without any ink in the row.
-  for (let index = 0; index < n; index += 1) middle[index] += 1e-6;
+  // A little pull towards the neighbours keeps places without any ink in the row.
+  for (let index = 1; index < n; index += 1) {
+    middle[index - 1] += 1e-6;
+    middle[index] += 1e-6;
+    low[index] -= 1e-6;
+  }
+  // Three bands of equations, solved from top to bottom and back.
   const [upper, height] = [new Float64Array(n), new Float64Array(n)];
   for (let index = 0; index < n; index += 1) {
     const under = index ? low[index] : 0;
@@ -446,7 +451,6 @@ function evenLine(path: Path, marks: readonly Mark[], all: readonly Mark[], shif
   const placed = new Map([...known].flatMap(([index, y]): [number, number][] => (Math.abs(heights[index] - y - own) > 0.9 ? [] : [[index, y + own]])).concat([...met]));
   const covered = xs.map((x, index) => shareOver({ x, y: heights[index] - own, radius }, over) > 0.1);
   const open = marks.filter((mark) => ((index) => !covered[index] && placed.has(index))(Math.round((mark.x - start) / step) - first));
-  let lost = 0;
   if (open.length > 1 && covered.includes(true)) {
     const shape = shapeOf(open, ink);
     covered.forEach((one, index) => {
@@ -459,19 +463,19 @@ function evenLine(path: Path, marks: readonly Mark[], all: readonly Mark[], shif
         }),
       );
       if (y !== null) placed.set(index, y + own);
-      else {
-        placed.delete(index);
-        // Then only the strokes can tell. Where the column is known, one that can be seen close to it will do.
-        const leads = (way: 1 | -1) => places.map((place) => (place.x - xs[index]) * way).filter((far) => far > 0 && far < Math.min(step, radius + 18)).length > 7;
-        if (!leads(-1) && !leads(1)) lost += 1;
-      }
+      else placed.delete(index);
     });
   }
   let kept = places;
+  /** Points without a mark that no stroke leads to either. Where the column is known, one that can be seen close to it will do. */
+  const lost = () => {
+    const leads = (x: number, way: 1 | -1) => kept.filter((place) => (place.x - x) * way > 0 && (place.x - x) * way < Math.min(step, radius + 18)).length > 7;
+    return xs.filter((x, index) => !placed.has(index) && !leads(x, -1) && !leads(x, 1)).length;
+  };
   for (let round = 0; round < 3; round += 1) {
     heights = heightsAt(xs, kept, placed, (index) => (met.has(index) ? 40 : 1));
     const rests = places.map((place) => off(heights, place));
-    if (round === 2) return median(rests) < 0.4 && rests.filter((rest) => rest < 1.2).length > places.length * 0.8 ? { points: xs.map((x, index) => ({ x, y: met.get(index) ?? heights[index] })), lost, sure: placed.size / xs.length } : null;
+    if (round === 2) return median(rests) < 0.4 && rests.filter((rest) => rest < 1.2).length > places.length * 0.8 ? { points: xs.map((x, index) => ({ x, y: met.get(index) ?? heights[index] })), lost: lost(), sure: placed.size / xs.length } : null;
     const limit = Math.max(0.6, 3 * median(rests));
     kept = places.filter((_, index) => rests[index] <= limit);
   }

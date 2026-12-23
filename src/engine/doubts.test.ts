@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { barPoints, newSeries, readingsOf, scalesOf, type Series } from "./document";
+import { barPoints, newSeries, readingsOf, samplePath, scalesOf, type Series } from "./document";
 import { doubtsOf, settled } from "./doubts";
 import { findBars } from "./bars";
 import { difference, probe } from "./colour";
@@ -202,6 +202,19 @@ test("evenly spaced points that stand beside the numbers of the axis say that a 
   // Corners that are not evenly spaced say nothing.
   const wild = followed([80, 131, 217, 260, 388, 431, 570].map((x, index) => ({ x, y: 300 - values[index] })));
   expect(doubtsOf(wild, moved(numbers, 12))).toEqual([]);
+});
+
+test("values on a stroke that is almost upright are said to be uncertain, those in its corners are not", () => {
+  const pixels = sheet(640, 340);
+  const line = [20, 30, 25, 230, 30, 40, 35, 45].map((value, index) => ({ x: 80 + index * 30, y: 300 - value }));
+  drawLine(pixels, line, 2, blue);
+  const own = { ...newSeries("line"), path: follow(pixels, between(line, 0)), seed: between(line, 0) };
+  const numbers: Axes = { ...axes, pins: [{ x: 80, y: 300 }, { x: 290, y: 300 }, axes.pins[2], axes.pins[3]], values: ["0", "7", "0", "200"], parts: [7, 4], names: undefined };
+  const read = (step: number): Series => ({ ...own, points: samplePath(own.path, { by: "units", step }, scalesOf(numbers).x, 0) });
+  expect(read(1).points).toHaveLength(8);
+  expect(doubtsOf(read(1), numbers)).toEqual([]);
+  expect(read(0.5).points).toHaveLength(15);
+  expect(doubtsOf(read(0.5), numbers)).toEqual(["steep"]);
 });
 
 test("bars are called by what stands below the middle of their group, or they are doubted", () => {

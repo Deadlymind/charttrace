@@ -109,17 +109,17 @@ test("points on round values of X, whatever the pixels are", () => {
 test("a line that was drawn from year to year gives one point for each year", () => {
   const counted = [14, 20, 27, 33, 41, 46, 55, 62, 40, 48, 30];
   const line = counted.map((value, index) => ({ x: 50 + index * 40, y: 250 - value * 2 }));
-  const read = (points: readonly Point[], marks: readonly Point[] = [], parts = 0) => {
+  const read = (points: readonly Point[], marks: readonly Point[] = [], parts = 0, width = 2.5) => {
     const pixels = sheet(500, 300);
-    drawLine(pixels, points, 2.5, [20, 60, 160]);
+    drawLine(pixels, points, width, [20, 60, 160]);
     for (const { x, y } of marks) drawDot(pixels, x, y, 4.5, [20, 60, 160]);
     const path = followLine(pixels, { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 }, { area: wholeArea(pixels) });
     const scales = scalesOf({ ...axes, parts: [parts, 0] });
     if (!path || !scales.x.ok) throw Error("no line");
     return readingsOf({ ...newSeries(), points: samplePath(path, { by: "units", step: 0 }, scales.x, 200) }, scales, "auto");
   };
-  for (const marks of [[], line]) {
-    const table = read(line, marks);
+  for (const [marks, width] of [[[], 2.5], [line, 2.5], [[], 7]] as const) {
+    const table = read(line, marks, 0, width);
     expect(table.map(({ x }) => x)).toEqual(counted.map((_, index) => 1900 + index * 2));
     table.forEach(({ y }, index) => {
       expect(Math.abs((y ?? 0) - counted[index])).toBeLessThan(0.4);
