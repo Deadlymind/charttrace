@@ -38,6 +38,12 @@ export type Path = {
 export const pathStart = (path: Path): number => path.left;
 export const pathEnd = (path: Path): number => path.left + path.centres.length;
 
+/**
+ * How far beyond the part that can be seen a line is still read. Its end may be
+ * cut askew or lie behind another line, and a dashed one can end in a gap.
+ */
+export const reachOf = (path: Path): number => Math.max(path.gap ?? 0, path.thickness * 1.25 + 1.5);
+
 /** The height of the line at any horizontal position, between columns too. Null beyond its ends. */
 export function heightAt(path: Path, x: number): number | null {
   const { centres } = path;
@@ -45,11 +51,16 @@ export function heightAt(path: Path, x: number): number | null {
   const last = centres.length - 1;
   // A line often stops a pixel short of the axis it starts from. It goes on in the direction it had.
   const over = at < 0 ? -at : at - last;
-  if (!(over <= Math.max(1.5, path.gap ?? 0) + 0.5)) return null;
+  if (!(over <= reachOf(path) + 0.5)) return null;
   const inner = Math.min(2, last);
   // Right at a step the level after it counts, also where the axis is a little off.
   const step = path.steps?.find((one) => Math.abs(one - x) < 1.6);
   if (step !== undefined) return centres[clamp(Math.floor(step - path.left + 0.5), 0, last)];
+  if (over > 2 && last >= 8) {
+    // Further out the direction of more than two columns counts, as far as they are one straight stroke.
+    const stroke = at < 0 ? straight(centres, 0, 8) : straight(centres, last - 8, last);
+    if (stroke.rest < 0.4) return stroke.at(at);
+  }
   if (over > 0) return at < 0 ? centres[0] + ((centres[0] - centres[inner]) / (inner || 1)) * over : centres[last] + ((centres[last] - centres[last - inner]) / (inner || 1)) * over;
   const low = Math.min(Math.floor(at), Math.max(0, last - 1));
   const high = Math.min(last, low + 1);

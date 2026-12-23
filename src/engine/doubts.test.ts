@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { barPoints, newSeries, type Series } from "./document";
-import { doubtsOf } from "./doubts";
+import { barPoints, newSeries, readingsOf, scalesOf, type Series } from "./document";
+import { doubtsOf, settled } from "./doubts";
 import { findBars } from "./bars";
 import { difference, probe } from "./colour";
 import { findDots } from "./dots";
@@ -83,11 +83,12 @@ test("a finger may reach a part of a pixel further", () => {
   expect(ink && difference(ink, blue)).toBeLessThan(5);
 });
 
-/** Three series side by side. A value of 0 leaves no ink. */
+/** Up to three series side by side, with the names below the middle of each group. A value of 0 leaves no ink. */
 const columns = (lists: readonly (readonly number[])[], colours: readonly Rgb[]): Pixels => {
   const pixels = sheet(640, 340);
   drawBox(pixels, 45, 299.5, 605, 300.5, axisLine);
-  lists.forEach((list, series) => list.forEach((value, index) => value && drawBox(pixels, 60 + index * 70 + series * 14, 300 - value, 60 + index * 70 + series * 14 + 12, 300, colours[series])));
+  const first = 81 - lists.length * 7;
+  lists.forEach((list, series) => list.forEach((value, index) => value && drawBox(pixels, first + index * 70 + series * 14, 300 - value, first + index * 70 + series * 14 + 12, 300, colours[series])));
   return pixels;
 };
 const barsAt = (pixels: Pixels, seed: Point): Series => {
@@ -121,24 +122,29 @@ test("a grid line behind the soft edge of a bar does not let another colour in",
 });
 
 test("a missing bar, bars that stand on nothing, and bars from the top are said to be uncertain", () => {
-  const zero = barsAt(columns([values.map((value, index) => (index === 3 ? 0 : value))], [blue]), { x: 66, y: 290 });
+  const zero = barsAt(columns([values.map((value, index) => (index === 3 ? 0 : value))], [blue]), { x: 80, y: 290 });
   expect(doubtsOf(zero, axes)).toEqual(["count"]);
   const { names: _, ...numbers } = axes;
   expect(doubtsOf(zero, numbers)).toEqual(["gap"]);
   expect(doubtsOf({ ...zero, checked: true }, axes)).toEqual([]);
+  // What was compared with the picture is settled. A pin that is moved afterwards is another matter.
+  const looked = settled(zero, axes);
+  expect(doubtsOf(looked, axes)).toEqual([]);
+  const [first, , ...others] = axes.pins;
+  expect(doubtsOf(looked, { ...axes, pins: [first, { x: 535, y: 300 }, ...others] as unknown as Axes["pins"] })).toEqual(["beside"]);
 
   // What counts may be how long they are, or where they end. Only the visitor knows.
   const pixels = sheet(640, 340);
-  values.forEach((value, index) => drawBox(pixels, 60 + index * 70, 300 - value - 40 - index, 72 + index * 70, 300 - value, orange));
-  const free = barsAt(pixels, { x: 66, y: 255 });
+  values.forEach((value, index) => drawBox(pixels, 74 + index * 70, 300 - value - 40 - index, 86 + index * 70, 300 - value, orange));
+  const free = barsAt(pixels, { x: 80, y: 255 });
   expect(free.points).toHaveLength(8);
   expect(doubtsOf(free, axes)).toEqual(["floating"]);
   expect(doubtsOf({ ...free, measure: "end" }, axes)).toEqual([]);
 
   // The last part of columns that all reach 100 % has its foot at the top.
   const full = sheet(640, 340);
-  values.forEach((value, index) => drawBox(full, 60 + index * 70, 60, 72 + index * 70, 300 - value, green));
-  expect(doubtsOf(barsAt(full, { x: 66, y: 100 }), axes)).toEqual(["ground"]);
+  values.forEach((value, index) => drawBox(full, 74 + index * 70, 60, 86 + index * 70, 300 - value, green));
+  expect(doubtsOf(barsAt(full, { x: 80, y: 100 }), axes)).toEqual(["ground"]);
 });
 
 test("a line that disappears behind another one, or stops too early, is said to be uncertain", () => {
@@ -180,17 +186,12 @@ test("evenly spaced points that stand beside the numbers of the axis say that a 
     drawLine(pixels, list, 2, blue);
     return { ...newSeries("line"), path: follow(pixels, between(list, 0)), points: [...list] };
   };
-  const bars = barsAt(columns([values], [blue]), { x: 66, y: 290 });
-  const middles = bars.points.map(({ x }) => x);
-  const barAxes = (scales: Axes, off = 0): Axes => ({ ...scales, pins: [{ x: middles[0], y: 300 }, { x: middles[7] + off, y: 300 }, scales.pins[2], scales.pins[3]] });
   const line = followed(places(values));
   const moved = (scales: Axes, off: number): Axes => ({ ...scales, pins: [scales.pins[0], { x: 570 + off, y: 300 }, scales.pins[2], scales.pins[3]] });
   for (const scales of [axes, numbers]) {
     expect(doubtsOf(line, scales)).toEqual([]);
     expect(doubtsOf(line, moved(scales, 1.5))).toEqual([]);
     expect(doubtsOf(line, moved(scales, 12))).toEqual(["beside"]);
-    expect(doubtsOf(bars, barAxes(scales))).toEqual([]);
-    expect(doubtsOf(bars, barAxes(scales, 12))).toEqual(["beside"]);
   }
   // The years are right with one value, and not with another one that was mistyped.
   const years = (last: string): Axes => ({ ...numbers, values: ["2010", last, "0", "200"] });
@@ -201,6 +202,39 @@ test("evenly spaced points that stand beside the numbers of the axis say that a 
   // Corners that are not evenly spaced say nothing.
   const wild = followed([80, 131, 217, 260, 388, 431, 570].map((x, index) => ({ x, y: 300 - values[index] })));
   expect(doubtsOf(wild, moved(numbers, 12))).toEqual([]);
+});
+
+test("bars are called by what stands below the middle of their group, or they are doubted", () => {
+  const { names: _, ...numbers } = axes;
+  const lists = [values, [...values].reverse(), values.map((value) => value + 15)];
+  const colours = [blue, orange, grey];
+  const called = (series: Series, scales: Axes) => readingsOf(series, scalesOf(scales), "auto").map(({ label }) => label);
+  const eight = ["1", "2", "3", "4", "5", "6", "7", "8"];
+  for (const count of [1, 2, 3]) {
+    const pixels = columns(lists.slice(0, count), colours);
+    for (let one = 0; one < count; one += 1) {
+      const bars = barsAt(pixels, { x: 87 - count * 7 + 5 * 70 + one * 14, y: 290 });
+      expect(bars.aside).toBeCloseTo((count - 1) * 7 - one * 14, 0);
+      for (const scales of [axes, numbers]) {
+        const typed = (...ends: string[]): Axes => ({ ...scales, values: [...ends, "0", "200"] as unknown as Axes["values"] });
+        expect(called(bars, scales)).toEqual(eight);
+        expect(doubtsOf(bars, scales)).toEqual([]);
+        // One name too few on the way, and pins that do not stand at the names.
+        expect(doubtsOf(bars, typed("1", "7"))).toEqual(["beside"]);
+        const [, , low, high] = scales.pins;
+        expect(doubtsOf(bars, { ...scales, pins: [{ x: 45, y: 300 }, { x: 535, y: 300 }, low, high] })).toEqual(["beside"]);
+        // Years may well be counted from 0 on, or in fives. Names begin with the first one.
+        expect(doubtsOf(bars, typed("0", "7"))).toEqual(scales === axes ? ["beside"] : []);
+        expect(called(bars, { ...typed("1980", "2015") })).toEqual(["1980", "1985", "1990", "1995", "2000", "2005", "2010", "2015"]);
+      }
+    }
+  }
+  // Shoulder to shoulder, as the bars of a histogram, they may begin anywhere.
+  const histogram = sheet(640, 340);
+  [10, 45, 90, 140, 170, 130, 80, 50, 20, 5].forEach((value, index) => drawBox(histogram, 60 + index * 48, 300 - value, 108 + index * 48, 300, blue));
+  const steps = barsAt(histogram, { x: 280, y: 280 });
+  expect(steps.points).toHaveLength(10);
+  expect(steps.aside).toBeUndefined();
 });
 
 test("the dot in the key is left out, and dots that hide each other are said to be uncertain", () => {

@@ -1,5 +1,6 @@
 // Finds the bars of one colour and measures where each one ends.
 import { colourAt, commonColour, cover, difference, matcher, pageAround } from "./colour";
+import { asideOf } from "./groups";
 import { groundsOf, panelOf } from "./panel";
 import { containsPixel, fillOf, heightOf, type Region, regionsIn, widthOf } from "./regions";
 import { type Crossing, widened } from "./room";
@@ -21,6 +22,8 @@ export type Bars = {
   base: number | null;
   /** Most of them stand on other bars, or hang from them, as in stacked columns. */
   resting: boolean;
+  /** How far the middle of its group lies from each bar, in pixels: several bars for one name stand side by side. Left out when that cannot be seen. */
+  aside?: number;
   /** How many pixels the ends need to go from ink to paper. 1 is as sharp as it gets. */
   softness: number;
   look: { ink: Rgb; paper: Rgb; tolerance: number };
@@ -82,6 +85,28 @@ function lanesOf(region: Region, upright: boolean): { low: number; near: number[
     }
   }
   return { low, near, far };
+}
+
+/**
+ * Whether a piece is a bar on a page that is a little askew: each row of it is
+ * as long as the next one and lies only a little further on. Such a bar, when it
+ * is tall and slim, fills less than half of the box around it.
+ */
+function leans(region: Region, upright: boolean): boolean {
+  if (!region.runs.length) return false;
+  const { near, far } = lanesOf(region, !upright);
+  const thick = median(near.map((from, lane) => far[lane] - from));
+  const [length, room] = upright ? [heightOf(region), widthOf(region)] : [widthOf(region), heightOf(region)];
+  return room - thick > 1 && room - thick <= length * 0.07 && region.size > 0.85 * thick * length;
+}
+
+/** The box around a leaning bar close to one of its ends, over its whole length. */
+function tipOf(bar: Region, upright: boolean, way: 1 | -1): Area {
+  const { near, far } = lanesOf(bar, !upright);
+  const lanes = [1, 2, 3, 4, 5].map((step) => (way < 0 ? step : near.length - 1 - step)).filter((lane) => near[lane] < far[lane]);
+  if (lanes.length < 3) return bar;
+  const [from, to] = [median(lanes.map((lane) => near[lane])), median(lanes.map((lane) => far[lane]))];
+  return upright ? { left: from, right: to, top: bar.top, bottom: bar.bottom } : { left: bar.left, right: bar.right, top: from, bottom: to };
 }
 
 /** The part of a region that lies in some of its lanes. */
@@ -157,12 +182,17 @@ function stairs(region: Region, upright: boolean): Region[] {
   cuts.push(count);
   const wide = cuts.slice(1).map((cut, index) => cut - cuts[index]);
   const unit = Math.min(...wide.filter((one) => one >= 3));
-  // Stairs have flat steps. A slope is not a histogram.
+  // Stairs have flat steps. A slope is not a histogram, even where its edge rises by two pixels now and then.
+  const rises = profile.filter((height, i) => i > 0 && !cuts.includes(i) && Math.abs(height - profile[i - 1]) > 0.6).length;
+  if (rises > cuts.length) return [region];
   if (cuts.length < 3 || !Number.isFinite(unit) || wide.some((one) => one < 3) || wide.some((one) => Math.abs(one / unit - Math.round(one / unit)) * unit > Math.max(2, unit * 0.2))) return [region];
+  const counts = wide.map((one) => Math.max(1, Math.round(one / unit)));
+  // Hardly any neighbours are equally high in a long row. A strip that another bar covers does not make a flight of stairs of the rest.
+  if (counts.reduce((sum, count) => sum + count, 0) > 3 * counts.length) return [region];
   const steps: Region[] = [];
   cuts.slice(1).forEach((cut, index) => {
     const from = cuts[index];
-    const times = Math.max(1, Math.round((cut - from) / unit));
+    const times = counts[index];
     for (let one = 0; one < times; one += 1) {
       const [a, b] = [Math.round(from + ((cut - from) * one) / times), Math.round(from + ((cut - from) * (one + 1)) / times)];
       const middle = (a + b) >> 1;
@@ -206,28 +236,47 @@ function ringAt(away: (step: number) => number, tolerance: number): number | nul
 /**
  * The exact end of a bar, between pixels, and how soft it is. `from` is a pixel
  * inside the bar, `way` leads out of it. A thin outline around the bar belongs
- * to it: the value is then in the middle of the outline.
+ * to it: the value is then in the middle of the outline. `hollow` bars have the
+ * colour of the paper.
  */
-function endOf(pixels: Pixels, bar: Area, upright: boolean, way: 1 | -1, look: Look, area: Area): { at: number; soft: number } {
+function endOf(pixels: Pixels, bar: Area, upright: boolean, way: 1 | -1, look: Look, area: Area, hollow: boolean): { at: number; soft: number } {
   const [low, high] = upright ? [bar.left, bar.right] : [bar.top, bar.bottom];
   const inset = Math.floor((high - low) * 0.2);
   const lanes: { at: number; outline: number; soft: number }[] = [];
   const last = upright ? (way < 0 ? bar.top : bar.bottom - 1) : way < 0 ? bar.left : bar.right - 1;
   const length = upright ? heightOf(bar) : widthOf(bar);
   const look2 = Math.min(3, length - 1);
+  const pixelIn = (lane: number, at: number): Rgb | null => {
+    const [x, y] = upright ? [lane, at] : [at, lane];
+    return inArea(area, x, y) ? colourAt(pixels, x, y) : null;
+  };
+  /** What the bar stands in front of, as seen beside it at the same height: the paper, or a line of the grid that touches its end. */
+  const behind = Array.from({ length: 8 }, (_, step) => {
+    const [one, other] = [pixelIn(low - 3, last + way * step), pixelIn(high + 2, last + way * step)];
+    return one && other && difference(one, other) < 20 && difference(one, look.ink) > look.tolerance ? one : null;
+  });
+  const alike = (one: Rgb | null, other: Rgb | null) => one !== null && other !== null && difference(one, other) < 14;
+  // Whether its sides have an outline, seen in its middle.
+  const middle = Math.round(last - (way * length) / 2);
+  const framed = [low - 1, high].every((lane, side) => {
+    const [line, beyond] = [pixelIn(lane, middle), pixelIn(lane + (side ? 4 : -4), middle)];
+    return line !== null && difference(line, look.ink) > look.tolerance && (!beyond || difference(line, beyond) > 60);
+  });
   for (let lane = low + inset; lane < high - inset; lane += 1) {
-    const pixel = (at: number): Rgb | null => {
-      const [x, y] = upright ? [lane, at] : [at, lane];
-      return inArea(area, x, y) ? colourAt(pixels, x, y) : null;
-    };
+    const pixel = (at: number) => pixelIn(lane, at);
     // Nothing but an outline around the colour of the paper: its middle is the end. A line of the grid right behind it is far paler.
-    const ring = ringAt((step) => difference(pixel(last + way * step) ?? look.ink, look.ink), look.tolerance);
+    // Where the chart ends right behind it, the paper goes on, and not the colour of a filled bar.
+    const ring = ringAt((step) => difference(pixel(last + way * step) ?? (hollow ? look.ink : look.paper), look.ink), look.tolerance);
     if (ring !== null) {
       lanes.push({ at: last + way * ring + 0.5, outline: 0, soft: 1 });
       continue;
     }
-    // The paper just outside, beyond any outline.
-    const outside = [7, 6, 5].map((far) => pixel(last + way * far)).find((colour) => colour !== null && difference(colour, look.ink) > look.tolerance) ?? look.paper;
+    // The paper just outside, beyond any outline. A line of the grid may run right there, so it is the colour of most places that counts.
+    const beyond = [7, 6, 5, 4].map((far) => pixel(last + way * far)).filter((colour): colour is Rgb => colour !== null && difference(colour, look.ink) > look.tolerance);
+    const votes = beyond.map((colour) => beyond.filter((other) => difference(other, colour) < 24).length + (difference(colour, look.paper) < 24 ? 0.5 : 0));
+    const outside = beyond[votes.indexOf(Math.max(...votes))] ?? look.paper;
+    // Where another bar follows, or a number stands on the bar, what lies beside it says nothing.
+    const free = [4, 5, 6, 7].filter((step) => alike(pixel(last + way * step), behind[step])).length > 2;
     // Add up how much of each pixel is covered, from inside the bar outwards.
     let covered = 0;
     let soft = 0;
@@ -235,7 +284,9 @@ function endOf(pixels: Pixels, bar: Area, upright: boolean, way: 1 | -1, look: L
     for (let step = -look2; step <= 7; step += 1) {
       const colour = pixel(last + way * step);
       if (!colour) break;
-      const part = cover(colour, outside, look.ink);
+      const back = free && step > 0 ? behind[step] : null;
+      if (alike(colour, back) && (outline || !framed)) break;
+      const part = cover(colour, (!framed && back) || outside, look.ink);
       const stranger = difference(colour, look.ink) > look.tolerance * 1.5 && difference(colour, outside) > 60 && part > 0.15 && Math.abs(difference(colour, look.ink) + difference(colour, outside) - difference(outside, look.ink)) > 45;
       if (stranger) {
         outline += 1;
@@ -440,10 +491,11 @@ function barsIn(pixels: Pixels, seed: Point, { area, tolerance, upright: wanted 
       const under = all.filter((piece) => sx >= piece.left - 4 && sx < piece.right + 4 && sy >= piece.top - 4 && sy < piece.bottom + 4);
       return under.length ? thickness(under.reduce((small, one) => (widthOf(one) * heightOf(one) < widthOf(small) * heightOf(small) ? one : small))) : 0;
     };
+    const full = (region: Region) => fillOf(region) > 0.55 || leans(region, upright);
     const solid = regions
       .flatMap((region) => offTheAxis(region, upright, away))
-      .flatMap((region) => (fillOf(region) > 0.55 || containsPixel(region, at.x, at.y) ? stairs(region, upright) : []))
-      .filter((region) => widthOf(region) >= 2 && region.size >= 6 && fillOf(region) > 0.55);
+      .flatMap((region) => (full(region) || containsPixel(region, at.x, at.y) ? stairs(region, upright) : []))
+      .filter((region) => widthOf(region) >= 2 && region.size >= 6 && full(region));
     const whole = isPaper ? drawnIn(pixels, solid, upright, look, area) : solid;
     const pieces = mend(whole, upright, clamp(Math.round(clicked(whole) * 0.6), 3, 40));
     const wide = clicked(pieces);
@@ -482,24 +534,37 @@ function barsIn(pixels: Pixels, seed: Point, { area, tolerance, upright: wanted 
     // A very low bar has both ends close to the line. The one further off shows the value.
     const further = near === null ? 0 : Math.abs(end - near) - Math.abs(start - near);
     const way: 1 | -1 = upright ? (footAtStart && (!footAtEnd || further > 0.5) ? 1 : usual) : footAtEnd && (!footAtStart || further < -0.5) ? -1 : usual;
-    const value = endOf(pixels, bar, upright, way, look, area);
+    const back = way > 0 ? -1 : 1;
+    const [tip, heel] = leans(bar, upright) ? [tipOf(bar, upright, way), tipOf(bar, upright, back)] : [bar, bar];
+    const value = endOf(pixels, tip, upright, way, look, area, isPaper);
     softness.push(value.soft);
     if (([-1, 1] as const).some((side) => touches(pixels, bar, upright, side, look, area, papers))) resting += 1;
-    return { bar, end: value.at, foot: endOf(pixels, bar, upright, way > 0 ? -1 : 1, look, area).at };
+    return { tip, heel, end: value.at, foot: endOf(pixels, heel, upright, back, look, area, isPaper).at };
   });
   // In a stack the length counts. The feet that stand on one line tell together where in its pixels that line runs.
   const stacked = resting >= found.length * 0.6;
   const level = near === null || !stacked ? Number.NaN : median(measured.flatMap(({ foot }) => (Math.abs(foot - near) <= 1.5 ? [foot] : [])));
   const base = Number.isNaN(level) ? near : level;
-  const bars = measured.map(({ bar, end, foot }): Bar => {
-    const middle = upright ? (bar.left + bar.right) / 2 : (bar.top + bar.bottom) / 2;
+  const middleOf = (box: Area) => (upright ? (box.left + box.right) / 2 : (box.top + box.bottom) / 2);
+  const bars = measured.map(({ tip, heel, end, foot }): Bar => {
     const from = base !== null && Math.abs(foot - base) <= (stacked ? 0.8 : 2.5) ? base : foot;
     return {
-      end: upright ? { x: middle, y: end } : { x: end, y: middle },
-      foot: upright ? { x: middle, y: from } : { x: from, y: middle },
-      width: upright ? widthOf(bar) : heightOf(bar),
+      end: upright ? { x: middleOf(tip), y: end } : { x: end, y: middleOf(tip) },
+      foot: upright ? { x: middleOf(heel), y: from } : { x: from, y: middleOf(heel) },
+      width: upright ? widthOf(tip) : heightOf(tip),
     };
   });
   bars.sort((a, b) => (upright ? a.end.x - b.end.x : a.end.y - b.end.y));
-  return { bars, upright, base, resting: stacked, softness: median(softness), look };
+  /** Whether something stands on the axis at a place near a bar, seen a little further in than the axis itself. */
+  const inked = (bar: number, at: number) => {
+    const { end, foot } = bars[bar];
+    const from = upright ? foot.y : foot.x;
+    const way = Math.sign((upright ? end.y : end.x) - from) || (upright ? -1 : 1);
+    return [4, 6].every((step) => {
+      const [x, y] = (upright ? [at, from + way * step] : [from + way * step, at]).map(Math.floor);
+      return inArea(area, x, y) && [...papers, isPaper ? look.ink : look.paper].every((paper) => difference(colourAt(pixels, x, y), paper) > 24);
+    });
+  };
+  const aside = asideOf(bars.map(({ foot }) => (upright ? foot.x : foot.y)), median(bars.map(({ width }) => width)), inked);
+  return { bars, upright, base, resting: stacked, ...(aside !== null && { aside }), softness: median(softness), look };
 }

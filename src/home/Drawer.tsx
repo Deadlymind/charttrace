@@ -34,7 +34,7 @@ function spotFor({ x, y }: Point, { series, scale }: Result): Point | null {
 function Pencil({ print, result }: { print: Print; result: Result }) {
   const scales = useMemo(() => scalesOf(axesOf(print, result.scale)), [print, result.scale]);
   return (
-    <svg className="pencil" viewBox={`0 0 ${print.width} ${print.height}`} aria-hidden="true">
+    <svg className="pencil" viewBox={`0 0 ${print.width} ${print.height}`} aria-hidden="true" data-ltr>
       {result.series.map((series, index) => {
         const readings = readingsOf(series, scales, print.logs[1] ? 2 : "auto");
         return series.points.map((point, at) => {

@@ -239,6 +239,40 @@ test("a line that is lost behind another one right after a mark says so", () => 
   else expect(worst(path, places(values)) < 1.5 || path.doubts).toBeTruthy();
 });
 
+test("the value at the end of a line is not left out because another line hides its last pixels", () => {
+  const pixels = sheet(640, 340);
+  const under = [...places([30, 80, 55, 120, 90, 150]), { x: 500, y: 180.7 }, { x: 570, y: 130.4 }];
+  const over = [...places([200, 190, 210, 180, 200, 210]), { x: 500, y: 61 }, { x: 570, y: 136.7 }];
+  drawLine(pixels, under, 3, blue);
+  drawLine(pixels, over, 3, orange);
+  const { names: _, ...numbers } = axes;
+  for (const line of [under, over]) {
+    const path = follow(pixels, { x: 535, y: (line[6].y + line[7].y) / 2 });
+    const points = samplePath(path, { by: "units", step: 0 }, scaleOf(numbers, "x"), 535);
+    const last = points[points.length - 1];
+    expect(last.x).toBeCloseTo(570, 0);
+    expect(Math.abs(last.y - line[7].y)).toBeLessThan(1);
+  }
+});
+
+test("a line that ends at the key is not followed into it, wherever its piece in the key begins", () => {
+  for (const [from, level, end, width] of [[512, 111, 95, 3], [512, 95, 80, 2], [520, 80, 80, 3], [524, 95, 105, 3], [528, 111, 118, 3], [540, 80, 80, 2]]) {
+    const pixels = sheet(640, 340);
+    const line = [...places([20, 60, 40, 90, 60, 30]), { x: 500, y: 200 }, { x: 570, y: end }];
+    drawLine(pixels, line, width, blue);
+    // The key lies over the last of the way: a box, a piece of the line, and a letter.
+    drawBox(pixels, 505, 60, 600, 130, [204, 204, 204]);
+    drawBox(pixels, 506, 61, 599, 129, [255, 255, 255]);
+    drawLine(pixels, [{ x: from, y: level }, { x: from + 40, y: level }], width, blue);
+    for (const [x, y, wide, high] of [[0, 0, 2, 13], [2, 0, 5, 2], [2, 5, 5, 2], [2, 11, 6, 2], [6, 2, 2, 3], [7, 7, 2, 4]]) drawBox(pixels, from + 46 + x, level - 7 + y, from + 46 + x + wide, level - 7 + y + high, [20, 20, 20]);
+    const path = follow(pixels, { x: 465, y: (line[5].y + line[6].y) / 2 });
+    expect(path.doubts).toEqual(["early"]);
+    const [x, y] = [path.left + path.centres.length - 0.5, path.centres[path.centres.length - 1]];
+    expect(x).toBeLessThan(573);
+    expect(Math.abs(y - (200 + ((Math.min(x, 570) - 500) * (end - 200)) / 70))).toBeLessThan(1.5);
+  }
+});
+
 test("a number that touches a bar does not move its end, and a very low bar counts", () => {
   const pixels = sheet(640, 340);
   gridOf(pixels);

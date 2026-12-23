@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { type Bars, findBars } from "./bars";
 import { findDots } from "./dots";
-import { addNoise, chance, drawBox, drawDot, sheet } from "./drawing";
+import { addNoise, chance, drawBox, drawDot, drawLine, sheet } from "./drawing";
 import { type Area, type Pixels, type Point, type Rgb, wholeArea } from "./types";
 
 const blue: Rgb = [30, 110, 180];
@@ -175,6 +175,49 @@ const dots = (pixels: Pixels, seed: Point) => {
   return found;
 };
 const nearest = (points: readonly Point[], place: Point) => Math.min(...points.map((point) => Math.hypot(point.x - place.x, point.y - place.y)));
+
+test("bars: a line of the grid that touches the end of one does not move it", () => {
+  const styles: { ground: Rgb; grid: Rgb; ink: Rgb; line?: Rgb }[] = [
+    { ground: [192, 192, 192], grid: [0, 0, 0], ink: [153, 153, 255], line: [0, 0, 0] },
+    { ground: [229, 236, 246], grid: [255, 255, 255], ink: [99, 110, 250] },
+    { ground: [255, 255, 255], grid: [60, 60, 60], ink: [68, 114, 196] },
+  ];
+  for (const { ground, grid, ink, line } of styles) {
+    for (const half of [0, 0.5]) {
+      for (let gap = 0; gap <= 8; gap += 1) {
+        const pixels = sheet(640, 340);
+        drawBox(pixels, 40, 40, 601, 301, ground);
+        for (let y = 60; y < 300; y += 60) drawBox(pixels, 40, y + half, 601, y + 1 + half, grid);
+        drawBox(pixels, 40, 300, 601, 301, [0, 0, 0]);
+        const ends = [120 + gap, 200, 180 + gap, 230, 60 + gap];
+        ends.forEach((end, index) => {
+          const left = 70 + index * 100;
+          drawBox(pixels, left, end + half, left + 30, 300.5, line ?? ink);
+          if (line) drawBox(pixels, left + 1, end + 1 + half, left + 29, 300, ink);
+        });
+        // An outline belongs to a bar up to its middle.
+        near(bars(pixels, { x: 185, y: 260 }, { left: 41, top: 41, right: 600, bottom: 301 }).bars.map((bar) => bar.end.y), ends.map((end) => end + half + (line ? 0.5 : 0)), 0.1);
+      }
+    }
+  }
+});
+
+test("bars: tall ones are not lost where the page is a little askew, nor cut up where others cover a strip of them", () => {
+  const heights = [60, 330, 90, 380, 80, 130, 350, 70];
+  for (const lean of [0.026, -0.044]) {
+    const askew = sheet(900, 500);
+    const feet = heights.map((_, index) => ({ x: 90 + index * 95, y: 440 - (index - 4) * 95 * lean }));
+    heights.forEach((height, index) => drawLine(askew, [feet[index], { x: feet[index].x - height * lean, y: feet[index].y - height }], 9, blue));
+    const found = bars(askew, { x: feet[0].x - 30 * lean, y: feet[0].y - 30 });
+    near(found.bars.map((bar) => bar.end.x), feet.map((foot, index) => foot.x - heights[index] * lean), 1.3);
+  }
+  const covered = sheet(900, 500);
+  tops.forEach((top, index) => {
+    drawBox(covered, 80 + index * 95, top, 112 + index * 95, 440, blue);
+    drawBox(covered, 108 + index * 95, 440 - (440 - top) * 0.7, 140 + index * 95, 440, orange);
+  });
+  near(bars(covered, { x: 90, y: 430 }).bars.map((bar) => bar.end.y), tops);
+});
 
 test("dots: every one of them, to a fraction of a pixel", () => {
   const pixels = sheet(900, 560);

@@ -103,9 +103,10 @@ async function putPin(page: Page, index: number, place: Spot): Promise<void> {
 /** Types a value the way it is printed. Where the app does not know such a print, the plain number. */
 async function typeAt(page: Page, index: number, print: Print, names: boolean): Promise<void> {
   const field = page.locator(`#value-${index}`);
-  // Names are counted, from 1 on.
-  await field.fill(names && !/^\d+$/.test(print.text) ? String(print.value + 1) : print.text);
-  if ((await field.getAttribute("aria-invalid")) === "true") await field.fill(String(print.value));
+  // Names are counted, from 1 on. Such a field is only marked as long as the other pin still has the same number.
+  const counted = names && !/^\d+$/.test(print.text);
+  await field.fill(counted ? String(print.value + 1) : print.text);
+  if (!counted && (await field.getAttribute("aria-invalid")) === "true") await field.fill(String(print.value));
 }
 
 /** The printed word next to a place. Behind the ends of an axis with names people take its first and its last word. */

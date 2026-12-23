@@ -56,6 +56,37 @@ test("a click tells for itself what it was meant for", () => {
   expect(markAt(rings, { x: 190, y: 130 }, area)).toBe("dots");
 });
 
+test("bars are bars on a page that is a little askew, and where the click finds their dark outline first", () => {
+  const heights = [60, 120, 90, 220, 80, 130, 200, 70];
+  const lean = Math.tan((2.5 * Math.PI) / 180);
+  for (const thick of [7, 11]) {
+    const askew = sheet(640, 340);
+    const feet = heights.map((_, index) => ({ x: 70 + index * 65, y: 296 - index * 65 * lean }));
+    heights.forEach((height, index) => drawLine(askew, [feet[index], { x: feet[index].x - height * lean, y: feet[index].y - height }], thick, blue));
+    heights.forEach((height, index) => expect(markAt(askew, { x: feet[index].x - (height / 2) * lean, y: feet[index].y - height / 2 }, area)).toBe("bars"));
+  }
+  // Two series side by side as an old spreadsheet draws them: on grey, each bar with a black line around it.
+  const old = sheet(640, 340, [192, 192, 192]);
+  heights.forEach((height, index) => {
+    [[height, [153, 153, 255]], [heights[7 - index], [153, 51, 102]]].forEach((one, side) => {
+      const [tall, colour] = one as [number, Rgb];
+      const left = 60.5 + index * 40 + side * 16;
+      drawBox(old, left, 299 - tall, left + 17, 300, [0, 0, 0]);
+      drawBox(old, left + 1, 300 - tall, left + 16, 299, colour);
+    });
+  });
+  heights.forEach((height, index) => expect(markAt(old, { x: 69 + index * 40, y: 299 - height / 2 }, area)).toBe("bars"));
+});
+
+test("the hard edge of a filled area is no flight of bars", () => {
+  for (const slope of [0.3, 0.7, 1.2, 1.4, 1.6, 2.2]) {
+    const field = board();
+    const top = (x: number) => Math.round(Math.min(250, 60 + (x - 42) * slope));
+    for (let x = 42; x < 610; x += 1) drawBox(field, x, top(x), x + 1, 299, blue);
+    for (const x of [44, 50, 62, 102, 162]) for (const above of [0, 1, 3]) expect(markAt(field, { x: x + 0.5, y: top(x) - above + 0.5 }, area)).toBe("line");
+  }
+});
+
 test("a click that only hit the grid or an axis is no line", () => {
   const drawn = board();
   drawLine(drawn, line, 2.5, blue);

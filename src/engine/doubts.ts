@@ -1,6 +1,6 @@
 // What a reading is not sure of. A wrong number that nobody questions is the
 // worst result, so everything that is known to go wrong is looked for and said.
-import { areLengths, scalesOf, type Series, valueSide } from "./document";
+import { areLengths, nameSpot, roundNames, scalesOf, type Series, valueSide } from "./document";
 import type { DotsDoubt } from "./dots";
 import { standsBeside } from "./evenly";
 import { type LineDoubt, pathEnd, pathStart } from "./path";
@@ -30,6 +30,18 @@ function isBeside(series: Series, axes: Axes): boolean {
   const side = series.kind === "bars" && series.lying ? "y" : "x";
   const scale = scaleOf(axes, side);
   if (!scale.ok || scale.log || scale.dates || series.edited) return false;
+  // Where the picture shows the groups, every bar has a name of its own right below the middle of them.
+  if (series.kind === "bars" && series.aside !== undefined) {
+    const pixel = scale.worth(0.5);
+    const places = series.points.map((point) => readValue(scale, nameSpot(series, point)));
+    const count = namesAlong(axes, side);
+    const offs = places.map((place) => Math.abs(place - Math.round(place)));
+    if (count) return places.some((place) => Math.round(place) < 1 || Math.round(place) > count) || Math.max(...offs) > 0.35 || offs.filter((off) => off > 0.2).length > offs.length * 0.2;
+    const names = roundNames(places, pixel, false);
+    if (!names) return true;
+    const [first, second] = [...names].sort((a, b) => a - b);
+    return !names.every((name) => Number.isInteger(name)) && names.some((name) => Math.abs(name / (second - first) - Math.round(name / (second - first))) > 0.01);
+  }
   const { path } = series;
   const points = series.kind === "bars" ? series.points : !path || path.steps ? [] : path.marks?.length ? path.marks : path.bends;
   const long = Math.hypot(scale.along.x, scale.along.y);
@@ -83,6 +95,12 @@ function ownDoubts(series: Series, axes: Axes): Doubt[] {
 /** All doubts about a series that nobody has settled yet. */
 export function doubtsOf(series: Series, axes: Axes): Doubt[] {
   if (!series.points.length) return [];
+  const { checked = [] } = series;
+  const open = checked === true ? [] : ownDoubts(series, axes).filter((doubt) => !checked.includes(doubt));
   // Comparing a series with the picture does not tell what 8.000 means at the axis. That takes an answer of its own.
-  return [...(unclearIn(axes) ? (["number"] as const) : []), ...(series.checked ? [] : ownDoubts(series, axes))];
+  return [...(unclearIn(axes) ? (["number"] as const) : []), ...open];
 }
+
+/** A series whose doubts have been compared with the picture, one by one. */
+export const settled = (series: Series, axes: Axes): Series =>
+  series.checked === true ? series : { ...series, checked: [...(series.checked ?? []), ...doubtsOf(series, axes).filter((doubt) => doubt !== "number")] };

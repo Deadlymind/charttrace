@@ -1,6 +1,6 @@
 // What a click was meant for: a line, bars or dots, or only the grid behind
 // them. Whoever has just checked the axes should not have to choose a tool first.
-import { findBars } from "./bars";
+import { type Bars, findBars } from "./bars";
 import { colourAt, commonColour, difference, matcher, probe, rulesIn } from "./colour";
 import { groundsOf } from "./panel";
 import { containsPixel, fillOf, heightOf, type Region, regionsIn, widthOf } from "./regions";
@@ -35,6 +35,26 @@ function standsFirm({ runs, left, top, right, bottom }: Region, upright: boolean
   });
 }
 
+/**
+ * Three pieces of one thickness that stand on one line are bars, also where the
+ * click hit a dark outline, or where the page is askew and that line runs up or
+ * down a little. Pieces that are all equally long, that reach from side to side
+ * or that have the colour of the paper can lie between the lines of a grid. Very
+ * low ones are the steps of a line that is nearly level.
+ */
+function standing({ bars, base, look, upright }: Bars, area: Area): boolean {
+  if (bars.length < 3 || median(bars.map(({ width }) => width)) < 5 || difference(look.ink, look.paper) <= 40) return false;
+  const lengths = bars.map(({ end, foot }) => Math.hypot(end.x - foot.x, end.y - foot.y));
+  const [least, most] = [Math.min(...lengths), Math.max(...lengths)];
+  if (most <= 12 || most - least <= 3 || least > 0.9 * (upright ? heightOf(area) : widthOf(area))) return false;
+  if (base !== null) return true;
+  const feet = bars.map(({ foot }) => (upright ? { along: foot.x, at: foot.y } : { along: foot.y, at: foot.x }));
+  const third = Math.ceil(feet.length / 3);
+  const [first, last] = [feet.slice(0, third), feet.slice(-third)].map((some) => ({ along: median(some.map(({ along }) => along)), at: median(some.map(({ at }) => at)) }));
+  const slope = (last.at - first.at) / Math.max(1, last.along - first.along);
+  return Math.abs(slope) < 0.07 && feet.filter(({ along, at }) => Math.abs(at - first.at - slope * (along - first.along)) <= 2.5).length >= feet.length * 0.8;
+}
+
 /** Tells what lies under a click. Null when there is nothing but paper. */
 export function markAt(pixels: Pixels, seed: Point, area: Area, reach = 8): Mark | null {
   const near = probe(pixels, seed, area, reach);
@@ -63,10 +83,14 @@ export function markAt(pixels: Pixels, seed: Point, area: Area, reach = 8): Mark
   // The click fell on paper, with ink of one colour near on both sides: that may be the inside of a narrow bar that is only outlined.
   const inkTo = (dx: number, dy: number) => Array.from({ length: 2 * reach }, (_, step) => [sx + dx * (step + 1), sy + dy * (step + 1)] as const).some(([px, py]) => inArea(area, px, py) && difference(colourAt(pixels, px, py), ink) < 40);
   const inside = onPaper && ((inkTo(-1, 0) && inkTo(1, 0)) || (inkTo(0, -1) && inkTo(0, 1)));
-  if (short < 5 && !inside) return "line";
+  // Or it fell on a bar of another colour than the line that is drawn around it.
+  const clicked = colourAt(pixels, Math.min(sx, area.right - 1), Math.min(sy, area.bottom - 1));
+  const framed = !onPaper && difference(clicked, ink) > 40;
+  if (short < 5 && !inside && !framed) return "line";
   const bars = findBars(pixels, seed, { area });
   const found = typeof bars === "string" ? 0 : bars.bars.length;
   if (inside && found > 1) return "bars";
+  if (typeof bars !== "string" && standing(bars, area)) return "bars";
   if (short < 5) return "line";
   // A single bar has a colour of its own. A field that reaches from one side to the other is the area under a line.
   if (fillOf(own) > 0.8 && (found > 1 || (found === 1 && short >= 8 && widthOf(own) < widthOf(area) * 0.6))) return "bars";

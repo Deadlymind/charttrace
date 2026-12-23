@@ -3,7 +3,7 @@ import { Check as Tick, Crosshair, Plus } from "lucide-react";
 import { useMemo } from "react";
 import { checkLine, type LineCheck } from "@/engine/check";
 import { type Scales, type Series, valueSide } from "@/engine/document";
-import { doubtsOf } from "@/engine/doubts";
+import { doubtsOf, settled } from "@/engine/doubts";
 import type { Scale } from "@/engine/scale";
 import type { Point } from "@/engine/types";
 import { plural, t } from "@/i18n";
@@ -63,14 +63,14 @@ export function Check({ editor, work, scales, tracing, onTracing, onReveal }: Pr
               <li key={doubt}>{doubtText(doubt, series, work)}</li>
             ))}
           </ul>
-          <button type="button" className="button small" onClick={() => editor.edit((now) => changeSeries(now, series.id, (one) => ({ ...one, checked: true })))}>
+          <button type="button" className="button small" onClick={() => editor.edit((now) => changeSeries(now, series.id, (one) => settled(one, now.axes)))}>
             <Tick size={17} strokeWidth={2.1} aria-hidden="true" />
             I have checked it
           </button>
         </div>
       )}
       <Slider label={t("Tracing paper over the original")} value={Math.round(tracing * 100)} min={0} max={100} unit="%" onChange={(value) => onTracing(value / 100)} />
-      <p className="quiet">The chart is drawn anew from the numbers. Where it covers the original, they are right.</p>
+      <p className="quiet">The chart is drawn anew from its points. Where it covers the original, the points are right. Their values also depend on the four pins.</p>
       {scale.ok ? (
         <dl className="facts">
           <div>

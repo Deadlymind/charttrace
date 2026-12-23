@@ -9,7 +9,7 @@ const work: Work = {
     { pins: [{ x: 50.12345, y: 250 }, { x: 350, y: 250 }, null, { x: 50, y: 50 }], values: ["1,5", "10", "", "100"], logs: [false, true], tilted: true, frame: { left: 1, top: 2, right: 300, bottom: 200 } },
     [
       { ...newSeries("line"), name: "Tide; high", points: [{ x: 1.23456, y: 2 }], ink: [1, 2, 3], seed: { x: 4, y: 5 }, tolerance: 40, spacing: { by: "pixels", step: 12 }, path: { left: 3, centres: [1.98765, 2, 3], bends: [{ x: 4.56789, y: 2.5 }], steps: [4], gap: 5, doubts: ["steps", "jagged"], thickness: 2, ink: [1, 2, 3], paper: [255, 255, 255], tolerance: 33 } },
-      { ...newSeries("bars"), points: [{ x: 1, y: 2 }, { x: 3, y: 4 }], labels: ["Jan", null], widths: [9, 9], feet: [200, 180.5], resting: true, measure: "end", base: 200, lying: false, spacing: { by: "corners" } },
+      { ...newSeries("bars"), points: [{ x: 1, y: 2 }, { x: 3, y: 4 }], labels: ["Jan", null], widths: [9, 9], feet: [200, 180.5], resting: true, measure: "end", checked: ["count"], base: 200, lying: false, spacing: { by: "corners" } },
     ],
   ),
   title: "Tides at “Low Wick”",
@@ -35,7 +35,9 @@ describe("project file", () => {
     expect(back?.series[0].path?.centres).toEqual([1.988, 2, 3]);
     expect(back?.series[0].path?.bends).toEqual([{ x: 4.568, y: 2.5 }]);
     expect(back?.series[0].path).toMatchObject({ steps: [4], gap: 5, doubts: ["steps", "jagged"] });
-    expect(back?.series[1]).toMatchObject({ feet: [200, 180.5], resting: true, measure: "end" });
+    expect(back?.series[1]).toMatchObject({ feet: [200, 180.5], resting: true, measure: "end", checked: ["count"] });
+    // Files from before doubts were settled one by one.
+    expect(put("series.1.checked", true)?.series[1].checked).toBe(true);
     expect(back?.series[0].points).toEqual([{ x: 1.235, y: 2 }]);
     expect(back?.series[1].labels).toEqual(["Jan", null]);
     expect(back?.series[1].spacing).toEqual({ by: "corners" });
@@ -67,6 +69,7 @@ describe("project file", () => {
       ["series.1.labels", ["Jan"]],
       ["series.1.feet", [200]],
       ["series.1.measure", "height"],
+      ["series.1.checked", [1]],
       ["series.0.path.doubts", ["maybe"]],
       ["series.1.id", work.series[0].id],
       ["series", []],

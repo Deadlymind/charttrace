@@ -129,6 +129,7 @@ function seriesOf(value: unknown): Series {
     path: maybe(one.path, pathOf),
     error: maybe(one.error, (part) => number(part, 0, 1000)),
     base: maybe(one.base, (part) => number(part)),
+    aside: maybe(one.aside, (part) => number(part)),
     radius: maybe(one.radius, (part) => number(part, 0)),
     lying: maybe(one.lying, flag),
     edited: maybe(one.edited, flag),
@@ -140,7 +141,7 @@ function seriesOf(value: unknown): Series {
       same((foot) => number(foot)),
     ),
     measure: maybe(one.measure, (part) => oneOf(part, ["length", "end"] as const)),
-    checked: maybe(one.checked, flag),
+    checked: maybe(one.checked, (value) => (typeof value === "boolean" ? value || undefined : list(value, 40).map((part) => text(part, 40)))),
     beyond: maybe(one.beyond, flag),
     doubts: maybe(one.doubts, (value) => list(value, 9).map((part) => oneOf<DotsDoubt>(part, ["touching", "hollow", "key"]))),
   };

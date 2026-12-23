@@ -2,7 +2,7 @@
 import { Copy, Sheet } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { dayOf, readDay, writeDay, yearLength } from "@/engine/dates";
-import { readingsOf, type Scales } from "@/engine/document";
+import { readingsOf, type Scales, valueSide } from "@/engine/document";
 import { equation, type Fit, fitCurve, type FitKind, type FitProblem, formula } from "@/engine/fit";
 import { readNumber } from "@/engine/amounts";
 import { plural, t } from "@/i18n";
@@ -34,18 +34,24 @@ export function Curve({ work, scales, onFit }: Props) {
   const [wanted, setWanted] = useState<FitKind>("line");
   const [degree, setDegree] = useState(2);
   const [at, setAt] = useState("");
-  const logarithmic = scales.y.ok && scales.y.log;
-  const rows = series.kind === "bars" && !scales.x.ok;
-  const dates = scales.x.ok && scales.x.dates;
+  // Bars that lie have their value on X. The curve then goes from the first row of the table to the last.
+  const side = valueSide(series, scales.names);
+  const rows = side === "x" || (series.kind === "bars" && !scales.x.ok);
+  const own = scales[rows ? side : "y"];
+  const logarithmic = own.ok && own.log;
+  const dates = !rows && scales.x.ok && scales.x.dates;
   // A date is no size: there is nothing that a power or a logarithm of it could mean.
   const choice = dates ? kinds.slice(0, 3) : kinds;
   const kind = choice.includes(wanted) ? wanted : "line";
   const { result, start } = useMemo(() => {
-    const pairs = readingsOf(series, scales, 15).flatMap(({ x, y }, index): [number, number][] => (y === null ? [] : x === null || rows ? [[index + 1, y]] : [[x, y]]));
+    const pairs = readingsOf(series, scales, 15).flatMap((one, index): [number, number][] => {
+      const [place, value] = rows ? [index + 1, one[side]] : [one.x, one.y];
+      return place === null || value === null ? [] : [[place, value]];
+    });
     // Between dates the curve counts the years since the first one.
     const start = dates ? pairs.reduce((first, [x]) => Math.min(first, x), Number.POSITIVE_INFINITY) : 0;
     return { start, result: fitCurve(dates ? pairs.map(([x, y]) => [(x - start) / yearLength, y]) : pairs, kind, degree, logarithmic) };
-  }, [series, scales, rows, dates, kind, degree, logarithmic]);
+  }, [series, scales, rows, side, dates, kind, degree, logarithmic]);
   const fit = typeof result === "string" ? null : result;
   const drawn = useMemo(() => (fit && dates ? { ...fit, at: (day: number) => fit.at((day - start) / yearLength) } : fit), [fit, dates, start]);
   useEffect(() => {
@@ -53,7 +59,7 @@ export function Curve({ work, scales, onFit }: Props) {
     return () => onFit(null);
   }, [onFit, drawn, rows]);
 
-  if (!scales.y.ok || (!scales.x.ok && !rows)) return <p className="panel-empty">{t("A curve needs values: set the axes first.")}</p>;
+  if (!own.ok || (!scales.x.ok && !rows)) return <p className="panel-empty">{t("A curve needs values: set the axes first.")}</p>;
   if (!series.points.length) return <p className="panel-empty">{t("No points yet. Pick a tool and click in the picture.")}</p>;
   const x = dates ? (readDay(at, true) - start) / yearLength : readNumber(at);
   const y = fit && Number.isFinite(x) ? fit.at(x) : Number.NaN;
@@ -130,7 +136,7 @@ export function Curve({ work, scales, onFit }: Props) {
               </button>
             )}
           </div>
-          {rows && <p className="quiet">The bars are counted from the left: 1, 2, 3 and so on.</p>}
+          {rows && <p className="quiet">The rows of the table are counted: 1, 2, 3 and so on.</p>}
           {logarithmic && (kind === "exponential" || kind === "power") && <p className="quiet">On a logarithmic axis every point counts by its ratio, not by its size.</p>}
         </>
       ) : (

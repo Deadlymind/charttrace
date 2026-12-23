@@ -40,13 +40,17 @@ export function pieceInKey(pixels: Pixels, area: Area, path: Path, own: Inked, g
     return { top, bottom };
   };
   const inside = (x: number) => x >= path.left && x <= last;
+  const ruled = rulesIn(pixels, area, path.paper);
   for (const way of [1, -1] as const) {
     const end = way > 0 ? last : path.left;
     let from = end;
     while (inside(from) && way * (end - from) <= most) {
       while (inside(from) && !inkAt(from, heightAt(from))) from -= way;
       if (!inside(from)) break;
-      const level = median(Array.from({ length: 9 }, (_, step) => from - way * step).filter(inside).map(heightAt));
+      // As far as its ink goes: the line may have reached the piece just at its end, and the way there was filled in.
+      const inked = Array.from({ length: 9 }, (_, step) => from - way * step);
+      const bare = inked.findIndex((x) => !inside(x) || !inkAt(x, heightAt(x)));
+      const level = median(inked.slice(0, bare < 0 ? 9 : bare).map(heightAt));
       const seen: { x: number; top: number; bottom: number }[] = [];
       let start = from;
       for (let x = from; way * (from - x) <= most && way * (start - x) <= gap + 1 && inside(x); x -= way) {
@@ -66,15 +70,21 @@ export function pieceInKey(pixels: Pixels, area: Area, path: Path, own: Inked, g
 
   function lies(start: number, from: number, level: number, seen: { x: number; top: number; bottom: number }[], way: 1 | -1): Area | null {
     const long = way * (from - start) + 1;
-    // The ink of the line would touch it.
-    const lone = Array.from({ length: gap + 2 }, (_, step) => start - way * (step + 1)).every((x) => !inside(x) || !inkAt(x, heightAt(x)));
+    // The ink of the line would touch it. Ink far above or below its height does not: the line may end at the box while the piece begins further back.
+    const touches = (x: number) => {
+      const ink = inside(x) ? inkAt(x, heightAt(x)) : null;
+      return ink !== null && ink.top - 3 <= level && ink.bottom + 3 >= level;
+    };
+    const lone = !Array.from({ length: gap + 2 }, (_, step) => start - way * (step + 1)).some(touches);
     if (long < 8 || long > most || !lone || seen.filter(({ top, bottom }) => Math.abs((top + bottom) / 2 - level) <= 1.5).length < seen.length * 0.85) return null;
     // Where the line goes straight on behind something, that is the line.
     let before = start - way * (gap + 2);
     while (before > path.left + 4 && before < last - 4 && !inkAt(before, heightAt(before))) before -= way;
     const [one, other] = [Math.max(path.left, Math.min(before - way * 2, before - way * 12)), Math.min(last, Math.max(before - way * 2, before - way * 12))];
     if (other - one < 4) return null;
-    if (Math.abs(straight(path.centres, one - path.left, other - path.left).at(start - path.left) - level) <= 1.5 + 0.15 * Math.abs(before - start)) return null;
+    // Unless it stopped at the side of a box: what is seen inside of it is not what the box hides.
+    const boxed = stopsAtBox(pixels, path, before, way, ruled);
+    if (!boxed && Math.abs(straight(path.centres, one - path.left, other - path.left).at(start - path.left) - level) <= 1.5 + 0.15 * Math.abs(before - start)) return null;
     const [low, high] = [Math.min(start, from), Math.max(start, from)];
     const reach = Math.max(30, Math.round(1.5 * long));
     if (!hasWord(pixels, area, path, high, level, 1, reach) && !hasWord(pixels, area, path, low, level, -1, reach)) return null;

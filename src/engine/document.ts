@@ -3,7 +3,7 @@ import type { Bars } from "./bars";
 import { barError } from "./check";
 import type { DotsDoubt } from "./dots";
 import { daysBetween, daysIn, pointSteps, stepNear, writeDay } from "./dates";
-import { corners, heightAt, type Path, pathEnd, pathStart, pointsAt, pointsEvery } from "./path";
+import { corners, heightAt, type Path, pathEnd, pathStart, pointsAt, pointsEvery, reachOf } from "./path";
 import { type Axes, foundAt, multiples, type Names, readValue, roundStep, type Scale, type NoScale, scaleOf, tidy, tidyOn } from "./scale";
 import { polynomial } from "./squares";
 import { clamp, median, type Point, type Rgb, type Side } from "./types";
@@ -46,12 +46,14 @@ export type Series = {
   feet?: readonly number[];
   /** What such a bar is worth: its length, or the place where it ends. Left out, it is what the picture suggests. */
   measure?: "length" | "end";
+  /** How far the middle of its group lies from each bar, in pixels, where several bars for one name stand side by side. Left out when that could not be seen. */
+  aside?: number;
   /** Radius of the dots, in pixels. */
   radius?: number;
   /** What the reader was not sure of among the dots. */
   doubts?: readonly DotsDoubt[];
-  /** Someone has compared the series with the picture. Doubts are then settled. */
-  checked?: boolean;
+  /** The doubts that somebody has settled by comparing the series with the picture. A pin that is moved later can raise others. In older files it is `true`, for all of them. */
+  checked?: true | readonly string[];
   /** More of its colour lies outside of the part of the picture that was read. */
   beyond?: boolean;
   /** Points were moved, added or deleted by hand. They are then left alone when the axes change. */
@@ -88,28 +90,42 @@ export const valueText = (scale: Scale | NoScale, value: number): string => (sca
 /**
  * Bars stand on round numbers: 2019, 2020, 2021. What the places in the picture
  * add to that, as in 2020.03, was never in the chart. `pixel` is the worth of
- * one pixel. Bars that stand on no round numbers keep the ones they have.
+ * one pixel. `apart`: they may be one series of several, side by side for each
+ * year, and it is not known how far they stand from its middle. Null for bars
+ * that stand on no round numbers.
  */
-export function namesOfBars(values: readonly number[], pixel: number): number[] {
+export function roundNames(values: readonly number[], pixel: number, apart = true): number[] | null {
   const sorted = [...values].sort((a, b) => a - b);
   const gap = median(sorted.slice(1).map((value, index) => value - sorted[index]));
-  if (!(gap > 0)) return [...values];
+  if (!(gap > 0)) return null;
   const power = 10 ** Math.floor(Math.log10(gap) + 0.02);
-  const step = [1, 2, 2.5, 5, 10].map((times) => times * power).reduce((best, one) => (Math.abs(one - gap) < Math.abs(best - gap) ? one : best));
-  if (Math.abs(step - gap) > Math.max(step * 0.06, pixel)) return [...values];
+  // Years, ages and hours come in any whole step, such as every third one.
+  const step = [...[1, 2, 2.5, 5, 10].map((times) => times * power), ...(gap > 2.5 && gap < 100 ? [Math.round(gap)] : [])].reduce((best, one) => (Math.abs(one - gap) < Math.abs(best - gap) ? one : best));
+  if (Math.abs(step - gap) > Math.max(step * 0.06, pixel)) return null;
   const whole = (value: number, unit: number) => Number((Math.round(value / unit) * unit).toPrecision(12)) + 0;
   // Several bars for each year stand to the left and to the right of its middle.
   const offs = values.map((value) => value - Math.round(value));
   const off = median(offs);
-  const shared = step === 1 && Math.abs(off) < 0.42 && offs.every((one) => Math.abs(one - off) <= pixel * 2.5);
-  for (const part of [1, 2, 5, 10]) {
-    const unit = step / part;
+  const shared = apart && step === 1 && Math.abs(off) < 0.42 && offs.every((one) => Math.abs(one - off) <= pixel * 2.5);
+  const units = [...[1, 2, 5, 10].map((part) => step / part), ...(Number.isInteger(step) ? [1] : [])].sort((a, b) => b - a);
+  for (const unit of units) {
     // Steps this fine cannot be told apart in the picture.
     if (unit < pixel * 8) break;
-    if (values.every((value) => Math.abs(value - whole(value, unit)) <= pixel * 2.5)) return values.map((value) => whole(value, unit));
-    if (shared && part > 1) return values.map((value) => Math.round(value - off) + 0);
+    // Where it is known which place belongs to which bar, a pin that is a little off does not matter.
+    const near = Math.max(pixel * 2.5, !apart && unit === step ? step * 0.12 : 0);
+    if (values.every((value) => Math.abs(value - whole(value, unit)) <= near)) return values.map((value) => whole(value, unit));
+    if (shared && unit < step) return values.map((value) => Math.round(value - off) + 0);
   }
-  return [...values];
+  return null;
+}
+
+/** What bars are called that have no other names: the numbers they stand on. */
+export const namesOfBars = (values: readonly number[], pixel: number, apart = true): number[] => roundNames(values, pixel, apart) ?? [...values];
+
+/** The place on the axis where the name of a bar stands: below the middle of its group. */
+export function nameSpot({ kind, aside = 0, lying }: Series, { x, y }: Point): Point {
+  if (kind !== "bars") return { x, y };
+  return lying ? { x, y: y + aside } : { x: x + aside, y };
 }
 
 /** Where a bar starts, as a place in the picture. */
@@ -156,11 +172,11 @@ export function endFor(series: Series, scales: Scales, index: number, value: num
 export function placesOf(series: Series, scales: Pick<Scales, "x" | "y">, side: Side): (number | null)[] {
   const scale = scales[side];
   if (!scale.ok || scale.log || scale.dates) return series.points.map(() => null);
-  const along = series.points.map((place) => readValue(scale, place));
+  const along = series.points.map((place) => readValue(scale, nameSpot(series, place)));
   // Points every few pixels are no points at names, even where one of them happens to be there.
   if (series.kind === "line" && series.spacing.by === "pixels") return along.map(() => null);
-  // Several bars for each name stand beside its middle, all bars of a series equally far.
-  const off = series.kind === "bars" ? median(along.map((value) => value - Math.round(value))) : 0;
+  // Where the picture did not show how far the bars of a series stand beside the middle of their names, all of them stand equally far from it.
+  const off = series.kind === "bars" && series.aside === undefined ? median(along.map((value) => value - Math.round(value))) : 0;
   const slack = { bars: 0.5, line: 0.12, dots: 0.3, hand: 0.3 }[series.kind];
   return along.map((value) => {
     const place = Math.round(value - off);
@@ -182,11 +198,10 @@ export function readingsOf(series: Series, scales: Scales, digits: Digits): Read
   });
   // Where the names stand on the left, a row begins with one of them, or with its number.
   if (series.kind !== "bars") return places ? readings.map((reading, index) => ({ ...reading, label: nameAt(index) ?? (valued === "x" && reading.y !== null ? String(places[index] ?? reading.y) : null) })) : readings;
-  const [scale, side] = series.lying ? ([y, "y"] as const) : ([x, "x"] as const);
-  const along = readings.flatMap((reading) => reading[side] ?? []);
-  const known = scale.ok && along.length === readings.length;
-  const names = known && !scale.dates && !scale.log ? namesOfBars(along, scale.worth(0.5)) : along;
-  return readings.map((reading, index) => ({ ...reading, label: series.labels?.[index] ?? nameAt(index) ?? (known ? String(places?.[index] ?? valueText(scale, names[index])) : String(index + 1)) }));
+  const scale = series.lying ? y : x;
+  const along = series.points.map((place) => valueAt(scale, nameSpot(series, place), digits) ?? 0);
+  const names = scale.ok && !scale.dates && !scale.log ? namesOfBars(along, scale.worth(0.5), series.aside === undefined) : along;
+  return readings.map((reading, index) => ({ ...reading, label: series.labels?.[index] ?? nameAt(index) ?? (scale.ok ? String(places?.[index] ?? valueText(scale, names[index])) : String(index + 1)) }));
 }
 
 /** The side on which a series has its values: Y, except for bars that lie, and for dots beside names. */
@@ -195,8 +210,8 @@ export const valueSide = ({ kind, lying }: Series, names?: Names): Side => (kind
 /** Whether a series can be read: bars only need the axis their values are on. */
 export const isReady = (series: Series, scales: Scales): boolean => (series.kind === "bars" ? scales[valueSide(series)].ok : scales.x.ok && scales.y.ok);
 
-/** The places on a line where X has certain values, also when the axes are tilted. Up to `slack` pixels beyond its ends the line keeps its last height, or goes straight on when it is dashed. */
-function pointsAtValues(path: Path, scale: Scale, values: readonly number[], slack = 1.5): Point[] {
+/** The places on a line where X has certain values, also when the axes are tilted. They may lie up to `slack` pixels beyond its ends. */
+function pointsAtValues(path: Path, scale: Scale, values: readonly number[], slack: number): Point[] {
   const low = pathStart(path);
   const high = pathEnd(path);
   const partAt = (x: number) => scale.part({ x, y: heightAt(path, clamp(x, low, high)) ?? 0 });
@@ -212,8 +227,7 @@ function pointsAtValues(path: Path, scale: Scale, values: readonly number[], sla
       else b = middle;
     }
     const x = (a + b) / 2;
-    const beyond = Math.max(1.5, path.gap ?? 0);
-    return pointsAt(path, [clamp(x, low - beyond, high + beyond)]).map(({ y }) => ({ x, y }));
+    return pointsAt(path, [clamp(x, low - reachOf(path), high + reachOf(path))]).map(({ y }) => ({ x, y }));
   });
 }
 
@@ -228,22 +242,32 @@ export function handyStep(path: Path, scale: Scale): number {
   return above / rough < rough / below ? above : below;
 }
 
-/** Sets points along a traced line. Falls back to pixels while X has no scale. */
+/**
+ * Sets points along a traced line. Falls back to pixels while X has no scale. A
+ * value right beyond an end counts as well, up to `slack` pixels off: the line
+ * was drawn to it, and only its last pixels cannot be seen.
+ */
 export function samplePath(path: Path, spacing: Spacing, x: Scale | NoScale, through: number, slack?: number): Point[] {
   if (spacing.by === "corners") return corners(path);
   if (spacing.by === "units" && x.ok) {
+    /** Never as far as another point would be. */
+    const roomFor = (distance: number) => slack ?? clamp(distance * 0.5, 1.5, reachOf(path));
+    const endsAt = (room: number) => [pathStart(path) - room, pathEnd(path) + room].map((at) => readValue(x, { x: at, y: heightAt(path, clamp(at, pathStart(path), pathEnd(path))) ?? 0 }));
     if (x.log) {
       // Equal steps would crowd one end of a logarithmic axis: points at 1, 2, 5, 10, 20, 50 …
-      const ends = [pathStart(path), pathEnd(path)].map((at) => readValue(x, { x: at, y: heightAt(path, at) ?? 0 })).sort((a, b) => a - b);
+      const [low, high] = endsAt(0).map((end) => Math.log10(end));
+      const room = roomFor((0.15 * (pathEnd(path) - pathStart(path))) / Math.max(1e-9, Math.abs(high - low)));
+      const ends = endsAt(room).sort((a, b) => a - b);
       const places = [1, 1.5, 2, 3, 5, 7];
       const values: number[] = [];
       for (let power = Math.floor(Math.log10(ends[0])); power <= Math.log10(ends[1]) && values.length < 5000; power += 1) for (const one of places) values.push(Number((one * 10 ** power).toPrecision(6)));
-      return pointsAtValues(path, x, values);
+      return pointsAtValues(path, x, values, room);
     }
     const step = spacing.step > 0 ? spacing.step : handyStep(path, x);
-    const ends = [pathStart(path) - (slack ?? 1), pathEnd(path) + (slack ?? 1)].map((at) => readValue(x, { x: at, y: heightAt(path, clamp(at, pathStart(path), pathEnd(path))) ?? 0 }));
+    const room = roomFor(step / Math.abs(x.worth(0.5)));
+    const ends = endsAt(room);
     const values = x.dates ? daysBetween(ends[0], ends[1], stepNear(step, pointSteps)) : multiples(ends[0], ends[1], step);
-    if (values.length) return pointsAtValues(path, x, values, slack).sort((a, b) => a.x - b.x);
+    if (values.length) return pointsAtValues(path, x, values, room).sort((a, b) => a.x - b.x);
   }
   return pointsEvery(path, spacing.by === "pixels" ? spacing.step : 12, through);
 }
@@ -258,7 +282,7 @@ function areFloating({ bars, base, upright }: Bars): boolean {
 }
 
 /** Turns found bars into the points of a series. Bars that stand where another series has bars take over their names. */
-export function barPoints(found: Bars, others: readonly Series[]): Pick<Series, "points" | "labels" | "lying" | "error" | "widths" | "base" | "floating" | "resting" | "feet"> {
+export function barPoints(found: Bars, others: readonly Series[]): Pick<Series, "points" | "labels" | "lying" | "error" | "widths" | "base" | "floating" | "resting" | "feet" | "aside"> {
   const points = found.bars.map((bar) => bar.end);
   const along = (point: Point) => (found.upright ? point.x : point.y);
   const gap = points.length > 1 ? Math.min(...points.slice(1).map((point, index) => Math.abs(along(point) - along(points[index])))) : 40;
@@ -274,7 +298,7 @@ export function barPoints(found: Bars, others: readonly Series[]): Pick<Series, 
   // Both ends of a length are read, each a little off.
   const error = barError(found.softness) * (floating ? Math.SQRT2 : 1);
   const feet = found.bars.map(({ foot }) => (found.upright ? foot.y : foot.x));
-  return { points, labels, lying: !found.upright, error, widths: found.bars.map((bar) => bar.width), base: found.base, ...(floating && { floating }), ...(resting && { resting }), ...((floating || resting) && { feet }) };
+  return { points, labels, lying: !found.upright, error, widths: found.bars.map((bar) => bar.width), base: found.base, ...(floating && { floating }), ...(resting && { resting }), ...((floating || resting) && { feet }), ...(found.aside !== undefined && { aside: found.aside }) };
 }
 
 /** Gives all bars of a series their names, in their order. */
