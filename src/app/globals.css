@@ -334,3 +334,11 @@
     }
   }
 }
+
+/* The names of the three steps stay whole on phones. */
+@media (max-width: 379px) {
+  html:is([lang="ru"], [lang="uk"]) .seg button {
+    padding-inline: 2px;
+    font-size: 12px;
+  }
+}
