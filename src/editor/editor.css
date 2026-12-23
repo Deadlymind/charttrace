@@ -1585,3 +1585,15 @@ html:not([lang="en"]) .export .button {
     inset: -9px -4px;
   }
 }
+
+/* The four buttons below the table keep their words whole in every language. */
+@media (min-width: 861px) and (max-width: 1280px) {
+  html:not([lang="en"]) .export {
+    padding-inline: 14px;
+  }
+  html:not([lang="en"]) .export .button {
+    gap: 6px;
+    padding-inline: 8px;
+    font-size: 14px;
+  }
+}
