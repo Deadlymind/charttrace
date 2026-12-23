@@ -1200,6 +1200,16 @@ test("longer languages and other screens have room", async ({ page }) => {
 });
 
 test("reads from right to left", async ({ page }) => {
+  // The old prints are written on a canvas, which does not know by itself which way Arabic runs.
+  await page.addInitScript(() => {
+    const written: [text: string, way: string][] = [];
+    Object.assign(window, { written });
+    const { fillText } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.fillText = function (...all) {
+      written.push([String(all[0]), this.direction]);
+      return fillText.apply(this, all);
+    };
+  });
   for (const size of ["desktop", "phone"] as const) {
     await page.setViewportSize(sizes[size]);
     for (const [route, name] of [["/", "home"], ["/editor/", "editor"]] as const) {
@@ -1208,6 +1218,8 @@ test("reads from right to left", async ({ page }) => {
       if (route === "/editor/") await expect(page.locator(".points tbody tr")).toHaveCount(12);
       await settle(page);
       expect(await overflow(page), `${name} ${size}`).toEqual([]);
+      const ways = await page.evaluate(() => (window as unknown as { written: [string, string][] }).written.flatMap(([text, way]) => (/[\u0600-\u06ff]/.test(text) ? [way] : [])));
+      expect([...new Set(ways)], `words on the prints, ${name} ${size}`).toEqual(["rtl"]);
       await shoot(page, `charttrace-ar-${name}-${size}`);
     }
   }

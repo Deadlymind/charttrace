@@ -199,6 +199,13 @@
   outline: 2.5px solid #8fb0ff;
   outline-offset: -4px;
 }
+/* Other languages have longer words for the tools. Each stays in one piece. */
+html:not([lang="en"]) .rail label {
+  padding-inline: 2px;
+  font-size: 14px;
+  overflow-wrap: normal;
+  hyphens: manual;
+}
 
 /* The picture on the table */
 .middle {
@@ -1189,6 +1196,12 @@
   color: #ffffff;
   white-space: nowrap;
 }
+/* In other languages "Save CSV" is up to twice as long. It takes two lines then. */
+html:not([lang="en"]) .export .button {
+  padding-inline: 10px;
+  line-height: 1.15;
+  white-space: normal;
+}
 .export .button:hover:not(:disabled) {
   background: rgb(255 255 255 / 0.16);
   color: #ffffff;
@@ -1371,6 +1384,12 @@
     min-width: 0;
     min-height: 58px;
     gap: 3px;
+    font-size: 13.5px;
+  }
+  /* A short word gives room to a long one. */
+  html:not([lang="en"]) .rail label {
+    flex: 1 1 auto;
+    min-width: min-content;
     font-size: 13.5px;
   }
   .panel {

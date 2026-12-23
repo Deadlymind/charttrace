@@ -80,7 +80,9 @@ export function Check({ editor, work, scales, tracing, onTracing, onReveal }: Pr
           {series.points.length > 0 && series.error !== undefined && (
             <div>
               <dt>One reading is good to about</dt>
-              <dd data-user-content="">± {worthOf(scale, place, series.error)}</dd>
+              <dd data-user-content="">
+                <bdi dir="ltr">± {worthOf(scale, place, series.error)}</bdi>
+              </dd>
             </div>
           )}
           {check && (

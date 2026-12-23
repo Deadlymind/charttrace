@@ -97,9 +97,15 @@ export function fontOf(face: keyof typeof faces, size: number, style = ""): stri
   return `${style} ${size}px ${own ? `${own}, ` : ""}${spare}`.trim();
 }
 
+/** Letters of the scripts that run from right to left. */
+const rightToLeft = /[\u0590-\u08ff]/;
+
 /** Writes a line of text. It is set smaller when it does not fit, as a printer would. */
 export function letter(pen: Pen, text: string, x: number, y: number, { size, colour, style = "", align = "left", face = "display", width }: Lettering): void {
   pen.fillStyle = colour;
+  // A canvas that is not on the page knows neither its language nor its direction.
+  Object.assign(pen, { lang: document.documentElement.lang });
+  pen.direction = rightToLeft.test(text) ? "rtl" : "ltr";
   pen.textAlign = align;
   pen.textBaseline = "alphabetic";
   pen.font = fontOf(face, size, style);
