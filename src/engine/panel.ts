@@ -45,6 +45,9 @@ export function panelOf(pixels: Pixels): Panel | null {
   };
   const [[left, right], [top, bottom]] = [reach(columns), reach(rows)];
   if (right - left < width * 0.35 || bottom - top < height * 0.3) return null;
+  // Beside a chart there is room for its numbers. Without it, this is the page itself inside a border.
+  const room = Math.max(18, Math.min(width, height) * 0.035);
+  if (Math.max(left, width - right) < room || Math.max(top, height - bottom) < room) return null;
   const paper = matcher(pixels, page, Math.min(14, away * 0.45));
   let [within, holes] = [0, 0];
   for (let y = top; y < bottom; y += 1) {

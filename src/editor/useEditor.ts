@@ -7,7 +7,7 @@ import { probe } from "@/engine/colour";
 import { roomForDots } from "@/engine/dots";
 import { ask, newestOnly } from "@/engine/reader";
 import { doubtsOf } from "@/engine/doubts";
-import { type Axes, otherReading, plotArea, readNumber } from "@/engine/scale";
+import { type Axes, plotArea } from "@/engine/scale";
 import type { Format, Layout } from "@/engine/table";
 import type { Point } from "@/engine/types";
 import { plural, t } from "@/i18n";
@@ -21,7 +21,7 @@ import { draftName, type Handover, handoverKey, largestPicture } from "./handove
 import { fromBase64, type Loaded, load, PictureError, pictureFromPrint, pictureOf } from "./pictures";
 import { type Project, projectEnding, readProject } from "./project";
 import { activeOf, addPoint, mostSeries, newWork, type Picture, take, takeAxes, type Work } from "./work";
-import { doubtText, figure, firstDoubt, measureText, type Tool } from "./words";
+import { doubtText, firstDoubt, measureText, type Tool, unclearText } from "./words";
 
 export type Look = { format: Format; layout: Layout };
 /** The four sheets of the panel. The first one belongs to the tool in hand. */
@@ -154,8 +154,7 @@ export function useEditor() {
   const tellAxes = useCallback(
     ({ axes }: Work) => {
       const open = axes.values.filter((value) => !value.trim()).length;
-      const unclear = axes.values.find((value) => otherReading(value));
-      if (unclear) doubt(() => t("Found the axes. {text} can mean {one} or {other}: choose below the four values.", { text: unclear, one: figure(readNumber(unclear)), other: otherReading(unclear) ?? "" }));
+      if (unclearText(axes)) doubt(() => `${t("Found the axes.")} ${unclearText(axes)} ${t("Choose below the four values.")}`);
       else if (open === 0 && axes.names) done(() => t("Found the axes. The names on the axis are counted from 1 to {last}. Compare the other values with the picture.", { last: axes.values[axes.names?.side === "x" ? 1 : 2] }));
       else if (open === 0) done(() => t("Found the axes and read their numbers. Compare the four values with the picture, then choose what to read."));
       else if (open === 4) done(() => t("Found the axes. Type in the values printed at the four pins."));

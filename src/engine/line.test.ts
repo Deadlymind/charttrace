@@ -136,14 +136,14 @@ test("goes straight on where two lines of one colour cross", () => {
   for (const line of [falling, rising]) expect(worst(follow(pixels, { x: 200, y: heightOn(line, 200) }, { area: wholeArea(pixels) }), line, 0)).toBeLessThan(0.8);
 });
 
-test("follows the one of two equal lines that was clicked, inside the given area only", () => {
+test("follows the one of two equal lines that was clicked, also where it goes on beyond the area", () => {
   const pixels = sheet(120, 90);
   drawBox(pixels, 0, 20, 120, 23, ink);
   drawBox(pixels, 0, 60, 120, 63, ink);
-  const area = { left: 10, top: 0, right: 100, bottom: 90 };
+  const area = { left: 20, top: 0, right: 100, bottom: 90 };
   const path = follow(pixels, { x: 40, y: 61 }, { area });
-  expect(path.left).toBe(10);
-  expect(path.centres).toHaveLength(90);
+  expect(path.left).toBe(0);
+  expect(path.centres).toHaveLength(120);
   for (const centre of path.centres) expect(centre).toBeCloseTo(61.5, 5);
   expect(followLine(pixels, { x: 5, y: 61 }, { area })).toBeNull();
   expect(followLine(pixels, { x: 40, y: 41 }, { area })).toBeNull();

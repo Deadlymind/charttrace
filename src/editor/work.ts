@@ -66,8 +66,10 @@ export function withAxes(work: Work, axes: Axes): Work {
 
 export function setPin(work: Work, index: number, place: Point | null): Work {
   const spot = place && { x: clamp(place.x, 0, work.picture.width), y: clamp(place.y, 0, work.picture.height) };
-  // Pins that were set by hand know better than the frame that was found.
-  return withAxes(work, { ...work.axes, pins: work.axes.pins.map((pin, at) => (at === index ? spot : pin)), frame: null });
+  const { frame } = work.axes;
+  // A pin beyond the frame that was found belongs to another chart. Inside of it, or at its edge, the frame still tells how far this one reaches.
+  const within = frame && (!spot || (spot.x > frame.left - 6 && spot.x < frame.right + 6 && spot.y > frame.top - 6 && spot.y < frame.bottom + 6));
+  return withAxes(work, { ...work.axes, pins: work.axes.pins.map((pin, at) => (at === index ? spot : pin)), frame: within ? frame : null });
 }
 
 /** Takes over axes that were found in the picture. Where a number could not be read, the one that was typed in stays, but only if its pin does. */
@@ -78,7 +80,8 @@ export function takeAxes(work: Work, found: Axes): Work {
     const moved = before && now && Math.abs(index < 2 ? before.x - now.x : before.y - now.y) > 8;
     return value || (moved ? "" : work.axes.values[index]);
   });
-  return withAxes(work, { ...found, values });
+  const { decimal } = work.axes;
+  return withAxes(work, { ...found, values, ...(decimal && { decimal }) });
 }
 
 export const setValue = (work: Work, index: number, text: string): Work => withAxes(work, { ...work.axes, values: work.axes.values.map((value, at) => (at === index ? text : value)) });

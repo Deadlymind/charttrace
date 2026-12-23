@@ -172,6 +172,7 @@ export function readProject(content: string): Project | null {
       const one = object(value);
       return { side: oneOf(one.side, ["x", "y"] as const), list: list(one.list, 10_000).map((word) => text(word)) };
     });
+    const decimal = maybe(axes.decimal, (value) => oneOf(value, [".", ","] as const));
     const series = list(all.series, mostSeries).map(seriesOf);
     need(series.length > 0 && new Set(series.map(({ id }) => id)).size === series.length);
     const active = text(all.active, 80);
@@ -179,7 +180,7 @@ export function readProject(content: string): Project | null {
     return {
       title: text(all.title),
       picture: isPrintId(picture.print) ? { ...size, print: picture.print } : { ...size, type: text(picture.type, 60), bytes: picture.bytes as string },
-      axes: { pins, values, logs: [flag(logs[0]), flag(logs[1])], tilted: flag(axes.tilted), frame: frame ?? null, ...(parts && { parts }), ...(names && { names }) },
+      axes: { pins, values, logs: [flag(logs[0]), flag(logs[1])], tilted: flag(axes.tilted), frame: frame ?? null, ...(parts && { parts }), ...(names && { names }), ...(decimal && { decimal }) },
       series,
       active: series.some(({ id }) => id === active) ? active : series[0].id,
       digits: all.digits === "auto" ? "auto" : number(all.digits, 1, 17),

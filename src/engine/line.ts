@@ -7,6 +7,7 @@ import { type Grid, gridBehind, groundAt, isGrid, usualColour } from "./ground";
 import { type Inked, insides, remembered, tinted } from "./hollows";
 import { overMarks } from "./marks";
 import { heightAt, type LineDoubt, lineDoubts, type Path } from "./path";
+import { type Crossing, widened } from "./room";
 import { isJagged, stepsOf } from "./steps";
 import { type Area, clamp, inArea, median, type Pixels, type Point, type Rgb, wholeArea } from "./types";
 
@@ -670,7 +671,46 @@ const areMarks = (gaps: Trace["gaps"]) => {
  * bridged. Where it crosses a line of the same colour, the one that carries on
  * in the same direction wins.
  */
-export function followLine(pixels: Pixels, seed: Point, { area, tolerance }: LineOptions): Path | null {
+export function followLine(pixels: Pixels, seed: Point, options: LineOptions): Path | null {
+  let { area } = options;
+  let path = followIn(pixels, seed, options);
+  for (let round = 0; round < 3 && path; round += 1) {
+    const wider = roomFor(pixels, path, area);
+    const again = wider && followIn(pixels, seed, { ...options, area: wider });
+    // What was found beyond the edge has to be more of the same line.
+    if (!again || again.centres.length < path.centres.length) break;
+    [area, path] = [wider, again];
+  }
+  return path;
+}
+
+/** The area that a line needs when it is cut off at an edge. Null when it ends inside. */
+function roomFor(pixels: Pixels, path: Path, area: Area): Area | null {
+  const half = path.thickness / 2 + 1.5;
+  const crossings: Crossing[] = [];
+  const last = path.centres.length - 1;
+  const [first, end] = [path.centres[0], path.centres[last]];
+  if (path.left <= area.left + 1) crossings.push({ edge: "left", from: Math.floor(first - half), to: Math.ceil(first + half) });
+  if (path.left + last >= area.right - 2) crossings.push({ edge: "right", from: Math.floor(end - half), to: Math.ceil(end + half) });
+  path.centres.forEach((height, index) => {
+    const x = path.left + index;
+    if (height - half <= area.top) crossings.push({ edge: "top", from: x, to: x + 1 });
+    if (height + half >= area.bottom) crossings.push({ edge: "bottom", from: x, to: x + 1 });
+  });
+  // Neighbouring columns belong together.
+  const joined = crossings.reduce<Crossing[]>((list, one) => {
+    const before = list.findLast(({ edge }) => edge === one.edge);
+    if (before && one.from <= before.to + 1) before.to = one.to;
+    else list.push({ ...one });
+    return list;
+  }, []);
+  // A line that starts at an axis can meet one of its marks there, and that is no part of it.
+  const marks = Math.max(14, Math.min(pixels.width, pixels.height) * 0.035);
+  return widened(pixels, area, matcher(pixels, path.ink, path.tolerance), joined, { least: (edge) => (edge === "left" || edge === "right" ? marks : 3), patience: path.gap ?? 0 });
+}
+
+/** Follows a line inside of an area, and stops at its edges. */
+function followIn(pixels: Pixels, seed: Point, { area, tolerance }: LineOptions): Path | null {
   const clicked = probe(pixels, seed, area);
   // In the middle of a filled area there is no stroke to be seen, but its colour is known.
   const start = clicked ? besideField(pixels, clicked, area) : insideField(pixels, seed, area);
@@ -836,6 +876,6 @@ export function readAt(pixels: Pixels, x: number, near: number, reach: number, l
   const height = strokeAt(pixels, x, near, reach, look, area);
   if (height === null) return null;
   const part = { ...area, left: Math.max(area.left, Math.floor(x) - around), right: Math.min(area.right, Math.floor(x) + around + 1) };
-  const path = followLine(pixels, { x, y: height }, { area: part, tolerance: look.tolerance });
+  const path = followIn(pixels, { x, y: height }, { area: part, tolerance: look.tolerance });
   return (path && heightAt(path, x)) ?? height;
 }

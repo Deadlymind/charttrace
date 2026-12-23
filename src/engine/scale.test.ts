@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { readDay, writeDay } from "./dates";
-import { type Axes, marksOn, movedTo, placeOf, plotArea, readNumber, readOn, readValue, roundSteps, type Scale, scaleOf, tidy, tidyOn, tiltOf } from "./scale";
+import { readNumber } from "./amounts";
+import { type Axes, marksOn, movedTo, placeOf, plotArea, readOn, readValue, roundSteps, type Scale, scaleOf, tidy, tidyOn, tiltOf, unclearIn } from "./scale";
 import type { Point } from "./types";
 
 const base: Axes = {
@@ -89,9 +90,33 @@ test("a turned page is read along its own axes, and back", () => {
 });
 
 test("reads numbers the way people write them", () => {
-  const cases: [string, number][] = [["12", 12], ["1,5", 1.5], ["1.5", 1.5], ["1,200", 1200], ["1 200", 1200], ["1.200.000", 1_200_000], ["1,200.5", 1200.5], ["−4", -4], ["10^3", 1000], ["2×10^-2", 0.02], ["5e6", 5e6], ["٣٫٥", 3.5], [".5", 0.5], ["0,5", 0.5]];
+  const cases: [string, number][] = [["12", 12], ["1,5", 1.5], ["1.5", 1.5], ["1,200", 1200], ["1 200", 1200], ["1.200.000", 1_200_000], ["1,200.5", 1200.5], ["−4", -4], ["10^3", 1000], ["2×10^-2", 0.02], ["5e6", 5e6], ["٣٫٥", 3.5], [".5", 0.5], ["0,5", 0.5], ["1.234,5", 1234.5], ["-1.234.567,8", -1_234_567.8]];
   for (const [text, value] of cases) expect(readNumber(text)).toBeCloseTo(value, 12);
-  for (const text of ["", "abc", "1-2", "12px", "--3"]) expect(readNumber(text)).toBeNaN();
+  for (const text of ["", "abc", "1-2", "--3"]) expect(readNumber(text)).toBeNaN();
+});
+
+test("reads numbers with what is printed around them", () => {
+  const cases: [string, number][] = [["70%", 70], ["70 %", 70], ["$70", 70], ["-$70", -70], ["€ 1.200,50", 1200.5], ["CHF 20", 20], ["12 km/h", 12], ["5m", 5], ["10^3 m", 1000], ["20k", 20_000], ["$1.1M", 1_100_000], ["70 Mio", 7e7], ["70 Mio. €", 7e7], ["US$5bn", 5e9], ["1,2 млн", 1_200_000]];
+  for (const [text, value] of cases) expect(readNumber(text), text).toBe(value);
+  for (const text of ["$", "%", "5 May", "Q1", "12 or 15", "5)", "10:30"]) expect(readNumber(text), text).toBeNaN();
+  const ends = (...values: string[]) => problem({ ...base, values: ["1", "2", ...values] }, "y");
+  expect([ends("0", "70%"), ends("20 %", "70%"), ends("500", "1k"), ends("20 %", "$70"), ends("5 kg", "5 m")]).toEqual([null, null, null, "units", "units"]);
+});
+
+test("1.234 is asked about, unless another value or a person tells what the point means", () => {
+  const open = (values: string[], decimal?: Axes["decimal"]) => {
+    const axes: Axes = { ...base, values, logs: [false, false], ...(decimal && { decimal }) };
+    const unclear = unclearIn(axes);
+    return [unclear && [unclear.index, unclear.value, unclear.other], [readValue(scale(axes, "y"), { x: 0, y: 100 }), readValue(scale(axes, "y"), { x: 0, y: 0 })]];
+  };
+  expect(open(["1", "2", "0", "8.000"])).toEqual([[3, 8, 8000], [0, 8]]);
+  expect(open(["1", "2", "0", "$8,000"])).toEqual([[3, 8000, 8], [0, 8000]]);
+  // 1.250.000 has two points, and 0,5 has its decimals behind a comma.
+  expect(open(["1", "2", "250.000", "1.250.000"])).toEqual([null, [250_000, 1_250_000]]);
+  expect(open(["0,5", "2", "0", "8.000"])).toEqual([null, [0, 8000]]);
+  expect(open(["0.5", "2", "0", "8.250"])).toEqual([null, [0, 8.25]]);
+  expect(open(["1", "2", "0", "8.000"], ",")).toEqual([null, [0, 8000]]);
+  expect(open(["1", "2", "0", "8.000"], ".")).toEqual([null, [0, 8]]);
 });
 
 test("keeps the digits that the picture can show, and no more", () => {

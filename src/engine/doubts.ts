@@ -3,16 +3,17 @@
 import { areLengths, scalesOf, type Series, valueSide } from "./document";
 import type { DotsDoubt } from "./dots";
 import type { LineDoubt } from "./path";
-import { type Axes, readValue } from "./scale";
+import { type Axes, readValue, unclearIn } from "./scale";
 import { median } from "./types";
 
 /**
  * `upper`: the edge of an area that lies on another one. `floating`: bars that
  * do not start from one line, and stand on nothing. `count`: more or fewer bars
  * than names. `gap`: a place in the row without a bar. `ground`: bars that start
- * neither at zero nor at the axis.
+ * neither at zero nor at the axis. `number`: a value of the axes can be read
+ * in two ways.
  */
-export type Doubt = LineDoubt | DotsDoubt | "upper" | "floating" | "count" | "gap" | "ground";
+export type Doubt = LineDoubt | DotsDoubt | "upper" | "floating" | "count" | "gap" | "ground" | "number";
 
 /** How many words stand along an axis, or 0 when it has numbers. */
 export const namesAlong = (axes: Axes, side: "x" | "y"): number => (axes.names?.side === side && axes.parts ? axes.parts[side === "x" ? 0 : 1] + 1 : 0);
@@ -43,11 +44,17 @@ function barDoubts(series: Series, axes: Axes): Doubt[] {
   return doubts;
 }
 
-/** All doubts about a series that nobody has checked yet. */
-export function doubtsOf(series: Series, axes: Axes): Doubt[] {
-  if (series.checked || !series.points.length) return [];
+/** What can be doubted about a series by itself. */
+function ownDoubts(series: Series, axes: Axes): Doubt[] {
   if (series.kind === "bars") return barDoubts(series, axes);
   if (series.kind === "dots") return [...(series.doubts ?? [])];
   if (series.kind === "line" && series.path) return [...(series.path.field === "stacked" ? (["upper"] as const) : []), ...(series.path.doubts ?? [])];
   return [];
+}
+
+/** All doubts about a series that nobody has settled yet. */
+export function doubtsOf(series: Series, axes: Axes): Doubt[] {
+  if (!series.points.length) return [];
+  // Comparing a series with the picture does not tell what 8.000 means at the axis. That takes an answer of its own.
+  return [...(unclearIn(axes) ? (["number"] as const) : []), ...(series.checked ? [] : ownDoubts(series, axes))];
 }

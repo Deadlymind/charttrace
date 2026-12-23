@@ -2,7 +2,7 @@
 import { areLengths, type Kind, type Scales, scalesOf, type Series } from "@/engine/document";
 import { type Doubt, doubtsOf, namesAlong } from "@/engine/doubts";
 import { writeDay } from "@/engine/dates";
-import type { NoScale, Scale, ScaleProblem } from "@/engine/scale";
+import { type Axes, type NoScale, type Scale, type ScaleProblem, unclearIn } from "@/engine/scale";
 import type { Side } from "@/engine/types";
 import { t } from "@/i18n";
 import type { Work } from "./work";
@@ -24,11 +24,18 @@ export function axisProblem(side: Side, problem: ScaleProblem): string {
     pins: t("Put the pins {a} and {b} on the axis.", { a, b }),
     close: t("The pins {a} and {b} are too close together.", { a, b }),
     number: side === "x" ? t("Enter the values printed at {a} and {b}: numbers, or dates such as 2024-03-31.", { a, b }) : t("Enter the values printed at {a} and {b}.", { a, b }),
+    units: t("The values at {a} and {b} have different units. Type both of them the way they are printed.", { a, b }),
     same: t("{a} and {b} need two different values.", { a, b }),
     positive: t("A logarithmic axis needs values above zero at {a} and {b}.", { a, b }),
     range: t("The values at {a} and {b} are too far apart.", { a, b }),
     dates: t("An axis with dates cannot be logarithmic."),
   }[problem];
+}
+
+/** 8.000 can be eight or eight thousand. Null when all four values are clear. */
+export function unclearText(axes: Axes): string | null {
+  const unclear = unclearIn(axes);
+  return unclear && t("{text} at {pin} can mean {one} or {other}.", { text: unclear.text.trim(), pin: pinNames[unclear.index], one: figure(unclear.value), other: figure(unclear.other) });
 }
 
 /** What the reader is not sure of, and what to compare with the picture. */
@@ -46,6 +53,7 @@ export function doubtText(doubt: Doubt, series: Series, { axes }: Work): string 
     touching: t("Some dots touch or cover each other. Count them in the picture."),
     hollow: t("Some rings are partly hidden or run into each other. Count them in the picture."),
     key: t("A dot with a word beside it was left out, because it looks like the key of the chart."),
+    number: unclearText(axes) ?? "",
   }[doubt];
 }
 

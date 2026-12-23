@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { dayOf, readDay, writeDay, yearLength } from "@/engine/dates";
 import { readingsOf, type Scales } from "@/engine/document";
 import { equation, type Fit, fitCurve, type FitKind, type FitProblem, formula } from "@/engine/fit";
-import { readNumber } from "@/engine/scale";
+import { readNumber } from "@/engine/amounts";
 import { plural, t } from "@/i18n";
 import { copy } from "@/kit";
 import { useLocale } from "@/use-locale";

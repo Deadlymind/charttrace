@@ -9,6 +9,7 @@ import type { Point } from "@/engine/types";
 import { plural, t } from "@/i18n";
 import { useLocale } from "@/use-locale";
 import { Slider } from "./Options";
+import { Unclear } from "./Unclear";
 import type { Editor } from "./useEditor";
 import { activeOf, changeSeries, type Work } from "./work";
 import { doubtText, rough } from "./words";
@@ -51,9 +52,10 @@ export function Check({ editor, work, scales, tracing, onTracing, onReveal }: Pr
   const check = useMemo(() => checkOf(series), [series]);
   const scale = scales[valueSide(series)];
   const place = series.points[Math.floor(series.points.length / 2)] ?? { x: work.picture.width / 2, y: work.picture.height / 2 };
-  const doubts = doubtsOf(series, work.axes);
+  const doubts = doubtsOf(series, work.axes).filter((doubt) => doubt !== "number");
   return (
     <div className="check">
+      {series.points.length > 0 && <Unclear editor={editor} work={work} />}
       {doubts.length > 0 && (
         <div className="doubts">
           <ul className="trouble">

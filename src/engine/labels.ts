@@ -368,10 +368,11 @@ function layOut({ grey, width, height }: Grey, area: Area, at: ((x: number, y: n
 const isPiled = (row: readonly Word[], all: readonly Word[], height: number): boolean =>
   row.filter((word) => widthOf(word) < height * 1.3 && all.some((other) => other !== word && Math.abs(middleX(other) - middleX(word)) < height * 0.5 && other.top >= word.bottom - 1 && other.top - word.bottom < height * 0.45)).length > row.length * 0.5;
 
-/** Reads what stands beside an axis. Null when nothing is printed there in an even row. */
-export function readLabels(page: Grey, axes: FoundAxes, glyphs: readonly Glyph[], side: Side): AxisLabels | null {
+/** Reads what stands beside an axis. Null when nothing is printed there in an even row. The marks of an axis may stand out of the chart, up to the sides of `marked`: the writing begins beyond them. */
+export function readLabels(page: Grey, axes: FoundAxes & { marked?: Area }, glyphs: readonly Glyph[], side: Side): AxisLabels | null {
   if (!glyphs.length) return null;
-  const { box, tilt } = axes;
+  const { box, tilt, marked = box } = axes;
+  const outer = { left: Math.min(box.left, marked.left), top: Math.min(box.top, marked.top), right: Math.max(box.right, marked.right), bottom: Math.max(box.bottom, marked.bottom) };
   const size = Math.min(page.width, page.height);
   const marks = axes.marks[side].map((mark) => straightened(mark, tilt)[side]).sort((a, b) => a - b);
   // From the straight page back into the picture.
@@ -392,7 +393,7 @@ export function readLabels(page: Grey, axes: FoundAxes, glyphs: readonly Glyph[]
     });
   };
   if (side === "x") {
-    const [foot, head] = [Math.ceil(box.bottom) + 3, Math.floor(box.top) - 3];
+    const [foot, head] = [Math.ceil(outer.bottom) + 3, Math.floor(outer.top) - 3];
     upright("top", { ...all, top: foot, bottom: foot + high }, false);
     // Words can lean or stand on their heads below the axis, when there was no room for them.
     const deep = size * 0.3;
@@ -412,7 +413,7 @@ export function readLabels(page: Grey, axes: FoundAxes, glyphs: readonly Glyph[]
     }
     upright("bottom", { ...all, top: head - high, bottom: head }, true);
   } else {
-    const [left, right] = [Math.floor(box.left) - 3, Math.ceil(box.right) + 3];
+    const [left, right] = [Math.floor(outer.left) - 3, Math.ceil(outer.right) + 3];
     upright("right", { ...all, left: left - wide, right: left }, false);
     upright("left", { ...all, left: right, right: right + wide }, true);
   }

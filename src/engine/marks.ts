@@ -94,6 +94,8 @@ function thickPlaces(stroke: number, own: Inked, inked: Inked, soft: Soft, area:
   const most = Math.max(12, stroke * 6);
   const thick = Math.max(stroke * 0.64, stroke / 2 + 0.4);
   const marks: Mark[] = [];
+  // In a large field of this colour every place is thick. There the search would take minutes and find nothing.
+  let left = Math.max(60, 1.5e7 / most ** 3);
   for (let x = area.left; x < area.right; x += 1) {
     for (let y = area.top; y < area.bottom; y += 1) {
       if (!inked(x, y)) continue;
@@ -106,6 +108,8 @@ function thickPlaces(stroke: number, own: Inked, inked: Inked, soft: Soft, area:
       for (let at = short ? top + (long >> 1) : top + Math.floor(thick); at < y; at += short ? long : Math.max(1, Math.floor(thick / 2))) {
         const place = { x: x + 0.5, y: at + 0.5 };
         if (marks.some((mark) => Math.hypot(mark.x - place.x, mark.y - place.y) <= mark.radius) || girth(soft, place, most, thick * 0.9) < thick * 0.9) continue;
+        left -= 1;
+        if (left < 0) return [];
         const { depth: _, ...middle } = summit(own, { x, y: at }, most);
         const radius = girth(soft, middle, most);
         if (radius >= thick && radius < most && !marks.some((mark) => Math.hypot(mark.x - middle.x, mark.y - middle.y) <= mark.radius)) marks.push({ ...middle, radius });

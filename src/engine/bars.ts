@@ -2,6 +2,7 @@
 import { colourAt, commonColour, cover, difference, matcher, pageAround } from "./colour";
 import { panelOf } from "./panel";
 import { containsPixel, fillOf, heightOf, type Region, regionsIn, widthOf } from "./regions";
+import { type Crossing, widened } from "./room";
 import { type Area, clamp, inArea, median, type Pixels, type Point, type Rgb } from "./types";
 
 export type BarsOptions = { area: Area; tolerance?: number; /** Leave it out to have it seen from the bars. */ upright?: boolean };
@@ -270,8 +271,42 @@ function asWhole(pixels: Pixels, seed: Point, ink: Rgb, area: Area, loose: numbe
   return sum < count * 1.5;
 }
 
-/** All bars that have the colour under the click, from left to right or from top to bottom. */
-export function findBars(pixels: Pixels, seed: Point, { area, tolerance, upright: wanted }: BarsOptions): Bars | BarsProblem {
+/** The stretches of an edge where ink of this colour touches it from inside. */
+function crossingsOf(area: Area, inked: (x: number, y: number) => boolean): Crossing[] {
+  const found: Crossing[] = [];
+  for (const edge of ["left", "top", "right", "bottom"] as const) {
+    const upright = edge === "top" || edge === "bottom";
+    const inner = edge === "left" || edge === "top" ? area[edge] : area[edge] - 1;
+    const [low, high] = upright ? [area.left, area.right] : [area.top, area.bottom];
+    let from = -1;
+    for (let lane = low; lane <= high; lane += 1) {
+      const on = lane < high && (upright ? inked(lane, inner) : inked(inner, lane));
+      if (on && from < 0) from = lane;
+      if (on || from < 0) continue;
+      found.push({ edge, from, to: lane });
+      from = -1;
+    }
+  }
+  return found;
+}
+
+/** All bars that have the colour under the click, from left to right or from top to bottom. Those that are cut off at an edge of the area are followed beyond it. */
+export function findBars(pixels: Pixels, seed: Point, options: BarsOptions): Bars | BarsProblem {
+  let { area } = options;
+  let found = barsIn(pixels, seed, options);
+  for (let round = 0; round < 3 && typeof found !== "string"; round += 1) {
+    const inked = matcher(pixels, found.look.ink, found.look.tolerance);
+    // The marks of an axis can have the colour of the bars, but they are thin.
+    const slim = Math.max(2, median(found.bars.map(({ width }) => width)) * 0.4);
+    const wider = widened(pixels, area, inked, crossingsOf(area, inked).filter(({ from, to }) => to - from >= slim), { least: () => 2, slim });
+    const again = wider && barsIn(pixels, seed, { ...options, area: wider });
+    if (!again || typeof again === "string") break;
+    [area, found] = [wider, again];
+  }
+  return found;
+}
+
+function barsIn(pixels: Pixels, seed: Point, { area, tolerance, upright: wanted }: BarsOptions): Bars | BarsProblem {
   const sx = Math.floor(seed.x);
   const sy = Math.floor(seed.y);
   if (!inArea(area, sx, sy)) return "nothing";

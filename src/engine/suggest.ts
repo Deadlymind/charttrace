@@ -35,9 +35,9 @@ export function suggestAxes(pixels: Pixels, glyphs: readonly Glyph[]): Axes | nu
   /** Cut off where the axes run, at the foot of the numbers on `side` and `foot`. */
   const cut = (box: Area, side: number, foot: number): Area => ({ left: cutAt(box.left, side, -1, most), top: cutAt(box.top, foot, -1, most), right: cutAt(box.right, side, 1, most), bottom: cutAt(box.bottom, foot, 1, most) });
   const seen = cut(found.box, straightened(found.pins[2], tilt).x, straightened(found.pins[0], tilt).y);
-  const y = readLabels(page, { ...found, box: seen }, glyphs, "y");
+  const y = readLabels(page, { ...found, box: seen, marked: found.box }, glyphs, "y");
   const tall = stretched(seen, "y", y, found.guessed);
-  const x = readLabels(page, { ...found, box: tall }, glyphs, "x");
+  const x = readLabels(page, { ...found, box: tall, marked: found.box }, glyphs, "x");
   const box = stretched(tall, "x", x, found.guessed);
   const back = (x: number, y: number) => straightened({ x, y }, -tilt);
   // Where both axes run, on the straight page. At the foot of the numbers, and not where the grid could last be seen.

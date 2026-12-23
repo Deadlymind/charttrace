@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { drawBox, sheet } from "./drawing";
 import { findAxes, greyOf } from "./frame";
 import { findLaw, readLabels } from "./labels";
+import { panelOf } from "./panel";
 import { type Glyph, glyphCells, numbersIn, readWord, signsOf } from "./signs";
 import { suggestAxes } from "./suggest";
 import type { Pixels, Rgb } from "./types";
@@ -116,6 +117,31 @@ test("short marks beside the numbers are no signs, and the numbers may stand on 
   const axes = suggestAxes(pixels, glyphs);
   expect(axes?.values).toEqual(["", "", "150", "170"]);
   for (const [index, y] of [440, 40].entries()) expect(Math.hypot((axes?.pins[index + 2]?.x ?? 0) - 780, (axes?.pins[index + 2]?.y ?? 0) - y)).toBeLessThan(1.5);
+});
+
+test("the marks of axes without numbers are no words", () => {
+  const pixels = sheet(720, 400);
+  const ink: Rgb = [40, 40, 40];
+  drawBox(pixels, 80, 40, 82, 322, ink);
+  drawBox(pixels, 80, 320, 682, 322, ink);
+  for (let index = 0; index < 7; index += 1) drawBox(pixels, 80 + index * 100, 322, 82 + index * 100, 330, ink);
+  for (let index = 0; index < 5; index += 1) drawBox(pixels, 72, 40 + index * 70, 80, 42 + index * 70, ink);
+  const axes = suggestAxes(pixels, glyphs);
+  expect([axes?.values, axes?.names]).toEqual([["", "", "", ""], undefined]);
+  expect(axes?.pins.map((pin) => pin && [Math.round(pin.x), Math.round(pin.y)])).toEqual([[81, 321], [681, 321], [81, 321], [81, 41]]);
+});
+
+test("an old page that is darker along its edges is not the field of a chart", () => {
+  const [border, page, field]: Rgb[] = [[225, 207, 163], [233, 216, 172], [226, 232, 240]];
+  const pixels = sheet(900, 520, border);
+  drawBox(pixels, 16, 16, 884, 504, page);
+  drawBox(pixels, 99.5, 40, 100.5, 440, [40, 40, 40]);
+  drawBox(pixels, 100, 439.5, 820, 440.5, [40, 40, 40]);
+  expect(panelOf(pixels)).toBeNull();
+  // A field with room for numbers beside it is one.
+  const chart = sheet(900, 520, page);
+  drawBox(chart, 100, 40, 820, 440, field);
+  expect(panelOf(chart)).toMatchObject({ left: 100, top: 40, right: 820, bottom: 440 });
 });
 
 test("the pins stand where a number is printed, not at the edge of the box", () => {

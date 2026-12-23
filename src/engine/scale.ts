@@ -1,5 +1,6 @@
 // From places in the picture to values on the axes, and back.
-import { daysBetween, isDay, latinDigits, markSteps, readDay, stepNear, writeDay } from "./dates";
+import { type Amount, amountOf, readNumber, type Sign, signIn } from "./amounts";
+import { daysBetween, isDay, markSteps, readDay, stepNear, writeDay } from "./dates";
 import type { Area, Pixels, Point, Side } from "./types";
 import { fitArea } from "./types";
 
@@ -18,10 +19,12 @@ export type Axes = {
   parts?: readonly [x: number, y: number];
   /** An axis with words instead of numbers. Its values count them, from 1 on. The list is what they say, as far as it was typed. */
   names?: { side: Side; list: readonly string[] };
+  /** The sign for decimals, once somebody has said it. 1.234 can be read in two ways. */
+  decimal?: Sign;
 };
 
 /** Why an axis cannot be used yet. */
-export type ScaleProblem = "pins" | "close" | "number" | "same" | "positive" | "range" | "dates";
+export type ScaleProblem = "pins" | "close" | "number" | "units" | "same" | "positive" | "range" | "dates";
 
 export type Scale = {
   ok: true;
@@ -40,37 +43,33 @@ export type Scale = {
 };
 export type NoScale = { ok: false; side: Side; problem: ScaleProblem };
 
-/** Reads a number the way people write it: 1,5 and 1.5, 1 200 and 1,200, 10^3, −4 and 5e6. */
-export function readNumber(text: string): number {
-  const plain = latinDigits(text)
-    .trim()
-    .replace(/[\u2212\u2013]/g, "-")
-    .replace(/[\s\u00a0\u202f'’\u066c]/g, "")
-    .replace(/\u066b/g, ".");
-  if (!plain) return Number.NaN;
-  const power = /^([+-]?\d+(?:[.,]\d+)?)?(?:\*|x|×)?10\^?\(?([+-]?\d+)\)?$/i.exec(plain);
-  if (power && plain.includes("^")) return Number((power[1] ?? "1").replace(",", ".")) * 10 ** Number(power[2]);
-  // One comma is a decimal comma, unless exactly three digits follow a short group: 1,200.
-  const text2 = /^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(plain) ? plain.replace(/,/g, "") : /^[+-]?\d{1,3}(\.\d{3}){2,}(,\d+)?$/.test(plain) ? plain.replace(/\./g, "").replace(",", ".") : plain.replace(",", ".");
-  return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text2) ? Number(text2) : Number.NaN;
-}
+/** The sign for decimals in this chart: said by somebody, or shown by one of the other values. */
+const signOf = (axes: Axes): Sign | null => axes.decimal ?? signIn(axes.values);
 
-/**
- * What else a number may mean: 1.234 is a little more than one in English, and
- * more than a thousand in German. Null when there is only one way to read it.
- */
-export function otherReading(text: string): string | null {
-  const plain = latinDigits(text).trim();
-  if (!/^[+-]?[1-9]\d{0,2}[.,]\d{3}$/.test(plain)) return null;
-  const whole = plain.replace(/[.,]/, "");
-  return readNumber(plain) === Number(whole) ? plain.replace(",", ".") : whole;
+/** The first value that can be read in two ways, with both of them. Null when all of them are clear. */
+export function unclearIn(axes: Axes): { index: number; text: string; value: number; other: number; sign: Sign } | null {
+  const sign = signOf(axes);
+  const index = axes.values.findIndex((text) => amountOf(text, sign).open);
+  if (index < 0) return null;
+  const text = axes.values[index];
+  const value = readNumber(text);
+  const [point, comma] = [readNumber(text, "."), readNumber(text, ",")];
+  return { index, text, value, other: value === point ? comma : point, sign: value === point ? "." : "," };
 }
 
 /** Reads the values of an axis. As soon as one of them is a date, the other may be a plain year. */
-export function readEnds(texts: readonly string[]): { ends: number[]; dates: boolean } {
-  const ends = texts.map(readNumber);
+export function readEnds(texts: readonly string[], sign: Sign | null = signIn(texts)): { ends: number[]; dates: boolean } {
+  const ends = texts.map((text) => readNumber(text, sign));
   const dates = texts.some((text, index) => Number.isNaN(ends[index]) && !Number.isNaN(readDay(text)));
   return { ends: dates ? texts.map((text) => readDay(text, true)) : ends, dates };
+}
+
+/** Whether two values can stand on one axis: 70 % and 5 kg cannot. A unit at one of them counts for both. */
+function sameUnits([one, other]: readonly Amount[], log: boolean): boolean {
+  if (one.unit && other.unit && one.unit !== other.unit) return false;
+  // Beside 70 million, a plain 10 most likely means ten million, too.
+  const [small, large] = [one, other].sort((a, b) => Math.abs(a.value) - Math.abs(b.value));
+  return log || large.times === 1 || small.times > 1 || small.value === 0 || Math.abs(large.value / small.value) <= 1000;
 }
 
 const cross = (a: Point, b: Point) => a.x * b.y - a.y * b.x;
@@ -94,14 +93,15 @@ export function scaleOf(axes: Axes, side: Side): Scale | NoScale {
   const {
     ends: [from, to],
     dates,
-  } = readEnds(axes.values.slice(at, at + 2));
+  } = readEnds(axes.values.slice(at, at + 2), signOf(axes));
   // On a straight page only the distance along the axis counts, so pins may sit at different heights.
   const own = axes.tilted ? minus(b, a) : side === "x" ? { x: b.x - a.x, y: 0 } : { x: 0, y: b.y - a.y };
   const length = Math.hypot(own.x, own.y);
   if (length < 1) return no("close");
   if (!Number.isFinite(from) || !Number.isFinite(to)) return no("number");
-  if (from === to) return no("same");
   const log = axes.logs[side === "x" ? 0 : 1];
+  if (!dates && !sameUnits(axes.values.slice(at, at + 2).map((text) => amountOf(text, signOf(axes))), log)) return no("units");
+  if (from === to) return no("same");
   if (log && dates) return no("dates");
   if (log && Math.min(from, to) <= 0) return no("positive");
   let other = direction(axes, side === "x" ? "y" : "x");

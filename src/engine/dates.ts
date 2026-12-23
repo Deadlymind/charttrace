@@ -58,6 +58,9 @@ function monthNames(): Map<string, number> {
   return names;
 }
 
+/** Whether a word names a month in one of these languages. */
+export const isMonth = (word: string): boolean => monthNames().has(word.toLowerCase().replace(/\.$/, ""));
+
 /**
  * Reads a date the way people write it: 2024-03-31, 2024-03, 31.3.2024,
  * Mar 2024, 31 March 2024 or Q1 2024. NaN when it is none, or when it can be
