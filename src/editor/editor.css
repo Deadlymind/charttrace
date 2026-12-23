@@ -1352,7 +1352,7 @@ html:not([lang="en"]) .export .button {
     font-size: 14px;
     line-height: 1.15;
     text-align: start;
-    hyphens: auto;
+    hyphens: manual;
   }
   .tracing-switch svg {
     flex: none;
