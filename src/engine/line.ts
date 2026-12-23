@@ -5,7 +5,9 @@ import { colourAt, commonColour, cover, difference, matcher, type Probe, paperAr
 import { overDashes } from "./dashes";
 import { type Grid, gridBehind, groundAt, isGrid, usualColour } from "./ground";
 import { type Inked, insides, remembered, tinted } from "./hollows";
-import { overMarks } from "./marks";
+import { pieceInKey, stopsAtBox } from "./key";
+import { endAt, endingOf, leadThrough, lidOn, lumpsOn } from "./lids";
+import { type Mark, overMarks } from "./marks";
 import { heightAt, type LineDoubt, lineDoubts, type Path } from "./path";
 import { type Crossing, widened } from "./room";
 import { isJagged, stepsOf } from "./steps";
@@ -110,9 +112,11 @@ export function strokeAt(pixels: Pixels, x: number, near: number, reach: number,
 /**
  * Tells the columns, or the rows, that a line of the grid or the frame runs
  * along. It may be dashed, or broken by the lines that cross it, but it leaves
- * ink in nearly every part of the way, which a curve does not.
+ * ink in nearly every part of the way, which a curve does not. In a large
+ * picture some of its pixels are enough: every `stride` of them, and one more
+ * every second time, or the dashes of a line could all be missed.
  */
-export function ruler(from: number, to: number, isInk: (at: number, along: number) => boolean): (at: number) => boolean {
+export function ruler(from: number, to: number, isInk: (at: number, along: number) => boolean, stride = 1): (at: number) => boolean {
   const known = new Map<number, { full: boolean; share: number }>();
   const parts = 8;
   const long = (to - from) / parts;
@@ -120,10 +124,13 @@ export function ruler(from: number, to: number, isInk: (at: number, along: numbe
     let [filled, all] = [0, 0];
     for (let part = 0; part < parts; part += 1) {
       const end = Math.round(from + (part + 1) * long);
-      let ink = 0;
-      for (let along = Math.round(from + part * long); along < end; along += 1) if (isInk(at, along)) ink += 1;
-      if (ink >= long * 0.25) filled += 1;
-      all += ink;
+      let [ink, tried] = [0, 0];
+      for (let along = Math.round(from + part * long); along < end; along += stride > 1 && tried % 2 ? stride + 1 : stride) {
+        tried += 1;
+        if (isInk(at, along)) ink += 1;
+      }
+      if (ink >= tried * 0.25) filled += 1;
+      all += (ink * long) / Math.max(1, tried);
     }
     return { full: long >= 4 && filled >= parts - 1, share: all / (to - from) };
   };
@@ -150,7 +157,7 @@ export function ruler(from: number, to: number, isInk: (at: number, along: numbe
 export type LineOptions = { area: Area; /** Leave it out to have it judged from the contrast under the click. */ tolerance?: number };
 
 /** A line that was followed with one idea of its colour: how far off that colour it was in every column, in how many columns another colour is mixed in, and how many in a row are hidden. At its ends it may go on behind something else: `veiled` columns were drawn there without being seen. `gaps` are the closed gaps it was followed across, as if they were hollow marks. */
-type Trace = { path: Path; off: number[]; mixed: number; hidden: number; veiled: number; gaps: { wide: number; tall: number }[]; /** A line along the edge of an area. */ rim?: Probe };
+type Trace = { path: Path; /** How large a share of its marks, or of the strokes between them, was really measured. */ sure?: number; off: number[]; mixed: number; hidden: number; veiled: number; gaps: { wide: number; tall: number }[]; /** A line along the edge of an area. */ rim?: Probe; /** The first and the last column in which it was seen. A line with marks is taken to end in the middle of the last one. */ seen: readonly [number, number]; /** The piece in the key of the chart that it was followed into. */ piece?: Area; /** Set when it is not known to go on behind the key. */ cut?: 1 | -1 };
 
 /** The rows of columns for which something holds, each with the first column and the one after the last. */
 function stretches(list: readonly boolean[]): [from: number, to: number][] {
@@ -181,6 +188,66 @@ function goesStraight(centres: readonly number[], from: number, to: number): boo
   if (Math.max(before.rest, after.rest) > 0.35) return false;
   for (let at = from; at <= to; at += 1) if (Math.max(Math.abs(before.at(at) - after.at(at)), Math.abs(before.at(at) - centres[at])) > 1.2) return false;
   return true;
+}
+
+/**
+ * The last columns of a line may lie in something else, such as a mark of
+ * another shade, where its height is a guess. A stroke that comes there
+ * straight leads on to its end. `clean` tells whether it can be seen in a
+ * column as in the others, and `bare` whether there is only paper at a place.
+ */
+function straightEnds(centres: number[], usual: number, clean: (index: number) => boolean, bare: (index: number, height: number) => boolean): void {
+  for (const way of [1, -1] as const) {
+    const last = way > 0 ? centres.length - 1 : 0;
+    for (let zone = 3; zone <= Math.min(20, centres.length / 3); zone += 1) {
+      const [from, to] = way > 0 ? [last - zone - 20, last - zone] : [zone, zone + 20];
+      if (from < 0 || to >= centres.length) break;
+      const stroke = straight(centres, from, to);
+      if (stroke.rest > 0.35) continue;
+      const columns = Array.from({ length: zone }, (_, step) => last - way * step);
+      const off = Math.max(...columns.map((at) => Math.abs(centres[at] - stroke.at(at))));
+      if (off > Math.max(1, usual * 0.5) && columns.filter((at) => !clean(at)).length > zone * 0.6 && columns.filter((at) => bare(at, stroke.at(at))).length < 2) for (const at of columns) centres[at] = stroke.at(at);
+      break;
+    }
+  }
+}
+
+/**
+ * The same in the middle of a line: marks of another shade lie over its bends,
+ * and what was followed there is the edge of a mark. Two straight strokes that
+ * lead into such a place meet in it. Tells whether there is a place left where
+ * they do not meet, so that nobody can tell how the line goes on inside.
+ */
+function straightInside(centres: number[], usual: number, clean: (index: number) => boolean, bare: (index: number, height: number) => boolean): boolean {
+  const dirty = centres.map((_, index) => !clean(index));
+  const zones: [number, number][] = [];
+  for (const [from, to] of stretches(dirty)) {
+    const last = zones[zones.length - 1];
+    if (last && from - last[1] <= 4) last[1] = to;
+    else zones.push([from, to]);
+  }
+  let open = false;
+  for (const [first, end] of zones) {
+    const [from, to] = [first - 2, end + 1];
+    if (end - first < 4 || to - from > Math.max(24, 12 * usual)) continue;
+    const reach = clamp(to - from, 8, 16);
+    if (from < reach || to + reach >= centres.length) continue;
+    const [before, after] = [straight(centres, from - reach, from - 1), straight(centres, to + 1, to + reach)];
+    if (Math.max(before.rest, after.rest) > 0.35) continue;
+    const columns = Array.from({ length: to + 1 - from }, (_, step) => from + step);
+    const meet = (after.at(0) - before.at(0)) / (before.slope - after.slope);
+    const joins = meet > from - 1 && meet < to + 1;
+    if (!joins && Math.max(Math.abs(before.at(to) - after.at(to)), Math.abs(before.at(from) - after.at(from))) > 1.2) {
+      if (columns.some((at) => Math.min(Math.abs(centres[at] - before.at(at)), Math.abs(centres[at] - after.at(at))) > Math.max(2, usual))) open = true;
+      continue;
+    }
+    const way = columns.map((at) => (joins ? (at < meet ? before : after).at(at) : (before.at(at) * (to - at) + after.at(at) * (at - from)) / (to - from)));
+    if (Math.max(...columns.map((at, index) => Math.abs(centres[at] - way[index]))) <= Math.max(1, usual * 0.5) || columns.filter((at, index) => bare(at, way[index])).length > 1) continue;
+    columns.forEach((at, index) => {
+      centres[at] = way[index];
+    });
+  }
+  return open;
 }
 
 type Field = { edge: number[]; ground: number; stacked: boolean; hidden: number };
@@ -293,14 +360,36 @@ function outlineOf({ pixels, paper, ink }: Context, left: number, edge: readonly
   return found.every((nub) => nub > 0.2) && half < 4 ? half : 0;
 }
 
+/**
+ * Many pictures that were sent around keep their brightness in every pixel, and
+ * their colours only for every second one. There a thin line looks greyer than
+ * it was drawn, and the marks on it do not. Tells whether a colour is as bright
+ * as the ink and of the same kind, but stronger.
+ */
+function washedOut({ data, width }: Pixels, ink: Rgb): Inked {
+  const light = 0.299 * ink[0] + 0.587 * ink[1] + 0.114 * ink[2];
+  const [red, blue] = [ink[0] - light, ink[2] - light];
+  const own = Math.hypot(red, blue);
+  // Grey has no kind of colour that could be stronger.
+  if (own < 30) return () => false;
+  return (x, y) => {
+    const at = (y * width + x) * 4;
+    const bright = 0.299 * data[at] + 0.587 * data[at + 1] + 0.114 * data[at + 2];
+    if (Math.abs(bright - light) >= 18) return false;
+    const [r, b] = [data[at] - bright, data[at + 2] - bright];
+    const much = Math.sqrt(r * r + b * b);
+    return much > own && much < 3 * own && r * red + b * blue > 0.985 * much * own;
+  };
+}
+
 /** Follows the line under a mark in both directions, taking every colour up to `allowed` away from the ink for the line. */
-function trace(pixels: Pixels, start: Probe, area: Area, allowed: number, tint: Inked, hollow: Inked): Trace | null {
+function trace(pixels: Pixels, start: Probe, area: Area, allowed: number, tint: Inked, hollow: Inked, skipped: readonly Area[] = []): Trace | null {
   const { ink, paper } = start;
   const grid = gridBehind(pixels, area, { ink, paper, tolerance: allowed });
-  const near = matcher(pixels, ink, allowed);
-  const inked = remembered(area, (x, y) => near(x, y) && !isGrid(grid, x, y, colourAt(pixels, x, y)));
+  const [near, strong] = [matcher(pixels, ink, allowed), washedOut(pixels, ink)];
+  const inked = remembered(area, (x, y) => (near(x, y) || strong(x, y)) && !isGrid(grid, x, y, colourAt(pixels, x, y)));
   const within = (x: number, y: number) => x >= area.left && y >= area.top && x < area.right && y < area.bottom;
-  const own: Inked = (x, y) => within(x, y) && (inked(x, y) || hollow(x, y));
+  const own: Inked = (x, y) => within(x, y) && (inked(x, y) || hollow(x, y)) && !skipped.some((piece) => inArea(piece, x, y));
   const context: Context = { pixels, area, matches: own, ink, paper, grid };
   const usual = Math.max(2, start.thickness);
   const ruled = ruler(area.top, area.bottom, inked);
@@ -366,7 +455,7 @@ function trace(pixels: Pixels, start: Probe, area: Area, allowed: number, tint: 
 
   /** Columns without any ink of the line, first and last. */
   const holes: [number, number][] = [];
-  const barred = ruler(area.left, area.right, (y, x) => strength(x, y) > 0.2);
+  const barred = ruler(area.left, area.right, (y, x) => strength(x, y) > 0.2, Math.max(1, Math.floor((area.right - area.left) / 240)));
   /** Whether what lies over a line at its end was beside it before. Another line that only begins there carries it on, as a forecast does. */
   const passes = (x: number, y: number, steep: number) => {
     const reach = 8 * Math.abs(steep) + 3 * usual + 4;
@@ -555,7 +644,7 @@ function trace(pixels: Pixels, start: Probe, area: Area, allowed: number, tint: 
       });
     }
     const bends = sharpen(field.edge, 2, { area: true }).map(({ at, height }) => ({ x: edge + at + 0.5, y: height }));
-    return { path: { ...plain, centres: field.edge, bends, thickness: 1, field: field.stacked ? "stacked" : "ground" }, off: centres.map(() => 0), mixed: 0, hidden: field.hidden, veiled: 0, gaps: [], rim };
+    return { path: { ...plain, centres: field.edge, bends, thickness: 1, field: field.stacked ? "stacked" : "ground" }, off: centres.map(() => 0), mixed: 0, hidden: field.hidden, veiled: 0, gaps: [], seen: [edge, edge + centres.length - 1], rim };
   }
   /** The middle of the stroke where nothing touches it: at a height, or anywhere if it is alone in its column. */
   const middle = (x: number, near: number | null): number | null => {
@@ -583,7 +672,21 @@ function trace(pixels: Pixels, start: Probe, area: Area, allowed: number, tint: 
   const open = holes.filter(([from, to]) => to - from < 6 * usual + 12 && Array.from({ length: to + 1 - from }, (_, step) => from + step).every((x) => !covered(x, Math.floor(centres[x - edge]))));
   const inDashes = open.length >= 4 && open.length > holes.length * 0.6;
   // The ends of the dashes are thinner than the line, and its dots are no marks.
-  const marked = overMarks(plain, thin[Math.floor(thin.length * (inDashes ? 0.75 : 0.35))] ?? usual, { x: column, y: origin }, area, { own, inked, soft, middle, onGrid });
+  const stroke = thin[Math.floor(thin.length * (inDashes ? 0.75 : 0.35))] ?? usual;
+  const pens = { own, inked, soft, middle, onGrid };
+  let marked = overMarks(plain, stroke, { x: column, y: origin }, area, pens);
+  /** From where on a pixel holds ink. Pale marks on a black line are far paler than that line. */
+  const visible = Math.min(0.3, 55 / start.contrast);
+  /** Whether a pixel and all beside it have the same shade. The soft edge of a stroke is never as wide. */
+  const even = (x: number, y: number) => [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dy]) => within(x + dx, y + dy) && difference(colourAt(pixels, x, y), colourAt(pixels, x + dx, y + dy)) < 16);
+  /** Marks of another colour than the line, which cover it. */
+  const lid = (marked.sure ?? 0) > 0.6 ? null : lidOn(pixels, edge, centres, stroke, area, { ink, paper }, (x, y) => strength(x, y) >= visible && !inked(x, y) && (unlike(x, y) || strength(x, y) > 1.25 || even(x, y)));
+  const covering = lid && overMarks(plain, stroke, { x: column, y: origin }, area, pens, { ...lid, fits: (marks) => leadThrough(edge, centres, marks) });
+  // The soft edge of a dark mark can look like a ring in the colour of the line.
+  const underLids = covering?.marks && covering.marks.length > (marked.marks?.length ?? 0) ? covering.marks : [];
+  if (covering && underLids.length) marked = covering;
+  const { sure, ...plainly } = marked;
+  marked = plainly;
   /** Whether a run holds another line as well. The soft edges of a stroke hold all shades between ink and paper, but inside of it there is only one. */
   const isMixed = (x: number, heights: readonly number[], index: number, run: Run) => {
     const steep = Math.ceil(Math.hypot(1, heights[Math.min(heights.length - 1, index + 1)] - heights[Math.max(0, index - 1)]) / 2);
@@ -606,10 +709,69 @@ function trace(pixels: Pixels, start: Probe, area: Area, allowed: number, tint: 
   if (dashed) centres.forEach((_, index) => {
     centres[index] = dashed.height(edge + index + 0.5);
   });
+  // Any ink, and what it closes in. A mark may have a white middle.
+  const upright = ruler(area.top, area.bottom, (x, y) => strength(x, y) > 0.2, Math.max(1, Math.floor((area.bottom - area.top) / 240)));
+  // Where the grid is covered by paper again, as in a ring, there is no ink either.
+  const holds = (x: number, y: number) => within(x, y) && strength(x, y) > visible && difference(colourAt(pixels, x, y), paper) > visible * start.contrast;
+  /** Whether ink goes on beyond a line of the grid on both sides of it. */
+  const through = (onLine: (step: number) => boolean, inkAt: (step: number) => boolean) =>
+    [-1, 1].every((way) => {
+      let step = way;
+      while (onLine(step) && Math.abs(step) < 6) step += way;
+      return inkAt(step);
+    });
+  const drawn = remembered(area, (x, y) => holds(x, y) && (!barred(y) || through((step) => barred(y + step), (step) => holds(x, y + step))) && (!upright(x) || through((step) => upright(x + step), (step) => holds(x + step, y))));
+  const inRing = insides(area, drawn, Math.max(12, 8 * stroke));
+  const filled = remembered(area, (x, y) => drawn(x, y) || inRing(x, y));
+  const any = (x: number, y: number) => within(x, y) && filled(x, y);
+  const anySoft = (x: number, y: number) => (any(x, y) ? 1 : within(x, y) ? Math.min(1, strength(x, y), difference(colourAt(pixels, x, y), paper) / start.contrast) : 0);
+  /** Marks that hide the line, but not where it goes. */
+  const known: Mark[] = underLids.map((mark) => ({ ...mark, radius: 3 * stroke + 4 }));
+  /** Whether marks hide how the line goes on. */
+  let lostInside = false;
+  if (!dashed && !marked.marks) {
+    /** The runs of the line in each column, with how far each is from its ink. */
+    const seen = centres.map((height, index) => runsIn(context, edge + index, height - 1, height + 1)[0]);
+    const offs = seen.map((run, index) => (run ? offBy(edge + index, run) : 999));
+    const most = median(offs) * 1.5 + 12;
+    const steep = (index: number) => Math.hypot(1, (centres[Math.min(centres.length - 1, index + 3)] - centres[Math.max(0, index - 3)]) / 6);
+    // A mark is only so tall. What is taller is the line itself, where it goes up or down in a step.
+    const tall = (index: number) => (seen[index] ? lengthOf(seen[index]) : 0);
+    const lumps = lumpsOn(edge, centres, stroke, any, anySoft);
+    known.push(...lumps);
+    const clean = (index: number) => ((offs[index] <= most && tall(index) <= 1.6 * usual * steep(index) + 1.5) || tall(index) > 8 * usual + 8) && !lumps.some((one) => Math.abs(edge + index + 0.5 - one.x) <= one.radius + 1);
+    const bare = (index: number, height: number) => strength(edge + index, Math.floor(height)) < 0.3 && !any(edge + index, Math.floor(height));
+    straightEnds(centres, usual, clean, bare);
+    lostInside = straightInside(centres, usual, clean, bare);
+  }
   const stairs = dashed || marked.marks ? null : stepsOf(centres, usual, (index) => runsIn(context, edge + index, centres[index] - 1, centres[index] + 1)[0] ?? null);
   if (stairs) centres.splice(0, centres.length, ...stairs.heights);
+  if (marked.marks) {
+    // A line may have marks on some of its points only. Its other corners are found as on any line.
+    const { left: from, marks: points } = marked;
+    const heights = [...marked.centres];
+    const free = (x: number) => points.every((point) => Math.abs(point.x - x) > 3 * stroke + 5);
+    const others = sharpen(heights, usual, { stuck: (index, height) => grid(from + index, Math.floor(height)).length > 0, dim: (index) => centres[from + index - edge] !== undefined && dim(from + index - edge) }).filter(({ at }) => free(from + at + 0.5));
+    if (others.length) {
+      marked = {
+        ...marked,
+        centres: marked.centres.map((height, index) => (others.some(({ at }) => Math.abs(at - index) <= 3 * usual + 4) && free(from + index + 0.5) ? heights[index] : height)),
+        bends: [...marked.bends, ...others.map(({ at, height }) => ({ x: from + at + 0.5, y: height }))].sort((a, b) => a.x - b.x),
+      };
+    }
+  }
   const bends = stairs ? [] : dashed ? dashed.corners : marked.marks ? marked.bends : [...sharpen(centres, usual, { stuck: (index, height) => grid(edge + index, Math.floor(height)).length > 0, dim }), ...breaks].map(({ at, height }) => ({ x: edge + at + 0.5, y: height })).sort((a, b) => a.x - b.x);
-  const path: Path = marked.marks ? marked : { ...plain, bends, ...(stairs && { steps: stairs.at.map((at) => edge + at) }), ...(dashed && { gap: Math.max(...open.map(([from, to]) => to + 1 - from)) }) };
+  let path: Path = marked.marks ? marked : { ...plain, bends, ...(stairs && { steps: stairs.at.map((at) => edge + at) }), ...(dashed && { gap: Math.max(...open.map(([from, to]) => to + 1 - from)) }) };
+  const veiled = { left: toLeft.veiled, right: toRight.veiled };
+  for (const way of [1, -1] as const) {
+    const end = way > 0 ? path.left + path.centres.length : path.left;
+    if (path.marks?.some((mark) => Math.abs(mark.x - end) < 2)) continue;
+    const ending = endingOf(path.left, path.centres, way, stroke, own, any, anySoft);
+    if (!ending) continue;
+    path = endAt(path, way, ending);
+    known.push(ending);
+    veiled[way > 0 ? "right" : "left"] = 0;
+  }
   const runs = path.centres.map((height, index) => runsIn(context, path.left + index, height - 1, height + 1)[0]);
   const off = runs.map((run, index) => (run ? offBy(path.left + index, run) : Number.NaN));
   const mixed = runs.filter((run, index) => {
@@ -625,6 +787,7 @@ function trace(pixels: Pixels, start: Probe, area: Area, allowed: number, tint: 
   // Where something else lies over the line, its course is a guess.
   const guessed = path.centres.map((height, index) => {
     const [x, y] = [path.left + index, Math.floor(height)];
+    if (known.some((mark) => Math.abs(mark.x - x - 0.5) <= mark.radius + 2)) return false;
     if (!runs[index]) return lost[index] || [0, -1, 1].some((step) => covered(x, y + step));
     return (off[index] > 1.5 * distinct && usual > 2) || (!hollow(x, y) && unlike(x, y, 1.8 * distinct));
   });
@@ -656,7 +819,7 @@ function trace(pixels: Pixels, start: Probe, area: Area, allowed: number, tint: 
       open.tall = Math.max(open.tall, tall);
     } else gaps.push({ wide: 1, tall });
   });
-  return { path, off, mixed, hidden: longest(guessed), veiled: Math.max(toRight.veiled, toLeft.veiled), gaps };
+  return { path, sure, off, mixed, hidden: lostInside ? Number.POSITIVE_INFINITY : longest(guessed), veiled: underLids.length ? 0 : Math.max(veiled.left, veiled.right), gaps, seen: [edge, edge + centres.length - 1], piece: holes.length ? (pieceInKey(pixels, area, path, own, path.gap ?? 0) ?? undefined) : undefined };
 }
 
 /** Hollow marks look like each other. A single gap was closed by something else: another line, or the line itself where it turns back. */
@@ -704,9 +867,9 @@ function roomFor(pixels: Pixels, path: Path, area: Area): Area | null {
     else list.push({ ...one });
     return list;
   }, []);
-  // A line that starts at an axis can meet one of its marks there, and that is no part of it.
-  const marks = Math.max(14, Math.min(pixels.width, pixels.height) * 0.035);
-  return widened(pixels, area, matcher(pixels, path.ink, path.tolerance), joined, { least: (edge) => (edge === "left" || edge === "right" ? marks : 3), patience: path.gap ?? 0 });
+  // A line that starts at an axis can meet a mark of the axis there, which is no part of it. But where the line has marks of its own, half of one may lie beyond the edge.
+  const beside = path.marks?.length ? 2 : Math.max(14, Math.min(pixels.width, pixels.height) * 0.035);
+  return widened(pixels, area, matcher(pixels, path.ink, path.tolerance), joined, { least: (edge) => (edge === "left" || edge === "right" ? beside : 3), patience: path.gap ?? 0 });
 }
 
 /** Follows a line inside of an area, and stops at its edges. */
@@ -726,16 +889,29 @@ function followIn(pixels: Pixels, seed: Point, { area, tolerance }: LineOptions)
 function followFrom(pixels: Pixels, start: Probe, area: Area, tolerance?: number): Trace | null {
   const grid = gridBehind(pixels, area, start);
   const [tint, faint] = [0.3, 0.1].map((least) => remembered(area, tinted(pixels, start.ink, start.paper, grid, least)));
-  let hollow = remembered(area, insides(area, tint, clamp(7 * start.thickness, 12, Math.max(24, (area.right - area.left) * 0.04))));
-  let first = trace(pixels, start, area, tolerance ?? start.tolerance, faint, hollow);
+  const largest = clamp(7 * start.thickness, 12, Math.max(24, (area.right - area.left) * 0.04));
+  const [ringed, shaded] = [insides(area, tint, largest), insides(area, remembered(area, matcher(pixels, start.ink, tolerance ?? start.tolerance)), largest, tint)];
+  let hollow = remembered(area, (x, y) => ringed(x, y) || shaded(x, y));
+  const skipped: Area[] = [];
+  const look = (allowed: number) => trace(pixels, start, area, allowed, faint, hollow, skipped);
+  let first = look(tolerance ?? start.tolerance);
   if (first?.gaps.length && !first.path.marks && !areMarks(first.gaps)) {
     hollow = () => false;
-    first = trace(pixels, start, area, tolerance ?? start.tolerance, faint, hollow);
+    first = look(tolerance ?? start.tolerance);
+  }
+  // Without the piece in the key the line may go on below the box, or it ends there.
+  let cut: Trace["cut"];
+  while (first?.piece && skipped.length < 3 && !inArea(first.piece, start.x, start.y)) {
+    const { piece } = first;
+    skipped.push(piece);
+    first = look(tolerance ?? start.tolerance);
+    cut = !first ? undefined : first.seen[1] < piece.left + 2 ? 1 : first.seen[0] > piece.right - 2 ? -1 : undefined;
   }
   if (!first) return null;
+  first.cut = cut;
   // Another line of nearly the same colour can lead astray. A stricter look at the colour tells the two apart, as long as the picture is clean.
   const looks = tolerance !== undefined || first.mixed < 3 ? [] : [strictly * 1.6, strictly].filter((one) => one < start.tolerance * 0.8);
-  return looks.reduce((one, allowed) => better(one, trace(pixels, start, area, allowed, faint, hollow)), first);
+  return { ...looks.reduce((one, allowed) => better(one, look(allowed)), first), cut };
 }
 
 const paperOf = (pixels: Pixels): Rgb => paperAround(pixels) ?? commonColour(pixels, wholeArea(pixels), Math.max(1, Math.round(Math.min(pixels.width, pixels.height) / 300)));
@@ -766,7 +942,7 @@ function besideField(pixels: Pixels, start: Probe, area: Area): Probe {
 }
 
 /** What may be wrong with a line that was followed. */
-function doubtsAbout(pixels: Pixels, { path, hidden, veiled }: Trace, area: Area): LineDoubt[] {
+function doubtsAbout(pixels: Pixels, { path, hidden, veiled, seen, cut }: Trace, area: Area): LineDoubt[] {
   const width = area.right - area.left;
   const inked = matcher(pixels, path.ink, Math.min(path.tolerance, 1.5 * strictly));
   /** Whether ink of its colour goes on for most of the way from an end of the line to the edge of the chart. */
@@ -801,7 +977,19 @@ function doubtsAbout(pixels: Pixels, { path, hidden, veiled }: Trace, area: Area
     // A bar or a filled area behind the line hides nothing.
     return ink < long * (3 * path.thickness + 4);
   };
-  const early = goesOn(area.left + 2, path.left - 2) || goesOn(path.left + path.centres.length + 2, area.right - 2) || runsOn(-1) || runsOn(1);
+  /** Whether the line stops at a box that lies over the chart, and may go on behind it. A mark at its end shows that it does not. */
+  const atBox = (way: 1 | -1) => {
+    const [own, end] = [way > 0 ? path.left + path.centres.length - 1 : path.left, seen[way > 0 ? 1 : 0]];
+    const mark = path.marks?.find(({ x }) => Math.abs(x - own) < 2);
+    if (mark) {
+      let [top, bottom] = [Math.floor(mark.y), Math.floor(mark.y)];
+      while (inked(Math.floor(mark.x), top - 1)) top -= 1;
+      while (inked(Math.floor(mark.x), bottom + 1)) bottom += 1;
+      if (Math.abs(end - own) < (bottom + 1 - top) / 2 + 3) return false;
+    }
+    return cut === way || stopsAtBox(pixels, path, end, way, ruled);
+  };
+  const early = atBox(-1) || atBox(1) || goesOn(area.left + 2, path.left - 2) || goesOn(path.left + path.centres.length + 2, area.right - 2) || runsOn(-1) || runsOn(1);
   const doubts: Record<LineDoubt, boolean> = { early, hidden: hidden > Math.max(14, width * 0.03) || veiled > 3, steps: Boolean(path.steps), jagged: !path.steps && isJagged(path.centres, path.thickness) };
   return lineDoubts.filter((doubt) => doubts[doubt]);
 }
@@ -831,6 +1019,7 @@ function better(one: Trace, other: Trace | null): Trace {
   // Marks look smaller to a strict eye, and may then be missed.
   const [some, others] = [a.marks?.length ?? 0, b.marks?.length ?? 0];
   if (Math.min(some, others) < Math.max(some, others) * 0.8) return some > others ? one : other;
+  if (one.sure !== undefined && other.sure !== undefined && Math.abs(one.sure - other.sure) > 0.1) return one.sure > other.sure ? one : other;
   if (apart > 3 && Math.abs(more / apart) > 4) return more > 0 ? other : one;
   // Equally good: the stricter look has mixed in less of the other colour, unless it has lost sight of the line in between.
   const lost = ({ off }: Trace) => off.filter(Number.isNaN).length;

@@ -2,9 +2,9 @@
 // what is saved. sets.json says which charts, and how the pins are set.
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "@playwright/test";
-import { type Named, setOf, sheetOf } from "./charts";
-import { draw } from "./draw";
+import { type Page, test } from "@playwright/test";
+import { type Chart, type Kind, type Named, setOf, sheetOf } from "./charts";
+import { type Drawn, draw, onePage, type Spot } from "./draw";
 import { type Judged, judge } from "./judge";
 import sets from "./sets.json";
 import { openDesk, type Seen, visit, type Way } from "./visit";
@@ -15,10 +15,23 @@ const report = path.join(__dirname, ".report");
 /** So many charts are opened one after the other in the same editor. */
 const portion = 12;
 
-for (const set of sets.sets) {
+/** The picture of a chart, and where everything is in it. A second chart on the same page moves the first one. */
+async function pictureOf(page: Page, chart: Chart): Promise<Drawn> {
+  const own = await page.evaluate(draw, sheetOf(chart));
+  if (!chart.other) return own;
+  const { below, first } = chart.other;
+  const next = await page.evaluate(draw, sheetOf(chart.other.chart));
+  const whole = await page.evaluate(onePage, { pictures: (first ? [own, next] : [next, own]).map(({ bytes }) => bytes), below });
+  const off = first ? { x: 0, y: 0 } : below ? { x: 0, y: next.height } : { x: next.width, y: 0 };
+  const move = <T extends Spot>(spot: T): T => ({ ...spot, x: spot.x + off.x, y: spot.y + off.y });
+  const moved = (prints: Drawn["prints"]["x"]) => prints.map((print) => ({ ...move(print), word: move(print.word) }));
+  return { ...own, ...whole, frame: [move(own.frame[0]), move(own.frame[1])], spots: own.spots.map((list) => list.map(move)), prints: { x: moved(own.prints.x), y: moved(own.prints.y) } };
+}
+
+for (const [set, ways] of Object.entries(sets) as [string, Way[]][]) {
   const [kind, seed] = set.split(" ");
-  const charts = setOf(kind as "known" | "other", Number(seed));
-  for (const way of sets.ways as Way[]) {
+  const charts = setOf(kind as Kind, Number(seed));
+  for (const way of ways) {
     for (let from = 0; from < charts.length; from += portion) {
       test(`${set}, ${way}, from ${from}`, async ({ page }) => {
         await page.setViewportSize({ width: 1440, height: 900 });
@@ -26,11 +39,11 @@ for (const set of sets.sets) {
         await openDesk(page);
         for (const { style, name, chart } of charts.slice(from, from + portion)) {
           const sheet = sheetOf(chart);
-          const drawn = await page.evaluate(draw, sheet);
+          const drawn = await pictureOf(page, chart);
           const began = Date.now();
           const row: Row = { set, way, style, name, ms: 0 };
           try {
-            row.seen = await visit(page, name.replace(/\W+/g, "-"), sheet, drawn, way);
+            row.seen = await visit(page, name.replace(/\W+/g, "-"), sheet, drawn, way, chart.other !== undefined);
             Object.assign(row, judge(sheet, drawn, row.seen));
           } catch (error) {
             // An editor that hangs or breaks is a fault of its own. The next chart gets a fresh one.

@@ -7,8 +7,8 @@ import { probe } from "@/engine/colour";
 import { roomForDots } from "@/engine/dots";
 import { ask, newestOnly } from "@/engine/reader";
 import { doubtsOf } from "@/engine/doubts";
-import { type Axes, plotArea } from "@/engine/scale";
-import type { Format, Layout } from "@/engine/table";
+import { coveredBy } from "@/engine/found";
+import { type Axes, foundAt, plotArea } from "@/engine/scale";
 import type { Point } from "@/engine/types";
 import { plural, t } from "@/i18n";
 import { readableSize, readKey, removeKey, toast, useDraft, useHistory } from "@/kit";
@@ -17,13 +17,13 @@ import { axesOf, hatsLost, isPrintId, placeOn, type PrintId, printOf } from "@/p
 import { readPrint } from "@/prints/read";
 import { scanOf } from "@/prints/render";
 import { useLocale } from "@/use-locale";
+import type { Look } from "./exporting";
 import { draftName, type Handover, handoverKey, largestPicture } from "./handover";
-import { fromBase64, type Loaded, load, PictureError, pictureFromPrint, pictureOf } from "./pictures";
+import { fromBase64, type Loaded, load, PictureError, pictureFromPrint, pictureOf, straightened } from "./pictures";
 import { type Project, projectEnding, readProject } from "./project";
 import { activeOf, addPoint, mostSeries, newWork, type Picture, take, takeAxes, type Work } from "./work";
-import { doubtText, firstDoubt, measureText, type Tool, unclearText } from "./words";
+import { doubtText, figure, firstDoubt, measureText, type Tool, unclearText } from "./words";
 
-export type Look = { format: Format; layout: Layout };
 /** The four sheets of the panel. The first one belongs to the tool in hand. */
 export type Tab = "tool" | "numbers" | "check" | "curve";
 type Saved = { work: Work; look: Look };
@@ -31,6 +31,8 @@ type Saved = { work: Work; look: Look };
 export type Note = { tone: "done" | "problem" | "busy" | "doubt"; words: () => string };
 
 const version = 1;
+/** A page that is tilted by no more than this, in degrees, is read as it is. */
+const readable = 3;
 
 export type Editor = ReturnType<typeof useEditor>;
 
@@ -139,24 +141,32 @@ export function useEditor() {
     [],
   );
 
-  /** Looks for the axes and the numbers beside them. Null when there are none, or when something else is on the table by now. */
+  /** Looks for the axes and the numbers beside them. Null when there are none. */
   const findAxes = useCallback(
     async (of: Picture): Promise<Axes | null> => {
       busy(() => t("Looking for the axes …"));
-      const found = await load(of)
+      return load(of)
         .then(({ key }) => ask("axes", key, { glyphs: glyphs() }))
         .catch(() => null);
-      return latest.current?.picture.id === of.id ? found : null;
     },
     [busy],
   );
+  /** A photo that is far from straight, turned straight. Null when a picture can stay as it is. */
+  const straighten = useCallback(async (of: Picture): Promise<{ picture: Picture; by: number } | null> => {
+    try {
+      const tilt = await ask("turn", (await load(of)).key, {});
+      return tilt !== null && Math.abs(tilt) > readable ? { picture: await straightened(of, tilt), by: Math.abs(tilt) } : null;
+    } catch {
+      return null;
+    }
+  }, []);
   /** Says what the search for the axes has left to do. */
   const tellAxes = useCallback(
     ({ axes }: Work) => {
       const open = axes.values.filter((value) => !value.trim()).length;
       if (unclearText(axes)) doubt(() => `${t("Found the axes.")} ${unclearText(axes)} ${t("Choose below the four values.")}`);
-      else if (open === 0 && axes.names) done(() => t("Found the axes. The names on the axis are counted from 1 to {last}. Compare the other values with the picture.", { last: axes.values[axes.names?.side === "x" ? 1 : 2] }));
-      else if (open === 0) done(() => t("Found the axes and read their numbers. Compare the four values with the picture, then choose what to read."));
+      else if (open === 0 && axes.names) done(() => t("Found the axes. The names on the axis are counted from 1 to {last}. Compare the other values with the picture, then click what you want to read.", { last: axes.values[axes.names?.side === "x" ? 1 : 2] }));
+      else if (open === 0) done(() => t("Found the axes and read their numbers. Compare the four values with the picture, then click what you want to read."));
       else if (open === 4) done(() => t("Found the axes. Type in the values printed at the four pins."));
       else doubt(() => t("Found the axes, but not all of their numbers. Drag the pins without a value onto printed numbers and type those in."));
     },
@@ -189,8 +199,21 @@ export function useEditor() {
         const first = !latest.current;
         const plain = newWork(next);
         if (!show(plain, { turn, tool: "axes", tab: "tool" })) return;
-        const axes = await findAxes(next);
+        const straight = await straighten(next);
+        const axes = await findAxes(straight?.picture ?? next);
         if (latest.current?.picture.id !== next.id) return;
+        if (straight) {
+          // The picture as it was opened stays one step back.
+          const fresh = newWork(straight.picture);
+          const ready = axes ? takeAxes(fresh, axes) : fresh;
+          set(ready);
+          latest.current = ready;
+          toast(t("Turned the picture by {angle}°.", { angle: figure(Math.round(straight.by * 10) / 10) }), { description: t("It was not straight. Undo brings back the one you opened."), action: { label: t("Undo"), onClick: undo } });
+          if (axes) {
+            tellAxes(ready);
+            return;
+          }
+        }
         if (!axes) {
           setChosen(0);
           done(() => t("Put the four pins on the axes: click where X₁ belongs."));
@@ -209,7 +232,7 @@ export function useEditor() {
         refuse(file, reason);
       }
     },
-    [begin, busy, done, findAxes, refuse, reset, set, show, tellAxes, undo],
+    [begin, busy, done, findAxes, refuse, reset, set, show, straighten, tellAxes, undo],
   );
 
   const openProject = useCallback(
@@ -220,13 +243,13 @@ export function useEditor() {
         toast.error(t("This is not a ChartTrace project."), { description: t("The file is damaged, or comes from another program. Choose a file that was saved here, or open a picture.") });
         return;
       }
-      const { picture: saved, axes, series, active, digits: exact, format, layout, title } = project;
+      const { picture: saved, axes, series, active, digits: exact, look, title } = project;
       try {
         let next: Picture;
         if ("print" in saved) next = pictureFromPrint(saved.print);
         else next = await pictureOf(await fromBase64(saved.bytes, saved.type), saved.name);
         if (next.width !== saved.width || next.height !== saved.height) throw new PictureError("broken");
-        if (show({ title, picture: next, axes, series, active, digits: exact }, { turn, tool: series.find((one) => one.id === active)?.kind ?? "line", look: { format, layout } })) done(() => t("Opened {name}.", { name: file.name }));
+        if (show({ title, picture: next, axes, series, active, digits: exact }, { turn, tool: series.find((one) => one.id === active)?.kind ?? "line", look })) done(() => t("Opened {name}.", { name: file.name }));
       } catch (reason) {
         refuse(file, reason);
       }
@@ -333,6 +356,9 @@ export function useEditor() {
     void start();
   }, [draft.ready, openFile, openHats, openPrint]);
 
+  /** Where the grid was clicked instead of a line. Whoever clicks there once more means it. */
+  const refused = useRef<Point | null>(null);
+
   /** Reads the line, the bars or the dots at a place. With `into`, that series is read anew. */
   const read = useCallback(
     async (place: Point, options: { kind: "line" | "bars" | "dots"; reach?: number; tolerance?: number | null; upright?: boolean; into?: Series; label?: string }): Promise<void> => {
@@ -348,6 +374,15 @@ export function useEditor() {
         const seed = near ? { x: near.x + 0.5, y: near.y + 0.5 } : place;
         const input = { seed, area, tolerance: tolerance ?? undefined };
         if (!into) busy(() => (kind === "line" ? t("Following the line …") : kind === "bars" ? t("Measuring the bars …") : t("Looking for the dots …")));
+        if (kind === "line" && !into) {
+          const again = refused.current !== null && Math.hypot(place.x - refused.current.x, place.y - refused.current.y) < 12;
+          refused.current = null;
+          if (!again && (await ask("grid", key, { seed: place, area, reach: options.reach ?? 8 }))) {
+            refused.current = place;
+            problem(() => t("That looks like an axis or a line of the grid. Click it once more to read it all the same."));
+            return;
+          }
+        }
         let found: Parameters<typeof take>[1] | null = null;
         if (kind === "line") {
           const path = await ask("line", key, input);
@@ -362,6 +397,11 @@ export function useEditor() {
             return;
           }
           found = typeof dots === "string" ? null : { kind, seed, dots };
+        }
+        // Pins alone do not say how far a chart reaches. What was read may then be only a part of it.
+        if (found && !foundAt(before.axes).frame) {
+          const look = found.kind === "line" ? found.path : found.kind === "bars" ? found.bars.look : found.dots.look;
+          found.beyond = await ask("beyond", key, { area: coveredBy(found, area), ink: look.ink, tolerance: look.tolerance });
         }
         if (latest.current?.picture.id !== before.picture.id) return;
         if (!found) {
@@ -392,6 +432,26 @@ export function useEditor() {
       }
     },
     [busy, done, doubt, problem, set],
+  );
+
+  /** Reads whatever lies at a place, and takes up the tool for it. */
+  const readAny = useCallback(
+    async (place: Point, reach = 8): Promise<void> => {
+      const before = latest.current;
+      if (!before) return;
+      busy(() => t("Looking at this place …"));
+      const kind = await load(before.picture)
+        .then(({ key, pixels }) => ask("kind", key, { seed: place, area: plotArea(before.axes, pixels), reach }))
+        .catch(() => null);
+      if (latest.current?.picture.id !== before.picture.id) return;
+      if (!kind) {
+        problem(() => t("Nothing found here. Click the middle of a line, a bar or a dot."));
+        return;
+      }
+      setTool(kind);
+      await read(place, { kind, reach });
+    },
+    [busy, problem, read],
   );
 
   /** For sliders: reads the active series again, always with the newest setting only. */
@@ -432,5 +492,5 @@ export function useEditor() {
   // Undo can take away the point that was selected.
   const point = work && selected !== null && selected < activeOf(work).points.length ? selected : null;
   const loaded = work && pixels?.of === work.picture.id ? pixels.loaded : null;
-  return { history: steps, work, scales, look, setLook, tab, setTab, tool, pickTool, chosen, setChosen, selected: point, setSelected, note, done, problem, loaded, lost, draft, edit, activate, openFile, openPrint, suggestAxes, read, readAgain, addAt };
+  return { history: steps, work, scales, look, setLook, tab, setTab, tool, pickTool, chosen, setChosen, selected: point, setSelected, note, done, problem, loaded, lost, draft, edit, activate, openFile, openPrint, suggestAxes, read, readAny, readAgain, addAt };
 }

@@ -46,6 +46,25 @@ function beyond({ width, height }: Pick<Pixels, "width" | "height">, inked: Inke
   return far;
 }
 
+/**
+ * Whether ink of a series also lies outside of the part that was read: beside
+ * it, above it, or right below. Further down stands the key of the chart, which
+ * has the same colours.
+ */
+export function inkBeyond({ width, height }: Pick<Pixels, "width" | "height">, area: Area, inked: Inked, least = 12): boolean {
+  const foot = Math.min(height, Math.round(area.bottom + (area.bottom - area.top) * 0.15));
+  let count = 0;
+  for (let y = 0; y < foot; y += 1) {
+    const beside = y < area.top || y >= area.bottom;
+    for (let x = 0; x < width; x += 1) {
+      if (!beside && x >= area.left && x < area.right) continue;
+      if (inked(x, y)) count += 1;
+      if (count > least) return true;
+    }
+  }
+  return false;
+}
+
 /** Makes an area larger, as far as the ink of its marks goes on. Null when nothing is cut off. `least` pixels beyond the edge are still the soft side of a mark, or a mark of the axis. */
 export function widened(pixels: Pick<Pixels, "width" | "height">, area: Area, inked: Inked, crossings: readonly Crossing[], { least, slim = 1, patience = 0 }: { least: (edge: Edge) => number; slim?: number; patience?: number }): Area | null {
   const wider: Record<Edge, number> = { ...area };

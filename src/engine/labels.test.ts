@@ -160,6 +160,36 @@ test("a rounded number may stand for a third, but not for its neighbour", () => 
   expect(findLaw(labels(["0", "33", "67", "100"]))?.fits.size).toBe(4);
 });
 
+test("numbers that the edge of the picture cuts through are left to the visitor", () => {
+  const numbers = (width: number) => {
+    const pixels = sheet(width, 520);
+    drawBox(pixels, 99.5, 40, 100.5, 440, [30, 30, 34]);
+    for (let index = 0; index < 5; index += 1) {
+      drawBox(pixels, 100, 439.5 - index * 100, 780, 440.5 - index * 100, [217, 217, 217]);
+      write(pixels, `${20 + index * 20},000`, 792, 433 - index * 100, { side: 1 });
+    }
+    return read(pixels).y;
+  };
+  expect(numbers(900)).toMatchObject({ from: "20000", to: "100000", agree: 5 });
+  // Without their last signs they would say 20.0 to 80.0, or 20 to 80.
+  for (const width of [792 + 38, 792 + 37, 792 + 22]) {
+    const cut = numbers(width);
+    expect([cut?.from ?? "", cut?.to ?? ""]).toEqual(["", ""]);
+  }
+  /** The numbers 1500 to 1900 beside an axis, right up to a place. Their first sign is gone when that is too close to the edge. */
+  const years = (right: number) => {
+    const pixels = sheet(900, 520);
+    drawBox(pixels, 99.5, 40, 100.5, 440, [30, 30, 34]);
+    for (let index = 0; index < 5; index += 1) {
+      drawBox(pixels, 100, 439.5 - index * 100, 780, 440.5 - index * 100, [217, 217, 217]);
+      write(pixels, String(1500 + index * 100), right, 433 - index * 100, { side: -1 });
+    }
+    return read(pixels).y;
+  };
+  expect(years(80)).toMatchObject({ from: "1500", to: "1900" });
+  for (const right of [30, 34, 37, 39, 42]) expect(years(right)?.from ?? "").toBe("");
+});
+
 test("numbers that follow no scale are left to the visitor", () => {
   // The pins still stand at the first and the last of them, but nothing is typed in.
   const { x } = read(chart(["7", "2", "9", "1", "4"], ["0", "1", "2"]));

@@ -4,7 +4,7 @@ import { barError } from "./check";
 import type { DotsDoubt } from "./dots";
 import { daysBetween, daysIn, pointSteps, stepNear, writeDay } from "./dates";
 import { corners, heightAt, type Path, pathEnd, pathStart, pointsAt, pointsEvery } from "./path";
-import { type Axes, multiples, readValue, roundStep, type Scale, type NoScale, scaleOf, tidy, tidyOn } from "./scale";
+import { type Axes, foundAt, multiples, type Names, readValue, roundStep, type Scale, type NoScale, scaleOf, tidy, tidyOn } from "./scale";
 import { polynomial } from "./squares";
 import { clamp, median, type Point, type Rgb, type Side } from "./types";
 
@@ -52,6 +52,8 @@ export type Series = {
   doubts?: readonly DotsDoubt[];
   /** Someone has compared the series with the picture. Doubts are then settled. */
   checked?: boolean;
+  /** More of its colour lies outside of the part of the picture that was read. */
+  beyond?: boolean;
   /** Points were moved, added or deleted by hand. They are then left alone when the axes change. */
   edited?: boolean;
   /** Points set by hand that belong to a line are joined up. */
@@ -59,9 +61,13 @@ export type Series = {
 };
 
 export type Digits = number | "auto";
-export type Scales = { x: Scale | NoScale; y: Scale | NoScale };
+/** Both axes, and the names along one of them. */
+export type Scales = { x: Scale | NoScale; y: Scale | NoScale; names?: Names };
 
-export const scalesOf = (axes: Axes): Scales => ({ x: scaleOf(axes, "x"), y: scaleOf(axes, "y") });
+export function scalesOf(axes: Axes): Scales {
+  const { names } = foundAt(axes);
+  return { x: scaleOf(axes, "x"), y: scaleOf(axes, "y"), ...(names && { names }) };
+}
 
 export const emptyAxes: Axes = { pins: [null, null, null, null], values: ["", "", "", ""], logs: [false, false], tilted: false, frame: null };
 
@@ -143,25 +149,48 @@ export function endFor(series: Series, scales: Scales, index: number, value: num
   return from === to ? from + value : from + Math.sign(to - from) * Math.abs(value);
 }
 
+/**
+ * Which name each point of a series belongs to, counted from 1 on. Null for a
+ * point between two names, and where the axis has none.
+ */
+export function placesOf(series: Series, scales: Pick<Scales, "x" | "y">, side: Side): (number | null)[] {
+  const scale = scales[side];
+  if (!scale.ok || scale.log || scale.dates) return series.points.map(() => null);
+  const along = series.points.map((place) => readValue(scale, place));
+  // Points every few pixels are no points at names, even where one of them happens to be there.
+  if (series.kind === "line" && series.spacing.by === "pixels") return along.map(() => null);
+  // Several bars for each name stand beside its middle, all bars of a series equally far.
+  const off = series.kind === "bars" ? median(along.map((value) => value - Math.round(value))) : 0;
+  const slack = { bars: 0.5, line: 0.12, dots: 0.3, hand: 0.3 }[series.kind];
+  return along.map((value) => {
+    const place = Math.round(value - off);
+    return place > 0 && Math.abs(value - off - place) <= slack ? place : null;
+  });
+}
+
 /** What the points of a series are worth. */
 export function readingsOf(series: Series, scales: Scales, digits: Digits): Reading[] {
-  const { x, y } = scales;
-  const [valued, lengths] = [valueSide(series), areLengths(series, scales)];
+  const { x, y, names: named } = scales;
+  const [valued, lengths] = [valueSide(series, named), areLengths(series, scales)];
+  const places = named && named.side !== valued ? placesOf(series, scales, named.side) : null;
+  /** The name at a point, as far as it was typed in. */
+  const nameAt = (index: number): string | null => (places?.[index] && named?.list[places[index] - 1]) || null;
   const readings = series.points.map((place, index): Reading => {
     const reading = { x: valueAt(x, place, digits), y: valueAt(y, place, digits), label: null };
     const own = scales[valued];
     return lengths && own.ok ? { ...reading, [valued]: tidy(lengthOf(series, own, index), digits, own.worth(own.part(place))) } : reading;
   });
-  if (series.kind !== "bars") return readings;
+  // Where the names stand on the left, a row begins with one of them, or with its number.
+  if (series.kind !== "bars") return places ? readings.map((reading, index) => ({ ...reading, label: nameAt(index) ?? (valued === "x" && reading.y !== null ? String(places[index] ?? reading.y) : null) })) : readings;
   const [scale, side] = series.lying ? ([y, "y"] as const) : ([x, "x"] as const);
   const along = readings.flatMap((reading) => reading[side] ?? []);
   const known = scale.ok && along.length === readings.length;
   const names = known && !scale.dates && !scale.log ? namesOfBars(along, scale.worth(0.5)) : along;
-  return readings.map((reading, index) => ({ ...reading, label: series.labels?.[index] ?? (known ? valueText(scale, names[index]) : String(index + 1)) }));
+  return readings.map((reading, index) => ({ ...reading, label: series.labels?.[index] ?? nameAt(index) ?? (known ? String(places?.[index] ?? valueText(scale, names[index])) : String(index + 1)) }));
 }
 
-/** The side on which a series has its values: Y, except for lying bars. */
-export const valueSide = (series: Series): Side => (series.kind === "bars" && series.lying ? "x" : "y");
+/** The side on which a series has its values: Y, except for bars that lie, and for dots beside names. */
+export const valueSide = ({ kind, lying }: Series, names?: Names): Side => (kind === "bars" ? (lying ? "x" : "y") : kind !== "line" && names?.side === "y" ? "x" : "y");
 
 /** Whether a series can be read: bars only need the axis their values are on. */
 export const isReady = (series: Series, scales: Scales): boolean => (series.kind === "bars" ? scales[valueSide(series)].ok : scales.x.ok && scales.y.ok);
@@ -247,6 +276,10 @@ export function barPoints(found: Bars, others: readonly Series[]): Pick<Series, 
   const feet = found.bars.map(({ foot }) => (found.upright ? foot.y : foot.x));
   return { points, labels, lying: !found.upright, error, widths: found.bars.map((bar) => bar.width), base: found.base, ...(floating && { floating }), ...(resting && { resting }), ...((floating || resting) && { feet }) };
 }
+
+/** Gives all bars of a series their names, in their order. */
+export const nameBars = (all: readonly Series[], id: string, names: readonly string[]): Series[] =>
+  (all.find((one) => one.id === id)?.points ?? []).reduce<Series[]>((now, _, index) => nameBar(now, id, index, names[index] || null), [...all]);
 
 /** Gives a bar a name. Bars of other series with the same place in the row follow. */
 export function nameBar(all: readonly Series[], id: string, index: number, label: string | null): Series[] {

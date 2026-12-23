@@ -180,6 +180,14 @@ img {
   font-size: clamp(18px, 1.5vw, 21px);
   line-height: 1.5;
 }
+.paste-hint {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .paste-hint {
+    display: block;
+  }
+}
 .quiet {
   color: var(--soft);
 }

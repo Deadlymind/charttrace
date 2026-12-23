@@ -3,6 +3,7 @@ import { ImageUp } from "lucide-react";
 import { type CSSProperties, type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { Point } from "@/engine/types";
 import { t } from "@/i18n";
+import { PasteHint } from "@/paste-hint";
 import { firstYear, hats as printOfHats, hatsLost, placeOn, type Print } from "@/prints/prints";
 import { Sketch } from "@/prints/Sketch";
 import { useLocale } from "@/use-locale";
@@ -246,6 +247,7 @@ export function Hero({ hats, onOpen, onContinue }: Props) {
             <ImageUp size={20} strokeWidth={1.9} aria-hidden="true" />
             Open a chart
           </button>
+          <PasteHint />
           <p className="quiet">PNG, JPG or WebP. It never leaves this device.</p>
         </div>
       </div>

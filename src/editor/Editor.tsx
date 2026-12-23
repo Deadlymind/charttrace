@@ -11,7 +11,7 @@ import { Check, checkOf } from "./Check";
 import { makeCross } from "./cross";
 import { Curve } from "./Curve";
 import { Export } from "./Export";
-import { countRows, mimeTypes, obstacle, tableOf } from "./exporting";
+import { countRows, hasComma, mimeTypes, obstacle, tableOf } from "./exporting";
 import { Instrument } from "./Glass";
 import { acceptedPictures } from "./handover";
 import { Numbers } from "./Numbers";
@@ -61,7 +61,7 @@ function advice(work: Work, tool: Tool): string {
   if (tool === "axes") {
     const missing = work.axes.pins.indexOf(null);
     if (missing >= 0) return t("Click where {name} belongs on the axis.", { name: ["X₁", "X₂", "Y₁", "Y₂"][missing] });
-    return work.axes.values.some((value) => !value.trim()) ? t("Type in the values printed at the four pins.") : t("Drag a pin to move it. The blue marks should lie on the printed ones.");
+    return work.axes.values.some((value) => !value.trim()) ? t("Type in the values printed at the four pins.") : t("The blue marks should lie on the printed ones. Drag a pin to move it, or click a line, a bar or a dot to read it.");
   }
   return { line: t("Click a line to read it from end to end."), bars: t("Click a bar to measure all bars of its colour."), dots: t("Click a dot to find all the others like it."), hand: t("Click to set a point. Drag a point to move it.") }[tool];
 }
@@ -73,6 +73,8 @@ export function Editor() {
   const [tracing, setTracing] = useState(0);
   const [fit, setFit] = useState<Fit | null>(null);
   const [scale, setScale] = useState(1);
+  /** On a phone the picture can make room for the numbers. */
+  const [small, setSmall] = useState(false);
   const [cross] = useState(makeCross);
   const stage = useRef<StageHandle>(null);
   const wide = useScreen("(min-width: 940px)");
@@ -92,13 +94,13 @@ export function Editor() {
   const stop = work ? obstacle(work) : "points";
   const saveTable = () => {
     if (!work || stop) return;
-    save(new Blob([tableOf(work, look.format, look.layout)], { type: mimeTypes[look.format] }), fileName(titleOf(work), look.format), { next: ["chartsnap"] });
+    save(new Blob([tableOf(work, look.format, look.layout, hasComma(look))], { type: mimeTypes[look.format] }), fileName(titleOf(work), look.format), { next: ["chartsnap"] });
   };
   // Cells from a clipboard are separated by tabs, whatever the file will use.
   const copyTable = () => {
     if (!work || stop) return;
     const rows = countRows(work);
-    void copy(tableOf(work, look.format === "json" ? "json" : "tsv", look.layout), plural(rows, "Copied {count} point", "Copied {count} points"));
+    void copy(tableOf(work, look.format === "json" ? "json" : "tsv", look.layout, hasComma(look)), plural(rows, "Copied {count} point", "Copied {count} points"));
   };
   const showDoubt = (id: string) => {
     editor.activate(id);
@@ -147,7 +149,7 @@ export function Editor() {
     if (selected !== null) edit((now) => movePoint(now, activeOf(now).id, selected, at));
     else if (tool === "axes") {
       const index = editor.chosen ?? work.axes.pins.indexOf(null);
-      if (index < 0) editor.problem(() => t("Choose a pin first: the button beside its value."));
+      if (index < 0) void editor.readAny(at);
       else {
         edit((now) => setPin(now, index, at));
         editor.setChosen(null);
@@ -186,12 +188,12 @@ export function Editor() {
           </label>
         ))}
       </div>
-      <div className="middle">
+      <div className="middle" data-small={small || undefined}>
         <p className="note" data-tone={note?.tone} role="status">
           {note ? note.words() : work ? advice(work, tool) : t("Opening the last chart …")}
         </p>
         {work && scales ? (
-          <Stage editor={editor} work={work} scales={scales} cross={cross} tracing={tracing} onTracing={(on) => setTracing(on ? 0.9 : 0)} fit={fit} spot={check && check.largest >= 0.5 ? check.worst : null} floating={!large} onScale={setScale} onPin={focusValue} handle={stage} />
+          <Stage editor={editor} work={work} scales={scales} cross={cross} tracing={tracing} onTracing={(on) => setTracing(on ? 0.9 : 0)} fit={fit} spot={check && check.largest >= 0.5 ? check.worst : null} floating={!large} small={small} onSmall={setSmall} onScale={setScale} onPin={focusValue} handle={stage} />
         ) : (
           <div className="easel">
             <div className="stage">
@@ -221,9 +223,9 @@ export function Editor() {
               ))}
             </div>
             <div className="tab-panel" id="tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={-1}>
-              {!wide && (tab === "numbers" || (tab === "tool" && tool !== "axes")) && <SeriesList editor={editor} work={work} />}
+              {!wide && (tab === "numbers" || (tab === "tool" && tool !== "axes")) && <SeriesList editor={editor} work={work} compact />}
               {tab === "tool" && <Options editor={editor} work={work} scales={scales} onPlace={place} />}
-              {tab === "numbers" && <Numbers editor={editor} work={work} scales={scales} onReveal={reveal} />}
+              {tab === "numbers" && <Numbers editor={editor} work={work} scales={scales} compact={!wide} onReveal={reveal} />}
               {tab === "check" && <Check editor={editor} work={work} scales={scales} tracing={tracing} onTracing={setTracing} onReveal={reveal} />}
               {tab === "curve" && <Curve work={work} scales={scales} onFit={setFit} />}
             </div>

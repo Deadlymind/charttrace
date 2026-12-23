@@ -5,7 +5,7 @@
 import { polynomial } from "./squares";
 
 /** A straight line through some columns. `rest` is how far they lie from it, measured square to it. */
-type Stroke = { slope: number; at: (column: number) => number; rest: number };
+export type Stroke = { slope: number; at: (column: number) => number; rest: number };
 
 /** Two strokes and the place where they meet, counted in columns: 2.5 lies between the columns 2 and 3. */
 type Corner = { before: Stroke; after: Stroke; at: number };

@@ -2,7 +2,8 @@
 import { Crosshair, RefreshCw, ScanSearch } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { daysIn, pointSteps, stepNear } from "@/engine/dates";
-import { areLengths, handyStep, type Scales, type Series, type Spacing } from "@/engine/document";
+import { areLengths, handyStep, type Scales, type Series, type Spacing, valueSide } from "@/engine/document";
+import { namesAlong } from "@/engine/doubts";
 import { resample } from "@/engine/found";
 import { type NoScale, readEnds, type Scale, tiltOf } from "@/engine/scale";
 import type { Point } from "@/engine/types";
@@ -11,7 +12,7 @@ import { NumberField } from "@/number-field";
 import { useLocale } from "@/use-locale";
 import { Unclear } from "./Unclear";
 import type { Editor } from "./useEditor";
-import { activeOf, changeSeries, setValue, type Work, withAxes } from "./work";
+import { activeOf, changeSeries, namesIn, setBarNames, setNames, setValue, type Work, withAxes } from "./work";
 import { axisProblem, figure, pinNames } from "./words";
 
 type Props = { editor: Editor; work: Work; scales: Scales };
@@ -32,6 +33,51 @@ export function Slider({ label, value, min, max, step = 1, unit, onChange, child
       </span>
     </div>
   );
+}
+
+/** The names along an axis, or those of the bars. The reader knows numbers only, so somebody has to type or paste them. */
+function NameList({ label, names, places, onChange }: { label: string; names: readonly (string | null)[]; places: number; onChange: (names: string[]) => void }) {
+  const id = useId();
+  // As long as the field is in use, it shows what was typed, and not what was made of it.
+  const [typed, setTyped] = useState<string | null>(null);
+  const given = names.filter(Boolean).length;
+  const rows = Math.min(6, Math.max(3, places));
+  return (
+    <div className="field names">
+      <label htmlFor={id}>{label}</label>
+      <textarea
+        id={id}
+        className="input"
+        rows={rows}
+        spellCheck={false}
+        aria-describedby={`${id}-help`}
+        // What the table calls them until then.
+        placeholder={Array.from({ length: Math.min(places, rows) }, (_, index) => index + 1).join("\n")}
+        value={typed ?? names.map((name) => name ?? "").join("\n")}
+        onChange={(event) => {
+          setTyped(event.target.value);
+          onChange(namesIn(event.target.value));
+        }}
+        onBlur={() => setTyped(null)}
+      />
+      <p id={`${id}-help`} className="quiet">
+        {t("Type one name on each line, or paste a row or a column from a spreadsheet.")}
+      </p>
+      {given > 0 && given !== places && (
+        <p className="trouble" data-waiting={given < places || undefined}>
+          {t("Names: {typed} of {count}.", { typed: given, count: places })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The names along the axis that has words instead of numbers. */
+function AxisNames({ editor, work, scales }: Props) {
+  const { names } = scales;
+  if (!names) return null;
+  const places = namesAlong(work.axes, names.side);
+  return <NameList key={names.side} label={names.side === "x" ? t("Names on the X axis") : t("Names on the Y axis")} names={names.list} places={places} onChange={(list) => editor.edit((now) => setNames(now, names.side, list), "names")} />;
 }
 
 /** Whether a value cannot be right. One that is still to be typed in is no mistake. */
@@ -96,6 +142,7 @@ function AxesOptions({ editor, work, scales }: Props) {
           ))}
         </ul>
       )}
+      <AxisNames editor={editor} work={work} scales={scales} />
       <div className="checks">
         {([0, 1] as const).map((side) => (
           <label key={side}>
@@ -268,6 +315,7 @@ export function Options({ editor, work, scales, onPlace }: Props & { onPlace: (p
               </select>
             </label>
           )}
+          {tool === "bars" && (scales.names && scales.names.side !== valueSide(own) ? <AxisNames editor={editor} work={work} scales={scales} /> : (!scales[own.lying ? "y" : "x"].ok || own.labels?.some(Boolean)) && <NameList key={own.id} label={t("Names of the bars")} names={own.labels ?? []} places={count} onChange={(list) => edit((now) => setBarNames(now, own.id, list), "names")} />)}
           {own.edited && own.seed && (
             <button type="button" className="button small" onClick={() => own.seed && void read(own.seed, { kind: tool, tolerance: own.tolerance, into: own })}>
               <RefreshCw size={16} strokeWidth={1.9} aria-hidden="true" />

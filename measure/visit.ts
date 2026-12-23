@@ -9,9 +9,10 @@ import type { Drawn, Print, Spot } from "./draw";
 /**
  * Where the pins come from. `found`: from the app, and set by hand where it
  * finds none. `moved`: the visitor drags them on to other numbers. `words`: the
- * visitor puts them onto the printed words, outside of the chart.
+ * visitor puts them onto the printed words, outside of the chart. `clicked`: as
+ * found, and the visitor clicks into the chart without choosing a tool first.
  */
-export type Way = "found" | "moved" | "words";
+export type Way = "found" | "moved" | "words" | "clicked";
 export type SeenSeries = {
   /** What the series is called in the table. Null when nothing was read. */
   name: string | null;
@@ -114,8 +115,24 @@ function printAt(prints: Print[], side: "x" | "y", place: Spot, first: boolean):
   return Math.abs(best[side] - place[side]) > gap * 0.3 ? (first ? prints[0] : prints[prints.length - 1]) : best;
 }
 
+/** Where a place of the picture is on the table. A photo that lay askew has been turned there, around its middle. */
+async function placesOn(page: Page, { width, height }: Drawn, tilt = 0): Promise<(spot: Spot) => Spot> {
+  const now = await page.evaluate(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>(".sheet canvas");
+    return { width: canvas?.width ?? 0, height: canvas?.height ?? 0 };
+  });
+  if (now.width === width && now.height === height) return (spot) => spot;
+  const words = (await page.locator(".k-toast").filter({ hasText: "Turned the picture" }).last().textContent()) ?? "";
+  const turn = (-Math.sign(tilt) * Number(/(\d+(?:\.\d+)?)°/.exec(words)?.[1]) * Math.PI) / 180;
+  if (!Number.isFinite(turn)) throw Error(`The picture has another size, and nobody says why: ${words}`);
+  return ({ x, y }) => {
+    const [dx, dy] = [x - width / 2, y - height / 2];
+    return { x: now.width / 2 + dx * Math.cos(turn) - dy * Math.sin(turn), y: now.height / 2 + dx * Math.sin(turn) + dy * Math.cos(turn) };
+  };
+}
+
 /** Where to click a series: in its largest bar, on the dot that is furthest from others, or on a line where no other one is near. */
-function seedOf(sheet: Sheet, { spots }: Drawn, index: number): Spot {
+function seedOf(sheet: Sheet, { spots }: Pick<Drawn, "spots">, index: number): Spot {
   const [row, own] = [sheet.series[index], spots[index]];
   const others = spots.filter((_, at) => at !== index);
   if (sheet.kind === "lying" || row.type === "bar") {
@@ -137,15 +154,21 @@ function seedOf(sheet: Sheet, { spots }: Drawn, index: number): Spot {
   return best.spot;
 }
 
-export async function visit(page: Page, name: string, sheet: Sheet, drawn: Drawn, way: Way): Promise<Seen> {
-  const { prints, type, bytes } = drawn;
+export async function visit(page: Page, name: string, sheet: Sheet, drawn: Drawn, way: Way, two: boolean): Promise<Seen> {
+  const { type, bytes } = drawn;
   const file = `${name}.${type === "image/png" ? "png" : "jpg"}`;
   await settled(page, () => page.locator("input[type=file]").setInputFiles({ name: file, mimeType: type, buffer: Buffer.from(bytes, "base64") }));
   await page.waitForFunction((title) => document.querySelector(".title-field")?.getAttribute("placeholder") === title && !document.querySelector(".desk")?.hasAttribute("data-busy"), name);
 
   const valuesNow = async () => Promise.all([0, 1, 2, 3].map((index) => page.locator(`#value-${index}`).inputValue()));
   const found = await valuesNow();
+  const place = await placesOn(page, drawn, sheet.tilt);
+  const moved = (list: Print[]) => list.map((print) => ({ ...print, ...place(print), word: place(print.word) }));
+  const prints = { x: moved(drawn.prints.x), y: moved(drawn.prints.y) };
+  const [top, foot] = drawn.frame.map(place);
   const pins = await pinsOn(page);
+  // On a page with two charts, the app may have found the axes of the other one.
+  if (two && pins.some((pin) => pin && (pin.x < top.x - 20 || pin.x > foot.x + 20 || pin.y < top.y - 20 || pin.y > foot.y + 20))) pins.fill(null);
   const sides = ["x", "x", "y", "y"] as const;
   for (const [index, side] of sides.entries()) {
     const [list, first] = [prints[side], index % 2 === 0];
@@ -179,18 +202,21 @@ export async function visit(page: Page, name: string, sheet: Sheet, drawn: Drawn
   const active = () => page.evaluate(() => [...document.querySelectorAll(".series li")].findIndex((one) => one.hasAttribute("data-active") && !/^0 /.test(one.querySelector(".series-count")?.textContent ?? "")));
   for (const [index, row] of sheet.series.entries()) {
     const tool = sheet.kind === "lying" || row.type === "bar" ? "Bars" : row.type === "dot" ? "Dots" : "Line";
-    await page.getByRole("radio", { name: tool, exact: true }).check();
+    if (way !== "clicked") await page.getByRole("radio", { name: tool, exact: true }).check();
     const before = await page.locator(".series li").count();
     const empty = (await active()) < 0;
-    const seed = seedOf(sheet, drawn, index);
+    const seed = place(seedOf(sheet, drawn, index));
     const at = await page.evaluate((spot) => {
       const box = document.querySelector(".sheet")?.getBoundingClientRect();
       const canvas = document.querySelector<HTMLCanvasElement>(".sheet canvas");
       if (!box || !canvas) throw Error("no picture");
       return { x: box.left + (spot.x * box.width) / canvas.width, y: box.top + (spot.y * box.height) / canvas.height };
     }, seed);
+    const said = async () => (await page.locator(".note").innerText()).trim();
     await settled(page, () => page.mouse.click(at.x, at.y), 12_000);
-    const note = (await page.locator(".note").innerText()).trim();
+    // Taken for a line of the grid: the visitor knows better, and clicks once more as he is told.
+    if (/^That looks like an axis/.test(await said())) await settled(page, () => page.mouse.click(at.x, at.y), 12_000);
+    const note = await said();
     const now = await active();
     // A click that only chose another series has read nothing.
     const fresh = now >= 0 && (empty || (await page.locator(".series li").count()) > before);

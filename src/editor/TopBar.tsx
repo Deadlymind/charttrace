@@ -2,6 +2,7 @@
 import { Archive, ChevronDown, FolderOpen, Images, ImageUp, Redo2, Save, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "@/i18n";
+import { PasteHint } from "@/paste-hint";
 import { type PrintId, printIds, printOf } from "@/prints/prints";
 import { scanOf } from "@/prints/render";
 import { useLocale } from "@/use-locale";
@@ -79,6 +80,7 @@ export function TopBar({ editor, work, onOpen, onSaveProject }: Props) {
           <ImageUp size={18} strokeWidth={1.9} aria-hidden="true" />
           <span>Open chart</span>
         </button>
+        <PasteHint />
         <button ref={samplesButton} type="button" className="button small plain" popoverTarget="samples">
           <Images size={18} strokeWidth={1.9} aria-hidden="true" />
           <span>Samples</span>

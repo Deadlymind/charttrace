@@ -1,14 +1,17 @@
 // Everything that looks at pixels, as jobs that a worker (or, without one, the
 // page itself) can do.
 import { type Bars, type BarsProblem, findBars } from "./bars";
-import { probe } from "./colour";
+import { matcher, probe } from "./colour";
 import { blur, shrink } from "./damage";
 import { type Dots, type DotsProblem, findDots } from "./dots";
+import { type Mark, markAt, onGrid } from "./kind";
 import { followLine } from "./line";
 import { heightAt, type Path } from "./path";
+import { inkBeyond } from "./room";
 import type { Axes } from "./scale";
 import type { Glyph } from "./signs";
 import { suggestAxes } from "./suggest";
+import { turnOf } from "./turn";
 import type { Area, Pixels, Point, Rgb } from "./types";
 
 type Look = { seed: Point; area: Area; tolerance?: number };
@@ -21,7 +24,15 @@ export type Tasks = {
   line: { in: Look; out: Path | null };
   bars: { in: Look & { upright?: boolean }; out: Bars | BarsProblem };
   dots: { in: Look; out: Dots | DotsProblem };
+  /** What a click was meant for. */
+  kind: { in: { seed: Point; area: Area; reach: number }; out: Mark | null };
+  /** Whether a click hit only an axis, or a line of the grid. */
+  grid: { in: { seed: Point; area: Area; reach: number }; out: boolean };
+  /** Whether more of a colour lies outside of an area. */
+  beyond: { in: { area: Area; ink: Rgb; tolerance: number }; out: boolean };
   axes: { in: { glyphs: Glyph[] }; out: Axes | null };
+  /** How far the page is turned, in degrees clockwise. */
+  turn: { in: object; out: number | null };
   /** Damages a picture, follows a line in what is left, and says where it is at some places of the original. */
   damage: { in: { blur: number; scale: number; seed: Point; area: Area; at: number[] }; out: { pixels: Pixels; heights: (number | null)[]; ink: Rgb | null } };
 };
@@ -42,7 +53,11 @@ const kinds: { [Name in TaskName]: (pixels: Pixels, job: Job<Name>) => Tasks[Nam
   line: (pixels, { seed, area, tolerance }) => followLine(pixels, seed, { area, tolerance }),
   bars: (pixels, { seed, area, tolerance, upright }) => findBars(pixels, seed, { area, tolerance, upright }),
   dots: (pixels, { seed, area, tolerance }) => findDots(pixels, seed, { area, tolerance }),
+  kind: (pixels, { seed, area, reach }) => markAt(pixels, seed, area, reach),
+  grid: (pixels, { seed, area, reach }) => onGrid(pixels, seed, area, reach),
+  beyond: (pixels, { area, ink, tolerance }) => inkBeyond(pixels, area, matcher(pixels, ink, tolerance)),
   axes: (pixels, { glyphs }) => suggestAxes(pixels, glyphs),
+  turn: (pixels) => turnOf(pixels),
   damage: (pixels, { blur: strength, scale, seed, area, at }) => {
     const small = shrink(pixels, scale);
     const poor = blur(small, strength * (small.width / pixels.width));

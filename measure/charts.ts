@@ -44,6 +44,10 @@ export type Row = {
   marker?: Marker;
   hollow?: boolean;
   r?: number;
+  /** The colour of the marks, when it is not that of the line. */
+  dots?: string;
+  /** Only the last point has a mark, as newspapers like it. */
+  last?: boolean;
 };
 export type Chart = {
   /** Size in CSS pixels, and how many real pixels each of them has. */
@@ -86,10 +90,16 @@ export type Chart = {
   x: Axis;
   y: Axis;
   series: Row[];
+  /** Bars begin and end on whole pixels, so that their outlines are sharp. */
+  snap?: boolean;
   /** What happens to the finished picture: saved as JPEG, turned like a sheet that lies askew, enlarged or reduced. */
   jpeg?: number;
   tilt?: number;
   resize?: number;
+  /** The picture was cut off on the left, through the printed numbers: so many characters of the widest one are gone. */
+  cut?: number;
+  /** A second chart on the same page, beside this one or below it. The visitor wants this one, wherever it stands. */
+  other?: { chart: Chart; below: boolean; first: boolean };
 };
 export type Named = { style: string; name: string; chart: Chart };
 
@@ -113,7 +123,7 @@ function marked({ cats, on, fmt = String, min = 0, max = 1, step = 1, marks, ...
   const even = Array.from({ length: parts + 1 }, (_, index) => Number((rest.log ? min * 10 ** index : min + index * step).toPrecision(12)));
   return { ...rest, names: false, min, max, marks: (marks ?? even).map((value) => ({ value, text: rest.powers ? String(value) : fmt(value) })), parts: marks ? 1 : parts };
 }
-export const sheetOf = ({ x, y, ...rest }: Chart): Sheet => ({ ...rest, x: marked(x), y: marked(y) });
+export const sheetOf = ({ x, y, ...rest }: Chart): Sheet => ({ ...rest, other: undefined, x: marked(x), y: marked(y) });
 
 type Random = () => number;
 /** Even random numbers from 0 to 1. */
@@ -517,5 +527,55 @@ export function otherPrograms(seed: number): Named[] {
   return list;
 }
 
-/** A set of charts. `known` styles were there while the reader was improved, the `other` programs were not. */
-export const setOf = (kind: "known" | "other", seed: number): Named[] => (kind === "known" ? knownStyles(seed) : otherPrograms(seed));
+/** What the first two sets do not have: two charts on one page, marks of another colour, bars that are only outlines, numbers cut off at the edge, photos taken at an angle. */
+export function rareStyles(seed: number): Named[] {
+  const { list, add } = collect();
+  const random = randomFrom(5000 + seed);
+  const known = knownStyles(seed);
+  const of = (style: string) => pick(random, known.filter((one) => one.style === style)).chart;
+  const catsOf = () => words[pick(random, ["months", "half", "days", "quarters", "fruit"] as const)];
+  times(12, (index) => {
+    const styles = ["columns 1", "lines, names", "science", "dots", "columns 2", "lines, years"];
+    const [one, two] = [of(styles[index % 6]), of(styles[(index * 5 + 2) % 6])];
+    add("two charts on one page", { ...one, dpr: 1, other: { chart: { ...two, dpr: 1 }, below: index % 4 > 1, first: index % 2 === 0 } });
+  });
+  const pairs = [["#C8C8C8", "#404040"], ["#5B9BD5", "#1F3864"], ["#ED7D31", "#7F3300"], ["#808080", "#D62728"], ["#70AD47", "#1F4E13"], ["#1f77b4", "#ff7f0e"]];
+  times(14, (index) => {
+    const cats = index % 3 ? catsOf() : years(2010, 9);
+    const [color, dots] = pairs[index % 6];
+    const data = walk(random, cats.length, 70);
+    add("marks of another colour", { ...lookOf(index).base, x: { cats }, y: round(Math.max(...data)), series: [{ type: "line", name: "A", color, dots, width: [2, 1.5, 3][index % 3], marker: (["circle", "square", "diamond", "circle"] as const)[index % 4], hollow: index % 5 === 4, r: [3, 4, 5, 6][index % 4], data }] });
+  });
+  times(10, (index) => {
+    const cats = index % 2 ? catsOf() : years(2004, 14);
+    const { base, colours } = lookOf(index);
+    const series: Row[] = Array.from({ length: 1 + (index % 3 === 2 ? 1 : 0) }, (_, at) => ({ type: "line", name: keys[0][at], color: colours[at], width: [2, 3, 2.25][index % 3], marker: "circle", last: true, r: [4, 6, 5, 7][index % 4], data: walk(random, cats.length, 70), ...(index % 4 === 3 && { dots: "#C00000" }) }));
+    add("a mark at the last point", { ...base, legend: series.length > 1 ? "bottom" : undefined, x: { cats }, y: round(topOf(series)), series });
+  });
+  times(10, (index) => {
+    const cats = catsOf();
+    const { base } = lookOf(index);
+    const edge = ["#000000", "#404040", "#1F3864"][index % 3];
+    const filled = index % 4 === 3;
+    const series: Row[] = Array.from({ length: filled ? 2 : 1 }, (_, at) => ({ type: "bar", name: keys[0][at], color: at ? "#7F7F7F" : edge, fill: at ? "#7F7F7F" : (base.bg ?? "#FFFFFF"), edge, data: values(random, cats.length, 70) }));
+    add("bars that are outlines", { ...base, axisX: "#000000", axisY: "#000000", grid: index % 2 ? "#D9D9D9" : null, snap: true, overlap: 0, legend: filled ? "bottom" : undefined, x: { cats }, y: round(topOf(series)), series });
+  });
+  times(10, (index) => {
+    const cats = index % 2 ? years(2011, 8) : catsOf();
+    const { base, colours } = lookOf(index);
+    const top = [1700, 17000, 420, 90000, 2600][index % 5];
+    const type = index % 3 ? "line" : "bar";
+    const data = type === "bar" ? values(random, cats.length, top) : walk(random, cats.length, top);
+    add("numbers cut off", { ...base, m: { l: 78 }, cut: 1 + (index % 2), x: { cats }, y: { ...round(Math.max(...data)), fmt: index % 4 === 1 ? commas : String }, series: [{ type, name: "A", color: colours[0], width: 3, data }] });
+  });
+  times(12, (index) => {
+    const chart = of(["lines, years", "columns 1", "science", "columns 2", "science with grid", "lines, names"][index % 6]);
+    add("photos at an angle", { ...chart, dpr: 1.5, tilt: [3.6, -4.4, 6.1, -7.7, 5, -3.3, 8.8, -5.6, 4, -6.6, 7.2, -9.5][index], jpeg: 85 });
+  });
+  return list;
+}
+
+const makers = { known: knownStyles, other: otherPrograms, rare: rareStyles } as const;
+export type Kind = keyof typeof makers;
+/** A set of charts. `known` styles were there while the reader was improved, the `other` programs were not. `rare` holds what neither of them has. */
+export const setOf = (kind: Kind, seed: number): Named[] => makers[kind](seed);

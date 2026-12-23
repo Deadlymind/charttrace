@@ -217,12 +217,17 @@ function longLines(view: View, level: boolean): { lines: Line[]; slope: number; 
         } else if (empty(view, a, placeAt(a))) hole += 1;
       }
       const sizeOf = (piece: (typeof pieces)[number]) => Math.abs(piece.stop - piece.start) + 1;
-      /** A long number beside the line is as long as a piece of line, but it has holes all along. */
+      /** A long number beside the line is as long as a piece of line. But it has holes all along, or it is a row of strokes much darker than a pale line. */
       const isLine = (piece: (typeof pieces)[number]) => {
         if (sizeOf(piece) < long) return false;
-        let ink = 0;
-        for (let a = Math.min(piece.start, piece.stop); a <= Math.max(piece.start, piece.stop); a += 1) if (solid(a, 0) >= Math.max(4, line.strength * 0.3)) ink += 1;
-        return ink >= sizeOf(piece) * 0.75;
+        let [ink, strokes, dark] = [0, 0, false];
+        for (let a = Math.min(piece.start, piece.stop); a <= Math.max(piece.start, piece.stop); a += 1) {
+          const here = solid(a, 0);
+          if (here >= Math.max(4, line.strength * 0.3)) ink += 1;
+          if (here > line.strength * 2.2 && !dark) strokes += 1;
+          dark = here > line.strength * 2.2;
+        }
+        return ink >= sizeOf(piece) * 0.75 && strokes < 3 + sizeOf(piece) / 40;
       };
       // Short pieces behind a hole are digits as well, unless the whole line is made of dashes.
       const dashed = sizeOf(pieces[0]) < long;
@@ -322,7 +327,8 @@ function trimmed(view: View, line: Line, slope: number): Line {
     let step = dark;
     while (step <= dark + size && inkAt(edge(step)) >= 2.2) step += 1;
     if (step > dark + size || step === dark) step = 0;
-    while (step < most && evenIn(at(step)) < least) step += 1;
+    // One gap between two figures can look even. The line itself stays so.
+    while (step < most && (evenIn(at(step)) < least || evenIn(at(step + size)) < least)) step += 1;
     if (!step || step >= most) return 0;
     while (!isEven(edge(step))) step += 1;
     return step;
@@ -457,14 +463,15 @@ function withoutPanel(grey: Uint8Array, width: number, panel: Panel): void {
   }
 }
 
-/** Lines at even distances inside of a field. Where its sides keep to that distance, they carry marks as well. */
+/** Lines at even distances inside of a field. Where its sides keep to that distance, there are marks as well: right on them, or so close that they cannot be seen. */
 function withSides(lines: readonly Line[], low: Line, high: Line): Line[] {
   const all = [...lines].sort((a, b) => a.at - b.at);
   const gaps = all.slice(1).map((line, index) => line.at - all[index].at);
   if (!gaps.length || Math.max(...gaps) - Math.min(...gaps) > Math.max(2.5, gaps[0] * 0.06)) return all;
   const step = (all[all.length - 1].at - all[0].at) / gaps.length;
   const fits = (side: Line, next: Line) => Math.abs(Math.abs(next.at - side.at) - step) < Math.max(2, step * 0.05);
-  return [...(fits(low, all[0]) ? [low] : []), ...all, ...(fits(high, all[all.length - 1]) ? [high] : [])];
+  const last = all[all.length - 1];
+  return [...(fits(low, all[0]) ? [{ ...low, at: all[0].at - step }] : []), ...all, ...(fits(high, last) ? [{ ...high, at: last.at + step }] : [])];
 }
 
 /** Finds the axes and their marks. Null when the picture has no long straight lines. */

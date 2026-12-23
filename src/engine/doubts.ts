@@ -3,20 +3,25 @@
 import { areLengths, scalesOf, type Series, valueSide } from "./document";
 import type { DotsDoubt } from "./dots";
 import type { LineDoubt } from "./path";
-import { type Axes, readValue, unclearIn } from "./scale";
+import { type Axes, foundAt, readValue, unclearIn } from "./scale";
 import { median } from "./types";
 
 /**
- * `upper`: the edge of an area that lies on another one. `floating`: bars that
- * do not start from one line, and stand on nothing. `count`: more or fewer bars
+ * `beyond`: more of the same colour lies outside of the pins, and it is not
+ * known how far the chart goes. `upper`: the edge of an area that lies on
+ * another one. `floating`: bars that do not start from one line, and stand on
+ * nothing. `count`: more or fewer bars
  * than names. `gap`: a place in the row without a bar. `ground`: bars that start
- * neither at zero nor at the axis. `number`: a value of the axes can be read
- * in two ways.
+ * neither at zero nor at the axis. `short`: a line that has no value at some of
+ * the names. `number`: a value of the axes can be read in two ways.
  */
-export type Doubt = LineDoubt | DotsDoubt | "upper" | "floating" | "count" | "gap" | "ground" | "number";
+export type Doubt = LineDoubt | DotsDoubt | "beyond" | "upper" | "floating" | "count" | "gap" | "ground" | "short" | "number";
 
 /** How many words stand along an axis, or 0 when it has numbers. */
-export const namesAlong = (axes: Axes, side: "x" | "y"): number => (axes.names?.side === side && axes.parts ? axes.parts[side === "x" ? 0 : 1] + 1 : 0);
+export function namesAlong(axes: Axes, side: "x" | "y"): number {
+  const { names, parts } = foundAt(axes);
+  return names?.side === side && parts ? parts[side === "x" ? 0 : 1] + 1 : 0;
+}
 
 function barDoubts(series: Series, axes: Axes): Doubt[] {
   const doubts: Doubt[] = [];
@@ -38,7 +43,8 @@ function barDoubts(series: Series, axes: Axes): Doubt[] {
     // An axis that does not begin at zero is cut off at the frame, or at the first number.
     const [one, two] = axes.pins.slice(series.lying ? 0 : 2);
     const first = one && two && (series.lying ? Math.min(one.x, two.x) : Math.max(one.y, two.y));
-    const starts = [first, series.lying ? axes.frame?.left : axes.frame?.bottom];
+    const { frame } = foundAt(axes);
+    const starts = [first, series.lying ? frame?.left : frame?.bottom];
     if (!atZero && !starts.some((start) => typeof start === "number" && Math.abs(start - base) < 3)) doubts.push("ground");
   }
   return doubts;
@@ -46,10 +52,14 @@ function barDoubts(series: Series, axes: Axes): Doubt[] {
 
 /** What can be doubted about a series by itself. */
 function ownDoubts(series: Series, axes: Axes): Doubt[] {
-  if (series.kind === "bars") return barDoubts(series, axes);
-  if (series.kind === "dots") return [...(series.doubts ?? [])];
-  if (series.kind === "line" && series.path) return [...(series.path.field === "stacked" ? (["upper"] as const) : []), ...(series.path.doubts ?? [])];
-  return [];
+  const beyond: Doubt[] = series.beyond ? ["beyond"] : [];
+  if (series.kind === "bars") return [...beyond, ...barDoubts(series, axes)];
+  if (series.kind === "dots") return [...beyond, ...(series.doubts ?? [])];
+  if (series.kind !== "line" || !series.path) return [];
+  const { field, doubts = [] } = series.path;
+  const names = namesAlong(axes, "x");
+  const short = names > 0 && series.spacing.by === "units" && !series.edited && series.points.length !== names;
+  return [...beyond, ...(field === "stacked" ? (["upper"] as const) : []), ...(short ? (["short"] as const) : []), ...doubts];
 }
 
 /** All doubts about a series that nobody has settled yet. */

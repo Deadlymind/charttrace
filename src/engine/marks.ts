@@ -5,10 +5,10 @@ import type { Inked } from "./hollows";
 import type { Path } from "./path";
 import { type Area, median, type Point } from "./types";
 
-/** A mark. `radius` is half of its smallest width. */
-type Mark = Point & { radius: number };
+/** A mark. `radius` is half of its smallest width. When it is `met`, two strokes lead to it, and its place is where they meet. */
+export type Mark = Point & { radius: number; met?: boolean };
 /** How much of a pixel holds ink of the line, from 0 to 1. */
-type Soft = (x: number, y: number) => number;
+export type Soft = (x: number, y: number) => number;
 /** A straight stroke: its height at any column, and how well it is known, in pixels. */
 type Stroke = { slope: number; at: (x: number) => number; loose: number };
 /** Reads the middle of the stroke in one column, close to a height or, without one, where the column holds only one stroke. Null where it cannot be seen on its own. */
@@ -26,7 +26,7 @@ function placesWithin(reach: number): typeof offsets {
 }
 
 /** How far a pixel is from the next one without ink, up to `most`. */
-function depthAt(own: Inked, x: number, y: number, most: number): number {
+export function depthAt(own: Inked, x: number, y: number, most: number): number {
   const { list, far } = placesWithin(Math.ceil(most));
   for (let at = 0; at < far.length && far[at] < most; at += 1) if (!own(x + list[2 * at], y + list[2 * at + 1])) return far[at];
   return most;
@@ -35,7 +35,7 @@ function depthAt(own: Inked, x: number, y: number, most: number): number {
 const ways = [0, 4, 2, 6, 1, 5, 3, 7].map((turn) => [Math.cos((turn * Math.PI) / 8), Math.sin((turn * Math.PI) / 8)]);
 
 /** Half of the smallest width of the ink around a place, to a part of a pixel. Whoever only asks for more than `least` gets the answer sooner. */
-function girth(soft: Soft, { x, y }: Point, most: number, least = 0): number {
+export function girth(soft: Soft, { x, y }: Point, most: number, least = 0): number {
   const at = (px: number, py: number) => {
     const [left, top] = [Math.floor(px - 0.5), Math.floor(py - 0.5)];
     const [h, v] = [px - 0.5 - left, py - 0.5 - top];
@@ -59,17 +59,26 @@ function girth(soft: Soft, { x, y }: Point, most: number, least = 0): number {
 }
 
 /** Climbs from a pixel to the thickest place of the ink around it, and takes the middle of that place. */
-function summit(own: Inked, from: Point, most: number): Point & { depth: number } {
+export function summit(own: Inked, from: Point, most: number): Point & { depth: number } {
   let [x, y] = [from.x, from.y];
   let depth = depthAt(own, x, y, most);
-  for (let step = 0; step < most; step += 1) {
+  /** The thickest place among those up to so many pixels away. */
+  const higher = (far: number) => {
     let next = { x, y, depth };
-    for (let dy = -1; dy <= 1; dy += 1) {
-      for (let dx = -1; dx <= 1; dx += 1) {
+    for (let dy = -far; dy <= far; dy += 1) {
+      for (let dx = -far; dx <= far; dx += 1) {
         const other = depthAt(own, x + dx, y + dy, most);
         if (other > next.depth) next = { x: x + dx, y: y + dy, depth: other };
       }
     }
+    return next;
+  };
+  for (let step = 0; step < most; step += 1) {
+    // This is a field and no mark, and looking further would take long.
+    if (depth >= most) return { x: x + 0.5, y: y + 0.5, depth };
+    let next = higher(1);
+    // Where the line meets a mark, the ink is a little thicker than next to it, and the mark itself is only a few steps further.
+    if (next.depth <= depth) next = higher(Math.ceil(depth));
     if (next.depth <= depth) break;
     ({ x, y, depth } = next);
   }
@@ -119,8 +128,8 @@ function thickPlaces(stroke: number, own: Inked, inked: Inked, soft: Soft, area:
   return marks;
 }
 
-/** The marks of the kind that sits on this line, wherever they are in the area. */
-function marksLike(path: Path, stroke: number, own: Inked, inked: Inked, soft: Soft, area: Area, onGrid: Inked): Mark[] {
+/** The marks of the kind that sits on this line, wherever they are in the area. `another` says that they have another colour than the line. */
+function marksLike(path: Path, stroke: number, own: Inked, inked: Inked, soft: Soft, area: Area, onGrid: Inked, another: boolean): Mark[] {
   // Where the line crosses a grid of its own colour is no mark.
   const marks = thickPlaces(stroke, own, inked, soft, area).filter((mark) => mark.radius > 1.8 * stroke || !onGrid(mark.x, mark.y));
   const along = marks.filter((mark) => mark.x > path.left - mark.radius && mark.x < path.left + path.centres.length + mark.radius && Math.abs(heightOn(path, mark.x) - mark.y) <= mark.radius + stroke);
@@ -138,9 +147,20 @@ function marksLike(path: Path, stroke: number, own: Inked, inked: Inked, soft: S
   const alike = (mark: Mark) => Math.abs(mark.radius - usual) <= Math.max(0.6, usual * 0.25);
   const same = apart.filter((mark) => alike(mark) && alone(mark));
   if (same.length < 3 || same.length < near.length * 0.5) return [];
+  // Marks of another colour cannot be mistaken for a corner of the line.
+  if (another) return marks.filter(alike).sort((a, b) => a.x - b.x);
+  const slope = (x: number, way: 1 | -1) => (heightOn(path, x + way * (usual * 1.4 + 7)) - heightOn(path, x + way * usual * 1.4)) / (7 * way);
+  // The inside of a sharp corner is thick as well, and the sharper it is the thicker. A mark is as large at a gentle one.
+  if (usual < 2.4 * stroke) {
+    const inCorner = (mark: Mark) => {
+      const [before, after] = [slope(mark.x, -1), slope(mark.x, 1)];
+      const open = Math.acos(Math.min(1, Math.max(-1, (-1 - before * after) / (Math.hypot(1, before) * Math.hypot(1, after)))));
+      return stroke / 2 / Math.max(0.05, Math.sin(open / 2));
+    };
+    if (same.filter((mark) => mark.radius > 1.25 * inCorner(mark) + 0.2).length < Math.max(2, same.length * 0.3)) return [];
+  }
   // Where a line turns back sharply, or crosses another one of its colour, two strokes run together and look like a mark, though never one as wide as this.
   if (usual < stroke) {
-    const slope = (x: number, way: 1 | -1) => (heightOn(path, x + way * (usual * 1.4 + 7)) - heightOn(path, x + way * usual * 1.4)) / (7 * way);
     const others = (mark: Mark, way: 1 | -1) => {
       const x = Math.floor(mark.x + way * (2 * mark.radius + 2));
       const from = Math.floor(heightOn(path, x));
@@ -184,20 +204,57 @@ function strokeBetween(a: Mark, b: Mark, shift: number, middle: Middle): Stroke 
     const y = middle(x, near);
     if (y !== null && Math.abs(y - near) <= 2 + Math.abs(slope)) places.push({ x: x + 0.5, y });
   }
-  if (places.length < 4) return null;
+  return places.length < 4 ? null : through(places, b.x - a.x);
+}
+
+/** The straight stroke through some places where the line was seen. `far` is the way it has to be known for. */
+function through(places: readonly Point[], far: number): Stroke | null {
   const [mx, my] = [places.reduce((sum, one) => sum + one.x, 0) / places.length, places.reduce((sum, one) => sum + one.y, 0) / places.length];
   const own = places.reduce((sum, one) => sum + (one.x - mx) * (one.y - my), 0) / places.reduce((sum, one) => sum + (one.x - mx) ** 2, 0);
   const rest = Math.sqrt(places.reduce((sum, one) => sum + (one.y - my - own * (one.x - mx)) ** 2, 0) / places.length) / Math.hypot(1, own);
   const at = (x: number) => my + own * (x - mx);
   // The further a mark is from where the stroke was seen, the less the stroke can say about it.
-  const lever = (b.x - a.x) / (places[places.length - 1].x - places[0].x + 1);
+  const lever = far / (Math.abs(places[places.length - 1].x - places[0].x) + 1);
   return rest > 0.6 ? null : { slope: own, at, loose: 0.08 + ((rest + 0.06) * lever) / Math.sqrt(places.length) };
 }
 
-/** The point under a mark: close to its middle, and on the strokes that meet there. */
-function pointUnder(mark: Mark, shift: number, strokes: readonly (Stroke | null)[]): Point {
-  const play = 0.35;
-  let [xx, xy, yy, tx, ty] = [1 / play ** 2, 0, 1 / play ** 2, 0, 0];
+/** The stroke right beside a mark, as the line was followed there. It ends where the `next` mark begins. */
+function strokeBeside(path: Path, mark: Mark, way: 1 | -1, next: Mark | undefined, middle: Middle): Stroke | null {
+  const places: Point[] = [];
+  const first = Math.floor(mark.x + way * (mark.radius + 1.5));
+  for (let step = 0; step < 10; step += 1) {
+    const x = first + way * step;
+    if (x < path.left || x >= path.left + path.centres.length || (next && Math.abs(next.x - x) < next.radius + 2)) break;
+    const near = heightOn(path, x);
+    const y = middle(x, near);
+    if (y !== null && Math.abs(y - near) <= 2) places.push({ x: x + 0.5, y });
+  }
+  return places.length < 5 ? null : through(places, mark.radius + 1.5 + places.length);
+}
+
+/** Where the two strokes at a mark meet. Null when they run nearly in one line, or meet somewhere else. */
+function meeting(mark: Mark, [before, after]: readonly (Stroke | null)[]): Point | null {
+  if (!before || !after || Math.abs(Math.atan(before.slope) - Math.atan(after.slope)) < 0.5) return null;
+  const x = mark.x + (after.at(mark.x) - before.at(mark.x)) / (before.slope - after.slope);
+  return Math.abs(x - mark.x) < 0.25 * mark.radius + 0.7 && Math.abs(before.at(x) - mark.y) < 1.2 * mark.radius + 1 ? { x, y: before.at(x) } : null;
+}
+
+/** How much further the line is from the middles of its marks than `shift` says: where two strokes meet, or else where flat ones lead. Null when too few of them tell. */
+function shiftBy(marks: readonly Mark[], pairs: readonly (readonly [Stroke | null, Stroke | null])[], shift: number): number | null {
+  const meets = marks.flatMap((mark, index) => {
+    const meet = meeting(mark, pairs[index]);
+    return meet ? [meet.y - mark.y - shift] : [];
+  });
+  if (meets.length) return median(meets);
+  const flat = marks.flatMap((mark, index) => pairs[index].flatMap((stroke) => (stroke && Math.abs(stroke.slope) < 1.2 ? [stroke.at(mark.x) - mark.y - shift] : [])));
+  return flat.length > 2 ? median(flat) : null;
+}
+
+/** The point under a mark: close to its middle, and on the strokes that meet there. `play` is how far the middle may be off, across and down. */
+function pointUnder(mark: Mark, shift: number, strokes: readonly (Stroke | null)[], play: readonly [number, number]): Point {
+  const meet = meeting(mark, strokes);
+  if (meet) return meet;
+  let [xx, xy, yy, tx, ty] = [1 / play[0] ** 2, 0, 1 / play[1] ** 2, 0, 0];
   for (const stroke of strokes) {
     if (!stroke) continue;
     const weight = 1 / ((1 + stroke.slope ** 2) * stroke.loose ** 2);
@@ -236,14 +293,15 @@ function evenly(marks: readonly Mark[]): { start: number; step: number } | null 
 /**
  * The heights of a line at even places, such that straight strokes between them
  * run through all `places` where the stroke was seen, and through the marks
- * that are known. A mark that something else covers is found as well.
+ * that are known. A mark that something else covers is found as well. `trust`
+ * says how much a mark counts, compared with one place on a stroke.
  */
-function heightsAt(xs: readonly number[], places: readonly Point[], marks: ReadonlyMap<number, number>, trust: number): number[] {
+function heightsAt(xs: readonly number[], places: readonly Point[], marks: ReadonlyMap<number, number>, trust: (index: number) => number): number[] {
   const n = xs.length;
   const [low, middle, right] = [new Float64Array(n), new Float64Array(n), new Float64Array(n)];
   marks.forEach((y, index) => {
-    middle[index] += trust;
-    right[index] += trust * y;
+    middle[index] += trust(index);
+    right[index] += trust(index) * y;
   });
   let at = 0;
   for (const { x, y } of places) {
@@ -277,23 +335,30 @@ function heightsAt(xs: readonly number[], places: readonly Point[], marks: Reado
 function evenLine(path: Path, marks: readonly Mark[], all: readonly Mark[], shift: number, middle: Middle): Point[] | null {
   const even = evenly(marks);
   if (!even) return null;
-  const { start, step } = even;
   const radius = median(marks.map((mark) => mark.radius));
   const end = path.left + path.centres.length;
-  const row = new Map<number, number | null>();
-  for (const mark of all) {
-    const index = Math.round((mark.x - start) / step);
-    const onPath = marks.includes(mark);
-    if (Math.abs(start + index * step - mark.x) > 1.5 || (!onPath && mark.x > path.left - radius && mark.x < end - radius)) continue;
-    // Two marks above each other belong to two lines.
-    row.set(index, row.has(index) ? null : mark.y);
-  }
+  /** The marks in their places. Two of them above each other belong to two lines. */
+  const placedBy = ({ start, step }: { start: number; step: number }) => {
+    const row = new Map<number, Mark | null>();
+    for (const mark of all) {
+      const index = Math.round((mark.x - start) / step);
+      const onPath = marks.includes(mark);
+      if (Math.abs(start + index * step - mark.x) <= 1.5 && (onPath || mark.x <= path.left - radius || mark.x >= end - radius)) row.set(index, row.has(index) ? null : mark);
+    }
+    return row;
+  };
+  // Those further away settle the distance between them more exactly.
+  const spread = [...placedBy(even).values()].filter((mark) => mark !== null).sort((a, b) => a.x - b.x);
+  const { start, step } = (spread.length > marks.length && evenly(spread)) || even;
+  const row = placedBy({ start, step });
   // A mark at either end may be covered. The line itself still leads there.
   const first = Math.min(...row.keys(), Math.round((path.left + radius / 2 - start) / step));
   const last = Math.max(...row.keys(), Math.round((end - radius / 2 - start) / step));
   if (last - first < 2 || last - first > 2000) return null;
   const xs = Array.from({ length: last - first + 1 }, (_, index) => start + (first + index) * step);
-  const known = new Map([...row].flatMap(([index, y]): [number, number][] => (y === null ? [] : [[index - first, y]])));
+  const known = new Map([...row].flatMap(([index, mark]): [number, number][] => (mark === null ? [] : [[index - first, mark.y]])));
+  /** Where strokes meet, the height is known best. */
+  const met = new Map(marks.filter((mark) => mark.met).map((mark) => [Math.round((mark.x - start) / step) - first, mark.y + shift]));
   // Most of them have to be seen, or they are something else, such as crossings with a grid.
   if (known.size < xs.length * 0.6) return null;
   const places: Point[] = [];
@@ -312,15 +377,15 @@ function evenLine(path: Path, marks: readonly Mark[], all: readonly Mark[], shif
     return Math.abs(heights[at] + slope * (x - xs[at]) - y) / Math.hypot(1, slope);
   };
   // First the strokes alone, which shows how far the middle of a mark is from the line.
-  let heights = heightsAt(xs, places, new Map([...known].map(([index, y]) => [index, y + shift])), 0.02);
+  let heights = heightsAt(xs, places, new Map([...known].map(([index, y]) => [index, y + shift])), () => 0.02);
   const own = median([...known].map(([index, y]) => heights[index] - y));
   // A mark that is off by more than the others is half hidden: the strokes know better.
-  const placed = new Map([...known].flatMap(([index, y]): [number, number][] => (Math.abs(heights[index] - y - own) > 0.9 ? [] : [[index, y + own]])));
+  const placed = new Map([...known].flatMap(([index, y]): [number, number][] => (Math.abs(heights[index] - y - own) > 0.9 ? [] : [[index, y + own]])).concat([...met]));
   let kept = places;
   for (let round = 0; round < 3; round += 1) {
-    heights = heightsAt(xs, kept, placed, 1);
+    heights = heightsAt(xs, kept, placed, (index) => (met.has(index) ? 40 : 1));
     const rests = places.map((place) => off(heights, place));
-    if (round === 2) return median(rests) < 0.4 && rests.filter((rest) => rest < 1.2).length > places.length * 0.8 ? xs.map((x, index) => ({ x, y: heights[index] })) : null;
+    if (round === 2) return median(rests) < 0.4 && rests.filter((rest) => rest < 1.2).length > places.length * 0.8 ? xs.map((x, index) => ({ x, y: met.get(index) ?? heights[index] })) : null;
     const limit = Math.max(0.6, 3 * median(rests));
     kept = places.filter((_, index) => rests[index] <= limit);
   }
@@ -344,31 +409,47 @@ function joined(path: Path, points: readonly Point[]): Path {
 /**
  * Draws a line anew that carries marks at its points. Between two marks it runs
  * straight, if there is ink all the way, or as it was followed. A line without
- * marks comes back as it was. `stroke` is the true thickness of the line.
+ * marks comes back as it was. `stroke` is the true thickness of the line. The
+ * marks can be of another ink, the `lid`. Then `fits` has to agree to them.
+ * `sure` is the share of the points, or of the ways between them, that was
+ * really seen and measured. The larger it is, the better the points are known.
  */
-export function overMarks(path: Path, stroke: number, seed: Point, area: Area, { own, inked, soft, middle, onGrid }: { own: Inked; inked: Inked; soft: Soft; middle: Middle; onGrid: Inked }): Path {
+export function overMarks(path: Path, stroke: number, seed: Point, area: Area, { own, inked, soft, middle, onGrid }: { own: Inked; inked: Inked; soft: Soft; middle: Middle; onGrid: Inked }, lid?: { own: Inked; inked: Inked; soft: Soft; akin: boolean; fits: (marks: readonly Mark[]) => boolean }): Path & { sure?: number } {
   // What is this thick is no stroke with marks on it.
   if (stroke > Math.max(9, Math.min(area.right - area.left, area.bottom - area.top) * 0.03)) return path;
-  const all = marksLike(path, stroke, own, inked, soft, area, onGrid);
+  const all = lid ? marksLike(path, stroke, lid.own, lid.inked, lid.soft, area, () => false, !lid.akin) : marksLike(path, stroke, own, inked, soft, area, onGrid, false);
   if (all.length < 3) return path;
   const onPath = (mark: Mark) => mark.x >= path.left - mark.radius && mark.x <= path.left + path.centres.length + mark.radius && Math.abs(heightOn(path, mark.x) - mark.y) <= mark.radius * 2;
   const known = all.filter(onPath);
-  // The middle of a triangle is not where the line meets it. The strokes tell how far it is off.
-  let [shift, best] = [0, -1];
+  if (lid && (known.length < 3 || !lid.fits(known))) return path;
+  // The middle of a triangle is not where the line meets it. The strokes tell how far it is off, wherever one runs from mark to mark without a point between them.
   const reach = Math.ceil(known[0].radius * 1.2);
-  for (let half = 0; half <= 4 * reach; half += 1) {
-    const one = (half % 2 ? half + 1 : -half) / 4;
-    const share = known.slice(1).reduce((sum, mark, index) => {
+  const sharesAt = (one: number) =>
+    known.slice(1).flatMap((mark, index) => {
       const { inked: found, all: long } = inkBetween(known[index], mark, one, own);
-      return sum + (long ? found / long : 0);
-    }, 0);
-    if (share > best + 1e-6) [shift, best] = [one, share];
-  }
-  const even = evenLine(path, known, all, shift, middle);
-  if (even) return joined(path, even);
-  const solid = best / Math.max(1, known.length - 1);
+      return long && found > 0.45 * long ? [found / long] : [];
+    });
+  const tries = Array.from({ length: 4 * reach + 1 }, (_, step) => (step - 2 * reach) / 2).map((one) => ({ one, share: sharesAt(one).reduce((sum, part) => sum + part, 0) }));
+  const best = Math.max(...tries.map(({ share }) => share));
+  // A thick or a steep line is met with several of them. The middle one is right.
+  let shift = best ? median(tries.filter(({ share }) => share >= best - 0.03 * known.length).map(({ one }) => one)) : 0;
+  // Where strokes meet, the point is known better than by the middle of the ink.
+  const ways = known.slice(1).map((mark, index) => strokeBetween(known[index], mark, shift, middle));
+  shift += shiftBy(known, known.map((_, index) => [ways[index - 1] ?? null, ways[index] ?? null] as const), shift) ?? 0;
+  const exact = known.map((mark, index) => {
+    const meet = meeting(mark, [ways[index - 1] ?? null, ways[index] ?? null]);
+    return meet ? { ...mark, x: meet.x, y: meet.y - shift, met: true } : mark;
+  });
+  const even = evenLine(path, exact, all.map((mark) => exact[known.indexOf(mark)] ?? mark), shift, middle);
+  if (even) return { ...joined(path, even), sure: Math.min(1, known.length / even.length) };
+  // The gaps of a dashed line are the same everywhere. Where there is less ink than elsewhere, the line bends between two marks.
+  const solid = Math.max(0, ...sharesAt(shift)) || 1;
   const straight = (a: Mark, b: Mark) => {
     const { inked: found, all: long } = inkBetween(a, b, shift, own);
+    const middle = (a.x + b.x) / 2;
+    // The line was followed from the one to the other, and bends on the way.
+    const away = Math.abs(heightOn(path, middle) - shift - (a.y + b.y) / 2) / Math.hypot(1, (b.y - a.y) / (b.x - a.x));
+    if (long > 12 && onPath(a) && onPath(b) && away > 0.4 * stroke + 0.8 && away < 3 * stroke + 3 && own(Math.floor(middle), Math.floor(heightOn(path, middle)))) return false;
     return long < 2 ? Math.hypot(b.x - a.x, b.y - a.y) < 4 * a.radius : found / long >= Math.max(0.45, Math.min(0.9, solid * 0.85));
   };
   // From the marks beside the click on to the next one, each time over ink. The mark in a key next to the line has none on both sides.
@@ -395,10 +476,14 @@ export function overMarks(path: Path, stroke: number, seed: Point, area: Area, {
   go(1);
   if (row.length < 3) return path;
   const strokes = row.map(({ mark, straight: direct }, index) => (index && direct ? strokeBetween(row[index - 1].mark, mark, shift, middle) : null));
+  // Where the way to the next mark is not straight, what was followed right beside the mark has to do.
+  const pairs = row.map(({ mark }, index) => [strokes[index] ?? strokeBeside(path, mark, -1, row[index - 1]?.mark, middle), strokes[index + 1] ?? strokeBeside(path, mark, 1, row[index + 1]?.mark, middle)] as const);
   // What the strokes say about the middles of all marks together settles the shift to a part of a pixel.
-  const offs = row.flatMap(({ mark }, index) => [strokes[index], strokes[index + 1]].flatMap((stroke) => (stroke && Math.abs(stroke.slope) < 1.2 ? [stroke.at(mark.x) - mark.y - shift] : [])));
-  if (offs.length >= 3) shift += median(offs);
-  const points = row.map(({ mark }, index) => pointUnder(mark, shift, [strokes[index], strokes[index + 1] ?? null]));
+  const more = shiftBy(row.map(({ mark }) => mark), pairs, shift);
+  shift += more ?? 0;
+  // Without strokes nobody knows how far the point of a triangle is from the middle of its ink.
+  const off = more === null ? 0.35 + 0.35 * row[0].mark.radius : 0.35;
+  const points = row.map(({ mark }, index) => pointUnder(mark, shift, pairs[index], [0.35, off]));
   const [first, last] = [points[0], points[points.length - 1]];
   const edge = row[0].mark.radius + 3;
   // Where the line goes on without marks, it stays as it was followed.
@@ -425,5 +510,5 @@ export function overMarks(path: Path, stroke: number, seed: Point, area: Area, {
     else centres.push(free);
   }
   const kept = path.bends.filter((bend) => (bend.x < first.x - edge && left === path.left) || (bend.x > last.x + edge && right === end));
-  return { ...path, left, centres, bends: [...kept, ...points].sort((a, b) => a.x - b.x), marks: points };
+  return { ...path, left, centres, bends: [...kept, ...points].sort((a, b) => a.x - b.x), marks: points, sure: strokes.filter(Boolean).length / (row.length - 1) };
 }

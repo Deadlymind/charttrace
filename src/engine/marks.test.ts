@@ -118,6 +118,35 @@ test("bars: paper and thin lines are not bars", () => {
   expect(findBars(pixels, { x: 900, y: 1 }, { area })).toBe("nothing");
 });
 
+test("bars: the paper between the lines of a grid is none, but an outline around it is", () => {
+  const values = [30, 80, 55, 120, 90, 150, 60, 110];
+  const area = { left: 40, top: 40, right: 610, bottom: 301 };
+  const board = (upright: boolean, frame: boolean) => {
+    const pixels = sheet(640, 340);
+    for (let y = 60; y < 300; y += 40) drawBox(pixels, 40, y, 610, y + 1, [205, 205, 205]);
+    if (upright) for (let x = 80; x <= 610; x += 70) drawBox(pixels, x, 40, x + 1, 300, [205, 205, 205]);
+    if (frame) for (const x of [40, 609]) drawBox(pixels, x, 40, x + 1, 300, [205, 205, 205]);
+    drawBox(pixels, 40, 299, 610, 301, [90, 90, 90]);
+    return pixels;
+  };
+  for (const upright of [false, true]) {
+    for (const frame of [false, true]) {
+      const pixels = board(upright, frame);
+      for (const seed of [{ x: 300, y: 120 }, { x: 300, y: 85 }, { x: 105, y: 270 }]) expect(findBars(pixels, seed, { area })).toBe("nothing");
+      values.forEach((value, index) => drawBox(pixels, 60 + index * 65, 299 - value, 95 + index * 65, 299, blue));
+      for (const seed of [{ x: 300, y: 120 }, { x: 110, y: 270 }]) expect(findBars(pixels, seed, { area })).toBe("nothing");
+      near(bars(pixels, { x: 75, y: 285 }).bars.map((bar) => bar.end.y), values.map((value) => 299 - value));
+    }
+  }
+  // Every second bar is filled, as in old prints. The value is in the middle of the outline.
+  const outlined = board(false, false);
+  values.forEach((value, index) => {
+    drawBox(outlined, 60 + index * 65, 299 - value, 95 + index * 65, 299, [30, 30, 30]);
+    drawBox(outlined, 62 + index * 65, 301 - value, 93 + index * 65, 297, index % 2 ? [150, 150, 150] : [255, 255, 255]);
+  });
+  near(bars(outlined, { x: 205, y: 280 }).bars.map((bar) => bar.end.y), [270, 245, 210, 240]);
+});
+
 const dots = (pixels: Pixels, seed: Point) => {
   const found = findDots(pixels, seed, { area: wholeArea(pixels) });
   if (typeof found === "string") throw Error(found);

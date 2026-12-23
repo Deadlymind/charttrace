@@ -57,6 +57,7 @@ export function suggestAxes(pixels: Pixels, glyphs: readonly Glyph[]): Axes | nu
     // All pixels that the axes and the grid touch.
     frame: { left: Math.floor(Math.min(...corners.map((one) => one.x)) + 0.01), top: Math.floor(Math.min(...corners.map((one) => one.y)) + 0.01), right: Math.ceil(Math.max(...corners.map((one) => one.x)) - 0.01), bottom: Math.ceil(Math.max(...corners.map((one) => one.y)) - 0.01) },
     parts: [x?.parts ?? 0, y?.parts ?? 0],
+    ...(tilted ? { found: [x1, x2, y1, y2] } : {}),
     ...(named ? { names: { side: named, list: [] } } : {}),
   };
 }

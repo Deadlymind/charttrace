@@ -5,7 +5,7 @@ import { newSeries, readingsOf, scalesOf } from "@/engine/document";
 import { followLine } from "@/engine/line";
 import type { Axes } from "@/engine/scale";
 import { type Point, wholeArea } from "@/engine/types";
-import { activeOf, addPoint, addSeries, changeSeries, mostSeries, movePoint, newWork, type Picture, removePoints, removeSeries, setPin, setValue, sortPoints, take, takeAxes, uniqueNames, type Work } from "./work";
+import { activeOf, addPoint, addSeries, changeSeries, mostSeries, movePoint, namePoint, namesIn, newWork, type Picture, placesAt, removePoints, removeSeries, setBarNames, setNames, setPin, setValue, sortPoints, take, takeAxes, uniqueNames, type Work } from "./work";
 
 const picture: Picture = { id: "p", name: "test.png", width: 400, height: 300, source: { file: new Blob([]) } };
 // 1 unit of X is 30 pixels, 1 unit of Y is 2 pixels.
@@ -123,6 +123,50 @@ describe("axes", () => {
 
   test("keeps pins inside the picture", () => {
     expect(setPin(work, 0, { x: -40, y: 900 }).axes.pins[0]).toEqual({ x: 0, y: 300 });
+  });
+});
+
+describe("names along an axis", () => {
+  // Four words below the axis: the first pin stands at the first of them, the second at the last.
+  const months: Axes = { ...axes, values: ["1", "4", "0", "100"], frame: { left: 40, top: 40, right: 360, bottom: 250 }, parts: [3, 5], names: { side: "x", list: [] } };
+  const labels = (work: Work) => readingsOf(activeOf(work), scalesOf(work.axes), "auto").map(({ label }) => label);
+
+  test("are typed, or pasted from a spreadsheet", () => {
+    expect(namesIn("Jan\nFeb\r\n\nApr\n")).toEqual(["Jan", "Feb", "", "Apr"]);
+    expect(namesIn("Jan\tFeb\tMar")).toEqual(["Jan", "Feb", "Mar"]);
+    expect(namesIn("Jan\t12\nFeb\t15")).toEqual(["Jan", "Feb"]);
+    expect(namesIn("North, South,West")).toEqual(["North", "South", "West"]);
+    expect(namesIn("Oslo; Rome, Lazio")).toEqual(["Oslo", "Rome, Lazio"]);
+    expect(namesIn("One name only")).toEqual(["One name only"]);
+    expect(namesIn(" \n\t")).toEqual([]);
+  });
+
+  test("belong to the places on the axis, and with them to every series", () => {
+    const one = must(take(newWork(picture, months), blue, null));
+    expect(placesAt(one, activeOf(one))).toEqual([1, 2, 3, 4]);
+    expect(labels(one)).toEqual([null, null, null, null]);
+    const both = must(take(namePoint(one, one.active, 1, " Feb "), red, null));
+    expect(labels(both)).toEqual([null, "Feb", null, null]);
+    expect(labels(setNames(both, "x", ["Jan", "", "Mar"]))).toEqual(["Jan", null, "Mar", null]);
+    expect(labels(namePoint(both, both.active, 1, ""))).toEqual([null, null, null, null]);
+  });
+
+  test("stay when the axes are found again, as long as there are as many words", () => {
+    const work = setNames(newWork(picture, months), "x", ["Jan", "Feb", "Mar", "Apr"]);
+    expect(takeAxes(work, months).axes.names?.list).toEqual(["Jan", "Feb", "Mar", "Apr"]);
+    expect(takeAxes(work, { ...months, parts: [6, 5] }).axes.names?.list).toEqual([]);
+    expect(takeAxes(work, axes).axes.names).toBeUndefined();
+  });
+
+  test("of bars without words below them are given in their order", () => {
+    const board = sheet(400, 300);
+    for (let index = 0; index < 4; index += 1) drawBox(board, 70 + index * 70, 200 - index * 30, 100 + index * 70, 250, [30, 120, 90]);
+    const bars = findBars(board, { x: 85, y: 230 }, { area: wholeArea(board) });
+    if (typeof bars === "string") throw Error(bars);
+    const work = must(take(newWork(picture, axes), { kind: "bars", seed: { x: 85, y: 230 }, bars }, null));
+    const named = setBarNames(work, work.active, ["Tea", "Milk", "", "Cocoa"]);
+    expect(labels(named).filter((_, index) => index !== 2)).toEqual(["Tea", "Milk", "Cocoa"]);
+    expect(labels(namePoint(named, named.active, 1, "Coffee"))[1]).toBe("Coffee");
   });
 });
 

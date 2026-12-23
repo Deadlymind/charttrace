@@ -1,10 +1,10 @@
 // The work on one chart and everything that can be done to it. Each step
 // returns a new value and leaves the old one alone, so that it can be undone.
-import { type Digits, emptyAxes, newSeries, scalesOf, type Series } from "@/engine/document";
+import { type Digits, emptyAxes, nameBar, nameBars, newSeries, placesOf, scalesOf, type Series, valueSide } from "@/engine/document";
 import { filled, type Found, resample } from "@/engine/found";
 import { heightAt, type Path } from "@/engine/path";
 import { type Axes, readValue } from "@/engine/scale";
-import { clamp, type Point } from "@/engine/types";
+import { clamp, type Point, type Side } from "@/engine/types";
 import type { PrintId } from "@/prints/prints";
 
 export type Picture = {
@@ -66,10 +66,7 @@ export function withAxes(work: Work, axes: Axes): Work {
 
 export function setPin(work: Work, index: number, place: Point | null): Work {
   const spot = place && { x: clamp(place.x, 0, work.picture.width), y: clamp(place.y, 0, work.picture.height) };
-  const { frame } = work.axes;
-  // A pin beyond the frame that was found belongs to another chart. Inside of it, or at its edge, the frame still tells how far this one reaches.
-  const within = frame && (!spot || (spot.x > frame.left - 6 && spot.x < frame.right + 6 && spot.y > frame.top - 6 && spot.y < frame.bottom + 6));
-  return withAxes(work, { ...work.axes, pins: work.axes.pins.map((pin, at) => (at === index ? spot : pin)), frame: within ? frame : null });
+  return withAxes(work, { ...work.axes, pins: work.axes.pins.map((pin, at) => (at === index ? spot : pin)) });
 }
 
 /** Takes over axes that were found in the picture. Where a number could not be read, the one that was typed in stays, but only if its pin does. */
@@ -80,8 +77,45 @@ export function takeAxes(work: Work, found: Axes): Work {
     const moved = before && now && Math.abs(index < 2 ? before.x - now.x : before.y - now.y) > 8;
     return value || (moved ? "" : work.axes.values[index]);
   });
-  const { decimal } = work.axes;
-  return withAxes(work, { ...found, values, ...(decimal && { decimal }) });
+  const { decimal, names, parts } = work.axes;
+  // Names that were typed in stay as long as there are as many words at the same axis.
+  const place = found.names?.side === "y" ? 1 : 0;
+  const same = names && names.side === found.names?.side && parts?.[place] === found.parts?.[place];
+  return withAxes(work, { ...found, values, ...(decimal && { decimal }), ...(same && { names }) });
+}
+
+/** Names the way they are typed or pasted: one on each line, a row or a column of a spreadsheet, or all in one line with commas. */
+export function namesIn(text: string): string[] {
+  const lines = text.replace(/\r\n?/g, "\n").replace(/^\n+|\s+$/g, "").split("\n");
+  const cells = lines.length > 1 ? lines.map((line) => line.split("\t")[0]) : lines[0].split(["\t", ";", ","].find((sign) => lines[0].includes(sign)) ?? "\n");
+  const names = cells.map((name) => name.trim().slice(0, 120));
+  return names.some(Boolean) ? names : [];
+}
+
+/** Which name of an axis each point of a series stands at, counted from 1 on. Null when no axis has names. */
+export function placesAt(work: Work, series: Series): (number | null)[] | null {
+  const scales = scalesOf(work.axes);
+  const { names } = scales;
+  return names && names.side !== valueSide(series, names) ? placesOf(series, scales, names.side) : null;
+}
+
+/** Gives all places along an axis their names. */
+export const setNames = (work: Work, side: Side, list: readonly string[]): Work => withAxes(work, { ...work.axes, names: { side, list } });
+
+/** Gives all bars of a series their names, in their order. */
+export const setBarNames = (work: Work, id: string, list: readonly string[]): Work => ({ ...work, series: nameBars(work.series, id, list) });
+
+/** Names one point. Where words stand along the axis, it is the word below it that gets the name, and with it all points at this place. */
+export function namePoint(work: Work, id: string, index: number, text: string): Work {
+  const series = work.series.find((one) => one.id === id);
+  const { names } = work.axes;
+  if (!series) return work;
+  const place = placesAt(work, series)?.[index];
+  const label = text.trim() || null;
+  const own = series.kind === "bars" ? { ...work, series: nameBar(work.series, id, index, place ? null : label) } : work;
+  if (!place || !names) return own;
+  const list = Array.from({ length: Math.max(names.list.length, place) }, (_, at) => (at === place - 1 ? (label ?? "") : (names.list[at] ?? "")));
+  return setNames(own, names.side, list);
 }
 
 export const setValue = (work: Work, index: number, text: string): Work => withAxes(work, { ...work.axes, values: work.axes.values.map((value, at) => (at === index ? text : value)) });

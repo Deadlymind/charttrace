@@ -48,6 +48,26 @@ async function umbrellaAt(page: Page, year: number, value: number) {
   const [x, y] = [64 + (484 * (year - 1925)) / 11, 380 - (296 * value) / 120];
   return { x: box.x + (x * box.width) / 640, y: box.y + (y * box.height) / 440 };
 }
+/** A pixel of the picture on the table as a place on screen. */
+async function onSheet(page: Page, x: number, y: number) {
+  const box = await page.locator(".sheet").boundingBox();
+  const size = await page.locator(".sheet canvas").evaluate((canvas: HTMLCanvasElement) => ({ width: canvas.width, height: canvas.height }));
+  if (!box) throw Error("no picture");
+  return { x: box.x + (x * box.width) / size.width, y: box.y + (y * box.height) / size.height };
+}
+const clickSheet = async (page: Page, x: number, y: number) => {
+  const at = await onSheet(page, x, y);
+  await page.mouse.click(at.x, at.y);
+};
+const onPhone = (page: Page) => (page.viewportSize()?.width ?? 1440) < 620;
+/** How many series there are. On a phone the list is folded, and their number stands on its button. */
+const countSeries = (page: Page, count: number) => (onPhone(page) ? expect(page.locator(".series-fold")).toHaveText(String(count)) : expect(page.locator(".series li")).toHaveCount(count));
+/** How many rows of the table can be read without scrolling, above the bar at the foot. */
+const rowsInSight = (page: Page) =>
+  page.evaluate(() => {
+    const foot = document.querySelector(".export")?.getBoundingClientRect().top ?? 0;
+    return [...document.querySelectorAll(".points tbody tr")].filter((row) => row.getBoundingClientRect().bottom <= foot).length;
+  });
 const note = (page: Page) => page.locator(".note");
 const saved = async (page: Page, name: string | RegExp) => {
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name }).click()]);
@@ -68,9 +88,9 @@ const ownChart = () =>
 
 /** A chart as an office program draws it: a pale grid, numbers without marks, a line of its own colour. */
 const shares = [12, 18, 15, 27, 33, 30, 41, 38, 52, 47];
-async function officeChart(page: Page, kind: "png" | "jpeg") {
+async function officeChart(page: Page, kind: "png" | "jpeg", { labels = [0, 10, 20, 30, 40, 50, 60].map((share) => `${share}%`), turn = 0 }: { labels?: string[]; turn?: number } = {}) {
   const data = await page.evaluate(
-    ({ shares, kind }) => {
+    ({ shares, kind, labels, turn }) => {
       const canvas = document.createElement("canvas");
       [canvas.width, canvas.height] = [720, 330];
       const pen = canvas.getContext("2d");
@@ -85,7 +105,7 @@ async function officeChart(page: Page, kind: "png" | "jpeg") {
         pen.fillRect(80, y, 600, 1);
         pen.fillStyle = "#595959";
         pen.textAlign = "right";
-        pen.fillText(`${share}%`, 72, y + 1);
+        pen.fillText(labels[share / 10], 72, y + 1);
       }
       pen.textAlign = "center";
       shares.forEach((_, index) => {
@@ -99,9 +119,22 @@ async function officeChart(page: Page, kind: "png" | "jpeg") {
         pen.lineTo(110 + index * 60, 280.5 - share * 4);
       });
       pen.stroke();
-      return canvas.toDataURL(`image/${kind}`, 0.7).split(",")[1];
+      if (!turn) return canvas.toDataURL(`image/${kind}`, 0.7).split(",")[1];
+      // A photo of the sheet, which lies askew on a table.
+      const [sin, cos] = [Math.sin((turn * Math.PI) / 180), Math.cos((turn * Math.PI) / 180)];
+      const photo = document.createElement("canvas");
+      [photo.width, photo.height] = [Math.ceil(720 * cos + 330 * sin), Math.ceil(330 * cos + 720 * sin)];
+      const camera = photo.getContext("2d");
+      if (!camera) throw Error("no canvas");
+      camera.fillStyle = "#6b5a48";
+      camera.fillRect(0, 0, photo.width, photo.height);
+      camera.imageSmoothingQuality = "high";
+      camera.translate(photo.width / 2, photo.height / 2);
+      camera.rotate((turn * Math.PI) / 180);
+      camera.drawImage(canvas, -360, -165);
+      return photo.toDataURL(`image/${kind}`, 0.9).split(",")[1];
     },
-    { shares, kind },
+    { shares, kind, labels, turn },
   );
   return { name: `shares.${kind}`, mimeType: `image/${kind}`, buffer: Buffer.from(data, "base64") };
 }
@@ -166,7 +199,8 @@ async function readColumns(page: Page, press: (x: number, y: number) => Promise<
   await pressAt(88, 230);
   await expect(note(page)).toHaveAttribute("data-tone", "doubt");
   await expect(note(page)).toContainText("Read 4 points. Names on the axis: 5. Bars found: 4.");
-  await expect(doubt).toContainText("Bars found: 4.");
+  // On a phone the reason stands above the picture, and not a second time at the foot.
+  await expect(doubt).toContainText(onPhone(page) ? "Compare it with the picture." : "Bars found: 4.");
   await settle(page);
   await shoot(page, picture);
   // What was said goes with the step that it was about.
@@ -196,7 +230,7 @@ async function readStack(page: Page, press: (x: number, y: number) => Promise<vo
   await expect(note(page)).toContainText("Measured 5 bars.");
   await expect(note(page)).toContainText("Each value is the length of one bar.");
   await pressAt(115, 280 - 75 * 2.5);
-  await expect(page.locator(".series li")).toHaveCount(2);
+  await countSeries(page, 2);
   await expect(page.locator(".export-doubt")).toHaveCount(0);
   await expect(page.locator(".export-stop")).toContainText("Each value is the length of one bar.");
   await settle(page);
@@ -498,6 +532,132 @@ test.describe("editor", () => {
     }
   });
 
+  test("a click finds out what it was meant for, and the grid is only read when somebody insists", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await openEditor(page);
+    await page.locator("input[type=file]").setInputFiles(await officeChart(page, "png"));
+    await expect(note(page)).toContainText("read their numbers", { timeout: 20_000 });
+    // Nobody has chosen a tool yet. Between two lines of the grid there is nothing to read.
+    await clickSheet(page, 200, 62);
+    await expect(note(page)).toContainText("Nothing found here.");
+    await expect(page.getByRole("radio", { name: "Axes" })).toBeChecked();
+    await clickSheet(page, 200, 120);
+    await expect(note(page)).toContainText("That looks like an axis or a line of the grid.");
+    await expect(page.locator(".series-count")).toHaveText("0 points");
+    await clickSheet(page, 350, 280.5 - 33 * 4);
+    await expect(note(page)).toContainText("points along the line");
+    await expect(page.getByRole("radio", { name: "Line" })).toBeChecked();
+    await countSeries(page, 1);
+    for (let time = 0; time < 2; time += 1) {
+      await clickSheet(page, 200, 120);
+      await expect(note(page)).toContainText(time ? "points along the line" : "That looks like an axis or a line of the grid.");
+    }
+    await countSeries(page, 2);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await page.getByRole("radio", { name: "Bars" }).check();
+    await clickSheet(page, 200, 62);
+    await expect(note(page)).toContainText("No bar found here.");
+    await countSeries(page, 1);
+    await page.getByText("JSON", { exact: true }).click();
+    const [{ points }] = JSON.parse(await textOf(await saved(page, "Save JSON")));
+    near(points.filter(({ x }: { x: number }) => Number.isInteger(x)).map(({ y }: { y: number }) => y), shares, 0.35);
+  });
+
+  test("asks what 6.000 means before anybody counts on it", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await openEditor(page);
+    await page.locator("input[type=file]").setInputFiles(await officeChart(page, "png", { labels: ["0", "1.000", "2.000", "3.000", "4.000", "5.000", "6.000"] }));
+    await expect(note(page)).toContainText(/6\.000 at Y₂ can mean (6 or 6000|6000 or 6)\./, { timeout: 20_000 });
+    await clickSheet(page, 350, 280.5 - 33 * 4);
+    // Without an answer the numbers can be saved, but not without a warning.
+    await expect(page.locator(".export-doubt")).toContainText("6.000 at Y₂ can mean");
+    await page.getByRole("radio", { name: "Axes" }).check();
+    await settle(page);
+    await shoot(page, "charttrace-question");
+    await page.getByRole("button", { name: "It means 6000" }).click();
+    await expect(page.locator(".export-doubt")).toHaveCount(0);
+    await page.getByText("JSON", { exact: true }).click();
+    const [{ points }] = JSON.parse(await textOf(await saved(page, "Save JSON")));
+    near(points.filter(({ x }: { x: number }) => Number.isInteger(x)).map(({ y }: { y: number }) => y), shares.map((share) => share * 100), 35);
+  });
+
+  test("a photo taken at an angle is turned straight, and going back shows it as it was", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await openEditor(page);
+    await page.locator("input[type=file]").setInputFiles(await officeChart(page, "png", { turn: 5 }));
+    await expect(page.getByText(/^Turned the picture by (4\.[89]|5|5\.[12])°\.$/)).toBeVisible({ timeout: 20_000 });
+    await expect(note(page)).toContainText("read their numbers");
+    const found = [];
+    for (const name of ["X₁", "X₂", "Y₁", "Y₂"]) found.push(await page.getByRole("textbox", { name: `Value at ${name}` }).inputValue());
+    expect(found).toEqual(["2012", "2021", "0", "60"]);
+    await settle(page);
+    await shoot(page, "charttrace-straightened");
+    const middle = await page.locator(".sheet canvas").evaluate((canvas: HTMLCanvasElement) => ({ x: canvas.width / 2, y: canvas.height / 2 }));
+    await clickSheet(page, middle.x + 350 - 360, middle.y + 280.5 - 33 * 4 - 165);
+    await expect(note(page)).toContainText("points along the line");
+    await page.getByText("JSON", { exact: true }).click();
+    const [{ points }] = JSON.parse(await textOf(await saved(page, "Save JSON")));
+    near(points.filter(({ x }: { x: number }) => Number.isInteger(x)).map(({ y }: { y: number }) => y), shares, 0.7);
+    for (let step = 0; step < 2; step += 1) await page.locator(".desk-undo").getByRole("button", { name: "Undo" }).click();
+    await expect(page.locator(".stage-size")).toHaveText("747 × 392 px");
+  });
+
+  test("pins on a part of a line leave a warning that there is more of it", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await openEditor(page);
+    // Neither axes nor numbers: only a line on an empty page.
+    await page.locator("input[type=file]").setInputFiles(
+      png(720, 400, (x, y) => {
+        const away = Math.abs(y + 0.5 - wave(x + 0.5)) / Math.hypot(1, (70 / 60) * Math.cos((x + 0.5) / 60));
+        const ink = x >= 90 && x < 670 ? Math.min(1, Math.max(0, 2 - away)) : 0;
+        return [255 - 225 * ink, 255 - 175 * ink, 255 - 55 * ink, 255];
+      }, "bare.png"),
+    );
+    await expect(note(page)).toContainText("Put the four pins on the axes", { timeout: 20_000 });
+    for (const [x, y] of [[200, 360], [400, 360], [150, 321], [150, 41]]) await clickSheet(page, x, y);
+    await expect(page.locator(".pin")).toHaveCount(4);
+    for (const [name, text] of [["X₁", "200"], ["X₂", "400"], ["Y₁", "0"], ["Y₂", "280"]]) await page.getByRole("textbox", { name: `Value at ${name}` }).fill(text);
+    await expect(page.locator(".trouble")).toHaveCount(0);
+    await page.getByRole("radio", { name: "Line" }).check();
+    await clickSheet(page, 300, wave(300));
+    await expect(note(page)).toHaveAttribute("data-tone", "doubt");
+    await expect(note(page)).toContainText("It is not known where this chart ends, and there is more of this colour beyond the pins.");
+    await expect(page.locator(".series-doubt")).toHaveCount(1);
+    await expect(page.locator(".export-doubt")).toContainText("beyond the pins");
+    await settle(page);
+    await shoot(page, "charttrace-beyond");
+    const rows = (await textOf(await saved(page, "Save CSV"))).trim().split("\r\n").slice(1).map((line) => line.split(",").map(Number));
+    expect(rows.length).toBeGreaterThan(5);
+    for (const [x, y] of rows) expect(Math.abs(y - (321 - wave(x))), `at ${x}`).toBeLessThan(0.8);
+  });
+
+  test("names are pasted once and then stand at every series", async ({ page }) => {
+    await page.setViewportSize(sizes.desktop);
+    await openEditor(page);
+    await page.locator("input[type=file]").setInputFiles(await columnChart(page));
+    await expect(note(page)).toContainText("counted from 1 to 5", { timeout: 20_000 });
+    const names = ["North", "South", "West", "East", "Centre"];
+    await page.getByRole("textbox", { name: "Names on the X axis" }).fill(names.join("\t"));
+    await settle(page);
+    await shoot(page, "charttrace-names");
+    await page.getByRole("radio", { name: "Bars" }).check();
+    for (const x of [115, 142]) {
+      await clickSheet(page, x, 230);
+      await expect(note(page)).toContainText("Measured 5 bars.");
+    }
+    const table = async () => (await textOf(await saved(page, "Save CSV"))).trim().split("\r\n").slice(1).map((line) => line.split(","));
+    expect((await table()).map(([, name]) => name)).toEqual([...names, ...names].map((name) => `"${name}"`));
+    near((await table()).map((cells) => Number(cells[2])), [...regions["#ed7d31"], ...regions["#a5a5a5"]], 0.2);
+    // One of them is put right in the table, for both series at once.
+    await page.getByRole("button", { name: "Point 2", exact: true }).click();
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill("Far South");
+    await page.keyboard.press("Enter");
+    await page.getByRole("combobox", { name: "Arrangement of the table" }).selectOption("columns");
+    const wide = await table();
+    expect(wide.map(([name]) => name)).toEqual(['"North"', '"Far South"', '"West"', '"East"', '"Centre"']);
+    near(wide.map((cells) => Number(cells[1])), regions["#ed7d31"], 0.2);
+  });
+
   test("reads the columns of a spreadsheet, and says that one is missing until somebody has looked", async ({ page }) => {
     await page.setViewportSize(sizes.desktop);
     await readColumns(page, (x, y) => page.mouse.click(x, y), "charttrace-doubt");
@@ -785,17 +945,48 @@ test.describe("editor", () => {
   }
 });
 
+test.describe("where numbers have a comma", () => {
+  test.use({ locale: "de-DE", viewport: sizes.desktop });
+
+  test("the table is written the way spreadsheets there expect it", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("loadout.language", "en"));
+    await openEditor(page);
+    const german = (await textOf(await saved(page, "Save CSV"))).split("\r\n");
+    expect(german[0]).toBe("series;x;y");
+    expect(german[1]).toMatch(/^"Black";1925;\d+,\d+$/);
+    near(german.slice(1).map((line) => Number(line.split(";")[2].replace(",", "."))), black, 0.4);
+    await page.getByRole("combobox", { name: "Decimals" }).selectOption("point");
+    const plain = (await textOf(await saved(page, "Save CSV"))).split("\r\n");
+    expect(plain[0]).toBe("series,x,y");
+    near(plain.slice(1).map((line) => Number(line.split(",")[2])), black, 0.4);
+  });
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: sizes.phone, hasTouch: true, isMobile: true });
 
   test("reads a line, shows every panel and saves", async ({ page }) => {
     const problems = watch(page);
     await openEditor(page);
+    const sheet = await page.locator(".sheet").boundingBox();
     const place = await umbrellaAt(page, 1926.5, 26.5);
     await page.touchscreen.tap(place.x, place.y);
     await expect(note(page)).toContainText("Read 12 points");
-    await expect(page.locator(".series li")).toHaveCount(2);
+    // What is said above the picture is longer now. The picture stays where it is.
+    expect(await page.locator(".sheet").boundingBox()).toEqual(sheet);
+    expect(await rowsInSight(page)).toBeGreaterThanOrEqual(1);
     await shoot(page, "charttrace-phone-numbers");
+    await page.getByRole("button", { name: "Small picture" }).tap();
+    await settle(page);
+    expect(await rowsInSight(page)).toBeGreaterThanOrEqual(4);
+    await shoot(page, "charttrace-phone-small");
+    await page.getByRole("button", { name: "Small picture" }).tap();
+    await countSeries(page, 2);
+    await page.getByRole("button", { name: "All series" }).tap();
+    await expect(page.locator(".series li")).toHaveCount(2);
+    await shoot(page, "charttrace-phone-series");
+    await page.getByRole("button", { name: "All series" }).tap();
+    await expect(page.locator(".series li")).toHaveCount(1);
     for (const name of ["Line", "Check", "Curve"]) {
       await page.getByRole("tab", { name }).tap();
       expect(await overflow(page)).toEqual([]);
@@ -827,7 +1018,7 @@ test.describe("on a phone", () => {
     // Ten pixels on the screen are more than thirty in the picture.
     await page.touchscreen.tap(place.x, place.y + 10);
     await expect(note(page)).toContainText("Read 12 points");
-    await expect(page.locator(".series li")).toHaveCount(2);
+    await countSeries(page, 2);
     const lines = (await textOf(await saved(page, "Save CSV"))).split("\r\n");
     near(lines.slice(13).map((line) => Number(line.split(",")[2])), red, 0.4);
   });

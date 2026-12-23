@@ -38,9 +38,11 @@ export function tinted({ data, width }: Pixels, ink: Rgb, paper: Rgb, grid: Grid
 /**
  * Tells which pixels are inside of a small closed outline. `largest` is how
  * wide and how tall the inside may be. It is looked up where it is asked for
- * and remembered, because most of a picture is never asked for.
+ * and remembered, because most of a picture is never asked for. Some marks are
+ * filled with a paler shade of their outline: with `shaded` only such insides
+ * count, whatever their shape. The line runs through them and cuts them up.
  */
-export function insides(area: Area, rim: Inked, largest: number): Inked {
+export function insides(area: Area, rim: Inked, largest: number, shaded?: Inked): Inked {
   const width = area.right - area.left;
   const known = new Map<number, boolean>();
   const look = (x: number, y: number): boolean => {
@@ -55,7 +57,7 @@ export function insides(area: Area, rim: Inked, largest: number): Inked {
       const at = waiting.pop() as number;
       const [px, py] = [(at % width) + area.left, Math.floor(at / width) + area.top];
       [left, top, right, bottom] = [Math.min(left, px), Math.min(top, py), Math.max(right, px), Math.max(bottom, py)];
-      closed = right - left < largest && bottom - top < largest && px > area.left && py > area.top && px < area.right - 1 && py < area.bottom - 1;
+      closed = (!shaded || shaded(px, py)) && right - left < largest && bottom - top < largest && px > area.left && py > area.top && px < area.right - 1 && py < area.bottom - 1;
       for (const [nx, ny, next] of [[px - 1, py, at - 1], [px + 1, py, at + 1], [px, py - 1, at - width], [px, py + 1, at + width]]) {
         if (!closed || seen.has(next) || rim(nx, ny)) continue;
         if (known.get(next) === false) closed = false;
@@ -65,7 +67,7 @@ export function insides(area: Area, rim: Inked, largest: number): Inked {
     }
     const [wide, tall] = [right - left + 1, bottom - top + 1];
     // The gap between two lines that cross twice is closed as well, but long and thin.
-    const hollow = closed && Math.max(wide, tall) <= 2 * Math.min(wide, tall) + 1 && seen.size >= 0.42 * wide * tall;
+    const hollow = closed && (shaded !== undefined || (Math.max(wide, tall) <= 2 * Math.min(wide, tall) + 1 && seen.size >= 0.42 * wide * tall));
     for (const one of seen) known.set(one, hollow);
     return hollow;
   };

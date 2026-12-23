@@ -40,7 +40,8 @@ describe("project file", () => {
     expect(back?.series[1].labels).toEqual(["Jan", null]);
     expect(back?.series[1].spacing).toEqual({ by: "corners" });
     expect(back?.digits).toBe(4);
-    expect(back?.layout).toBe("columns");
+    expect(back?.look).toEqual(look);
+    expect(readProject(writeProject(work, { ...look, comma: true }, "aGF0"))?.look).toEqual({ ...look, comma: true });
     expect(back?.active).toBe(work.active);
   });
 

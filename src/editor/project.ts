@@ -6,8 +6,8 @@ import type { DotsDoubt } from "@/engine/dots";
 import { type LineDoubt, lineDoubts, type Path } from "@/engine/path";
 import type { Axes } from "@/engine/scale";
 import type { Point, Rgb } from "@/engine/types";
-import type { Format, Layout } from "@/engine/table";
 import { isPrintId, type PrintId } from "@/prints/prints";
+import type { Look } from "./exporting";
 import { mostSeries, type Work } from "./work";
 
 export const projectEnding = "charttrace";
@@ -20,15 +20,14 @@ export type Project = {
   series: Series[];
   active: string;
   digits: Digits;
-  format: Format;
-  layout: Layout;
+  look: Look;
 };
 
 const short = (value: number) => Math.round(value * 1000) / 1000;
 const spot = ({ x, y }: Point): [number, number] => [short(x), short(y)];
 
 /** Writes a project. `bytes` is the picture in base64, unless it is one of the prints that come with the app. */
-export function writeProject(work: Work, look: { format: Format; layout: Layout }, bytes?: string): string {
+export function writeProject(work: Work, look: Look, bytes?: string): string {
   const { name, width, height, source } = work.picture;
   return JSON.stringify({
     app: "charttrace",
@@ -142,6 +141,7 @@ function seriesOf(value: unknown): Series {
     ),
     measure: maybe(one.measure, (part) => oneOf(part, ["length", "end"] as const)),
     checked: maybe(one.checked, flag),
+    beyond: maybe(one.beyond, flag),
     doubts: maybe(one.doubts, (value) => list(value, 9).map((part) => oneOf<DotsDoubt>(part, ["touching", "hollow", "key"]))),
   };
   return Object.assign(series, Object.fromEntries(Object.entries(extra).filter(([, part]) => part !== undefined)));
@@ -172,7 +172,13 @@ export function readProject(content: string): Project | null {
       const one = object(value);
       return { side: oneOf(one.side, ["x", "y"] as const), list: list(one.list, 10_000).map((word) => text(word)) };
     });
+    const found = maybe(axes.found, (value) => {
+      const places = list(value, 4).map(point);
+      need(places.length === 4);
+      return places;
+    });
     const decimal = maybe(axes.decimal, (value) => oneOf(value, [".", ","] as const));
+    const comma = maybe(all.comma, flag);
     const series = list(all.series, mostSeries).map(seriesOf);
     need(series.length > 0 && new Set(series.map(({ id }) => id)).size === series.length);
     const active = text(all.active, 80);
@@ -180,12 +186,11 @@ export function readProject(content: string): Project | null {
     return {
       title: text(all.title),
       picture: isPrintId(picture.print) ? { ...size, print: picture.print } : { ...size, type: text(picture.type, 60), bytes: picture.bytes as string },
-      axes: { pins, values, logs: [flag(logs[0]), flag(logs[1])], tilted: flag(axes.tilted), frame: frame ?? null, ...(parts && { parts }), ...(names && { names }), ...(decimal && { decimal }) },
+      axes: { pins, values, logs: [flag(logs[0]), flag(logs[1])], tilted: flag(axes.tilted), frame: frame ?? null, ...(parts && { parts }), ...(names && { names }), ...(found && { found }), ...(decimal && { decimal }) },
       series,
       active: series.some(({ id }) => id === active) ? active : series[0].id,
       digits: all.digits === "auto" ? "auto" : number(all.digits, 1, 17),
-      format: oneOf(all.format, ["csv", "tsv", "json"] as const),
-      layout: oneOf(all.layout, ["rows", "columns"] as const),
+      look: { format: oneOf(all.format, ["csv", "tsv", "json"] as const), layout: oneOf(all.layout, ["rows", "columns"] as const), ...(comma !== undefined && { comma }) },
     };
   } catch (error) {
     if (error instanceof Unfit || error instanceof SyntaxError) return null;

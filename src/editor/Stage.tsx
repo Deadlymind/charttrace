@@ -1,5 +1,5 @@
 "use client";
-import { Maximize, Minus, Plus, SquareDashed } from "lucide-react";
+import { ChevronsDownUp, ChevronsUpDown, Maximize, Minus, Plus, SquareDashed } from "lucide-react";
 import { type PointerEvent, type Ref, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { colourAt, commonColour, difference } from "@/engine/colour";
 import type { Scales, Series } from "@/engine/document";
@@ -36,6 +36,9 @@ type Props = {
   spot: Point | null;
   /** The loupe has no place of its own on small screens and then lies on the picture. */
   floating: boolean;
+  /** On a phone the picture can be folded to a strip, so that there is more room for the numbers. */
+  small: boolean;
+  onSmall: (small: boolean) => void;
   onScale: (scale: number) => void;
   /** A pin was placed or clicked: time to type its value. */
   onPin: (index: number) => void;
@@ -52,9 +55,9 @@ const idle = (): boolean => {
   return (!held || held === document.body || held.id === "workspace") && window.matchMedia("(min-width: 940px)").matches && !document.querySelector("dialog:modal");
 };
 
-export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, spot, floating, onScale, onPin, handle }: Props) {
+export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, spot, floating, small, onSmall, onScale, onPin, handle }: Props) {
   useLocale();
-  const { tool, loaded, chosen, selected, setChosen, setSelected, edit, read, addAt, activate, done } = editor;
+  const { tool, loaded, chosen, selected, setChosen, setSelected, edit, read, readAny, addAt, activate, done } = editor;
   const { picture } = work;
   const described = useId();
   const frame = useRef<HTMLDivElement>(null);
@@ -87,7 +90,8 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
     const watch = new ResizeObserver(([{ contentRect }]) => {
       // On small screens the buttons lie on the table, and the picture ends above them.
       const covered = element.getBoundingClientRect().bottom - (bar.current?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY);
-      setSize({ width: contentRect.width, height: contentRect.height, foot: covered > 4 ? covered : 0 });
+      const strip = element.closest("[data-small]") !== null;
+      setSize({ width: contentRect.width, height: contentRect.height, foot: covered > 4 && !strip ? covered : 0 });
     });
     watch.observe(element);
     return () => watch.disconnect();
@@ -200,10 +204,14 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
 
   /** What a click does depends on the tool. */
   const act = (place: Point, touch: boolean, mouse = false) => {
+    const reach = touch ? 18 : 7;
+    const wide = clamp(reach / view.scale, 8, 120);
     if (tool === "axes") {
       const index = chosen ?? work.axes.pins.indexOf(null);
       if (index < 0) {
-        done(() => t("All four pins are placed. Drag one to move it."));
+        // With all pins in their places, the next click is for the chart itself. Before that it may be meant for a pin.
+        if (work.axes.values.every((value) => value.trim())) void readAny(place, wide);
+        else done(() => t("All four pins are placed. Drag one onto any printed number, and type that number in."));
         return;
       }
       edit((now) => setPin(now, index, place));
@@ -216,7 +224,6 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
       addAt(place);
       return;
     }
-    const reach = touch ? 18 : 7;
     for (const series of [activeOf(work), ...work.series]) {
       const height = series.path && place.x >= series.path.left ? heightAt(series.path, place.x) : null;
       if (tool !== "line" || height === null || !series.points.length || Math.abs(height - place.y) * view.scale > reach) continue;
@@ -227,7 +234,7 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
       }
       return;
     }
-    void read(place, { kind: tool, reach: clamp(reach / view.scale, 8, 120) });
+    void read(place, { kind: tool, reach: wide });
   };
 
   const spotOf = (event: PointerEvent): Point => {
@@ -471,6 +478,9 @@ export function Stage({ editor, work, scales, cross, tracing, onTracing, fit, sp
         <button type="button" className="tracing-switch" aria-pressed={tracing > 0} onClick={() => onTracing(tracing === 0)}>
           <SquareDashed size={18} strokeWidth={1.9} aria-hidden="true" />
           Tracing paper
+        </button>
+        <button type="button" className="icon-button stage-fold" aria-pressed={small} aria-label={t("Small picture")} onClick={() => onSmall(!small)}>
+          {small ? <ChevronsUpDown size={19} strokeWidth={2} aria-hidden="true" /> : <ChevronsDownUp size={19} strokeWidth={2} aria-hidden="true" />}
         </button>
       </div>
     </div>

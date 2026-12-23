@@ -1,7 +1,8 @@
 // From files to pixels. Pictures are laid on white, made smaller when they are
 // larger than reading needs, and kept while they are worked on.
+import { commonColour } from "@/engine/colour";
 import { openPicture } from "@/engine/reader";
-import type { Pixels } from "@/engine/types";
+import type { Pixels, Rgb } from "@/engine/types";
 import { locale } from "@/i18n";
 import { printOf } from "@/prints/prints";
 import { scanOf } from "@/prints/render";
@@ -117,6 +118,45 @@ export async function pictureOf(file: Blob, name: string): Promise<Picture> {
   } finally {
     decoded.free();
   }
+}
+
+/** The colour along the edge of a picture: the page, or the table it lies on. */
+function edgeColour(pixels: Pixels): Rgb {
+  const { width, height } = pixels;
+  const wide = Math.max(1, Math.round(Math.min(width, height) * 0.02));
+  const bands = [
+    { left: 0, top: 0, right: width, bottom: wide },
+    { left: 0, top: height - wide, right: width, bottom: height },
+    { left: 0, top: 0, right: wide, bottom: height },
+    { left: width - wide, top: 0, right: width, bottom: height },
+  ];
+  const brightness = ([red, green, blue]: Rgb) => red + green + blue;
+  return bands.map((band) => commonColour(pixels, band)).sort((a, b) => brightness(a) - brightness(b))[2];
+}
+
+/** The same picture, turned straight. It becomes a picture of its own, so that everything after this is as if it had been straight from the beginning. */
+export async function straightened(picture: Picture, degrees: number): Promise<Picture> {
+  const { canvas, pixels } = await load(picture);
+  const angle = (-degrees * Math.PI) / 180;
+  const [sin, cos] = [Math.abs(Math.sin(angle)), Math.abs(Math.cos(angle))];
+  const page = document.createElement("canvas");
+  page.width = Math.ceil(picture.width * cos + picture.height * sin);
+  page.height = Math.ceil(picture.height * cos + picture.width * sin);
+  const pen = page.getContext("2d");
+  if (!pen) throw new PictureError("broken");
+  pen.fillStyle = `rgb(${edgeColour(pixels).map(Math.round).join(" ")})`;
+  pen.fillRect(0, 0, page.width, page.height);
+  pen.imageSmoothingQuality = "high";
+  pen.translate(page.width / 2, page.height / 2);
+  pen.rotate(angle);
+  pen.drawImage(canvas, -picture.width / 2, -picture.height / 2);
+  // A photo stays a photo: as a PNG it would be ten times as large.
+  const type = "file" in picture.source && picture.source.file.type === "image/jpeg" ? "image/jpeg" : "image/png";
+  const file = await new Promise<Blob | null>((resolve) => {
+    page.toBlob(resolve, type, 0.95);
+  });
+  if (!file) throw new PictureError("broken");
+  return pictureOf(file, picture.name);
 }
 
 export function pictureFromPrint(id: Parameters<typeof printOf>[0]): Picture {

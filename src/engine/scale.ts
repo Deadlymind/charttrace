@@ -4,6 +4,7 @@ import { daysBetween, isDay, markSteps, readDay, stepNear, writeDay } from "./da
 import type { Area, Pixels, Point, Side } from "./types";
 import { fitArea } from "./types";
 
+export type Names = { side: Side; list: readonly string[] };
 export type Axes = {
   /** Two known places on the horizontal axis (X₁, X₂), then two on the vertical one (Y₁, Y₂). Null until placed. */
   pins: readonly (Point | null)[];
@@ -15,10 +16,12 @@ export type Axes = {
   tilted: boolean;
   /** The frame of the chart, when it is known. Marks outside of it do not count. */
   frame: Area | null;
+  /** On a tilted page, the four places that were found on its axes. They tell which way both run when somebody puts a pin onto a printed number. */
+  found?: readonly Point[];
   /** Into how many equal parts the printed words divide the way between the two pins of an axis. 0 when that is not known. */
   parts?: readonly [x: number, y: number];
   /** An axis with words instead of numbers. Its values count them, from 1 on. The list is what they say, as far as it was typed. */
-  names?: { side: Side; list: readonly string[] };
+  names?: Names;
   /** The sign for decimals, once somebody has said it. 1.234 can be read in two ways. */
   decimal?: Sign;
 };
@@ -42,6 +45,19 @@ export type Scale = {
   along: Point;
 };
 export type NoScale = { ok: false; side: Side; problem: ScaleProblem };
+
+/**
+ * What was found together with the axes: the frame of the chart, and the names
+ * along an axis. It counts as long as all pins stay with that chart. Some
+ * people put them onto the printed numbers, which stand a little outside. A pin
+ * further away belongs to another chart in the same picture.
+ */
+export function foundAt({ pins, frame, names, parts, found }: Axes): Pick<Axes, "frame" | "names" | "parts" | "found"> {
+  if (!frame) return { frame, names, parts };
+  const room = Math.max(24, 0.25 * Math.min(frame.right - frame.left, frame.bottom - frame.top));
+  const near = pins.every((pin) => !pin || (pin.x > frame.left - room && pin.x < frame.right + room && pin.y > frame.top - room && pin.y < frame.bottom + room));
+  return near ? { frame, names, parts, found } : { frame: null };
+}
 
 /** The sign for decimals in this chart: said by somebody, or shown by one of the other values. */
 const signOf = (axes: Axes): Sign | null => axes.decimal ?? signIn(axes.values);
@@ -75,13 +91,31 @@ function sameUnits([one, other]: readonly Amount[], log: boolean): boolean {
 const cross = (a: Point, b: Point) => a.x * b.y - a.y * b.x;
 const minus = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y });
 
-/** The direction of an axis on a tilted page, or the plain one. */
-function direction(axes: Axes, side: Side): Point {
+/**
+ * The way from the first pin of an axis to the second, along the axis. On a
+ * straight page only the distance counts, so the pins may sit at different
+ * heights. On a tilted one they show which way the axis runs, unless they stand
+ * beside the axis that was found, on the printed numbers.
+ */
+function wayAlong(axes: Axes, side: Side): Point | null {
   const at = side === "x" ? 0 : 2;
   const [a, b] = [axes.pins[at], axes.pins[at + 1]];
-  const plain: Point = side === "x" ? { x: 1, y: 0 } : { x: 0, y: 1 };
-  if (!axes.tilted || !a || !b || Math.hypot(b.x - a.x, b.y - a.y) < 1) return plain;
-  return minus(b, a);
+  if (!a || !b) return null;
+  const way = minus(b, a);
+  if (!axes.tilted) return side === "x" ? { x: way.x, y: 0 } : { x: 0, y: way.y };
+  const { found } = foundAt(axes);
+  if (!found) return way;
+  const [line, across] = [minus(found[at + 1], found[at]), minus(found[3 - at], found[2 - at])];
+  const beside = [a, b].some((pin) => Math.abs(cross(minus(pin, found[at]), line)) > 4 * Math.hypot(line.x, line.y));
+  if (!beside || !cross(line, across)) return way;
+  const part = cross(way, across) / cross(line, across);
+  return { x: part * line.x, y: part * line.y };
+}
+
+/** The direction of an axis on a tilted page, or the plain one. */
+function direction(axes: Axes, side: Side): Point {
+  const way = axes.tilted ? wayAlong(axes, side) : null;
+  return way && Math.hypot(way.x, way.y) >= 1 ? way : side === "x" ? { x: 1, y: 0 } : { x: 0, y: 1 };
 }
 
 /** The scale of one axis, or the reason why there is none yet. */
@@ -89,13 +123,12 @@ export function scaleOf(axes: Axes, side: Side): Scale | NoScale {
   const no = (problem: ScaleProblem): NoScale => ({ ok: false, side, problem });
   const at = side === "x" ? 0 : 2;
   const [a, b] = [axes.pins[at], axes.pins[at + 1]];
-  if (!a || !b) return no("pins");
+  const own = wayAlong(axes, side);
+  if (!a || !b || !own) return no("pins");
   const {
     ends: [from, to],
     dates,
   } = readEnds(axes.values.slice(at, at + 2), signOf(axes));
-  // On a straight page only the distance along the axis counts, so pins may sit at different heights.
-  const own = axes.tilted ? minus(b, a) : side === "x" ? { x: b.x - a.x, y: 0 } : { x: 0, y: b.y - a.y };
   const length = Math.hypot(own.x, own.y);
   if (length < 1) return no("close");
   if (!Number.isFinite(from) || !Number.isFinite(to)) return no("number");
@@ -146,8 +179,7 @@ export function movedTo(scale: Scale, place: Point, value: number): Point {
 /** Where a pair of values lies in the picture. */
 export function placeOf(axes: Axes, x: Scale, y: Scale, valueX: number, valueY: number): Point {
   const [x1, y1] = [axes.pins[0] as Point, axes.pins[2] as Point];
-  const u = axes.tilted ? minus(axes.pins[1] as Point, x1) : { x: (axes.pins[1] as Point).x - x1.x, y: 0 };
-  const w = axes.tilted ? minus(axes.pins[3] as Point, y1) : { x: 0, y: (axes.pins[3] as Point).y - y1.y };
+  const [u, w] = [x.along, y.along];
   const alongX = x.partOf(valueX);
   const alongY = y.partOf(valueY);
   if (!axes.tilted) return { x: x1.x + alongX * u.x, y: y1.y + alongY * w.y };
@@ -173,7 +205,8 @@ export function tiltOf(axes: Axes): { x: number | null; y: number | null } {
 export function plotArea(axes: Axes, pixels: Pick<Pixels, "width" | "height">): Area {
   const placed = axes.pins.filter((pin): pin is Point => pin !== null);
   const whole = { left: 0, top: 0, right: pixels.width, bottom: pixels.height };
-  if (axes.frame) return fitArea(axes.frame, { ...pixels, data: new Uint8ClampedArray() });
+  const { frame } = foundAt(axes);
+  if (frame) return fitArea(frame, { ...pixels, data: new Uint8ClampedArray() });
   if (placed.length < 4) return whole;
   const xs = [placed[0].x, placed[1].x];
   const ys = [placed[2].y, placed[3].y];

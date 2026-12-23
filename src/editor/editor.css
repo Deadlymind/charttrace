@@ -72,6 +72,15 @@
   gap: 0;
   margin-inline-start: 6px;
 }
+.desk-tools .paste-hint {
+  margin-inline: 2px 10px;
+  white-space: nowrap;
+}
+@media (max-width: 1239px) {
+  .desk-tools .paste-hint {
+    display: none;
+  }
+}
 .button.small.plain {
   border-color: transparent;
   gap: 5px;
@@ -196,16 +205,20 @@
   grid-area: middle;
   position: relative;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: 44px minmax(0, 1fr);
   min-width: 0;
 }
+/* The picture must not move with every message. A long one lies over the edge of the table. */
 .note {
   position: relative;
+  z-index: 3;
+  align-self: start;
   display: flex;
   align-items: center;
-  min-height: 44px;
+  min-height: 100%;
   padding: 8px 20px;
   border-bottom: 1px solid var(--rule);
+  background: var(--paper);
   line-height: 1.35;
 }
 .note[data-tone="problem"] {
@@ -450,6 +463,9 @@
   border-color: var(--blue);
   background: var(--blue);
   color: var(--on-blue);
+}
+.stage-fold {
+  display: none;
 }
 .lost {
   position: absolute;
@@ -758,6 +774,17 @@
 }
 .icon-button.series-doubt {
   color: var(--red);
+}
+.names {
+  display: grid;
+  gap: 6px;
+}
+.names label {
+  font-weight: 600;
+}
+.names textarea {
+  resize: vertical;
+  line-height: 1.4;
 }
 .input[data-wanted] {
   border-color: var(--blue);
@@ -1084,6 +1111,12 @@
 }
 .export > .layout {
   grid-area: layout;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
 }
 .export > .formats {
   grid-area: formats;
@@ -1136,11 +1169,12 @@
   outline: 2.5px solid #ffffff;
   outline-offset: 2px;
 }
-.export > .layout {
+.layout .input {
   min-height: 38px;
   border-color: rgb(255 255 255 / 0.75);
   background: transparent;
   font-size: 15px;
+  font-weight: 500;
 }
 .export option {
   background: #ffffff;
@@ -1253,14 +1287,24 @@
     position: sticky;
     top: 0;
     z-index: 5;
-    height: clamp(300px, 50svh, 640px);
+    grid-template-rows: 56px minmax(0, 1fr);
+    height: clamp(300px, 46svh, 640px);
     background: var(--paper);
     border-bottom: 1px solid var(--drawer);
   }
+  .middle[data-small] {
+    height: clamp(180px, 27svh, 280px);
+  }
   .note {
-    min-height: 40px;
     padding: 7px 14px;
     font-size: 15.5px;
+  }
+  /* Its reading stands above the buttons that lie on the picture. */
+  .cross .cross-x {
+    bottom: 60px;
+  }
+  .middle[data-small] .cross-x {
+    bottom: 0;
   }
   .stage-bar {
     position: absolute;
@@ -1275,11 +1319,40 @@
     pointer-events: auto;
   }
   .zoom,
-  .tracing-switch {
+  .tracing-switch,
+  .stage-fold {
     min-height: 44px;
     border: 1px solid var(--edge);
     border-radius: 3px;
     background: var(--paper);
+  }
+  .stage-bar {
+    gap: 6px;
+  }
+  .stage-bar > :is(.zoom, .stage-fold) {
+    flex: none;
+  }
+  /* Longer words for it take two lines. */
+  .tracing-switch {
+    min-width: 0;
+    padding-inline: 10px;
+    font-size: 14px;
+    line-height: 1.15;
+    text-align: start;
+    hyphens: auto;
+  }
+  .tracing-switch svg {
+    flex: none;
+  }
+  .stage-fold {
+    display: grid;
+    width: 44px;
+  }
+  .middle[data-small] .stage-fold {
+    margin-inline-start: auto;
+  }
+  .middle[data-small] :is(.zoom, .tracing-switch) {
+    display: none;
   }
   .zoom .icon-button {
     width: 44px;
@@ -1329,6 +1402,26 @@
   .series-add {
     min-height: 44px;
   }
+  .series {
+    position: relative;
+  }
+  .series-fold {
+    position: absolute;
+    bottom: 0;
+    inset-inline-end: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    color: var(--soft);
+    font-weight: 600;
+  }
+  .series-fold[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+  .series[data-folded] li {
+    padding-inline-end: 60px;
+  }
   .points thead th {
     position: static;
   }
@@ -1341,6 +1434,29 @@
   }
   .point-form {
     min-height: 44px;
+  }
+  /* The fields of the chosen point stay in sight, right above the way out. */
+  .point-form[data-selected] {
+    position: sticky;
+    bottom: 64px;
+    z-index: 2;
+    margin-inline: -16px;
+    padding: 6px 16px;
+    border-block: 1px solid var(--rule);
+    background: var(--paper);
+  }
+  .panel:has(.export-stop) .point-form[data-selected] {
+    bottom: 116px;
+  }
+  .export-stop {
+    min-height: 44px;
+    align-content: center;
+  }
+  .export-doubt span {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
   .point-form .icon-button,
   .axis-field .icon-button {
@@ -1415,6 +1531,9 @@
   .middle {
     position: static;
     height: max(260px, 88svh);
+  }
+  .stage-fold {
+    display: none;
   }
   .export {
     position: static;

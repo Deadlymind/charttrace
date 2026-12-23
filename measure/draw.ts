@@ -13,6 +13,8 @@ export type Drawn = {
   height: number;
   /** How long both axes are, in pixels. */
   long: Spot;
+  /** The field of the chart: its corners on the left above and on the right below. */
+  frame: [Spot, Spot];
   /** Where the values are, one list for each series. For a bar it is its middle. */
   spots: Spot[][];
   prints: { x: Print[]; y: Print[] };
@@ -170,10 +172,13 @@ export function draw(sheet: Sheet): Drawn {
     if (fill !== colour) pen.stroke();
   };
   const markOf = (row: Row, x: number, y: number) => {
-    if (row.type === "dot" || row.marker) mark(row.marker ?? "circle", x, y, row.r ?? (row.type === "dot" ? 4 : 3.5), row.color, row.hollow ? paper : row.type === "area" ? row.color : (row.fill ?? row.color));
+    const colour = row.dots ?? row.color;
+    if (row.type === "dot" || row.marker) mark(row.marker ?? "circle", x, y, row.r ?? (row.type === "dot" ? 4 : 3.5), colour, row.hollow ? paper : row.type === "area" ? row.color : (row.fill ?? colour));
   };
+  const whole = (place: number) => (sheet.snap ? (Math.round(place * dense) + 0.5) / dense : place);
   const rect = (x1: number, y1: number, x2: number, y2: number, row: Row) => {
-    const [left, top, width, height] = [Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1)];
+    const [left, top] = [whole(Math.min(x1, x2)), whole(Math.min(y1, y2))];
+    const [width, height] = [whole(Math.max(x1, x2)) - left, whole(Math.max(y1, y2)) - top];
     pen.fillStyle = row.fill ?? row.color;
     pen.fillRect(left, top, width, height);
     if (!row.edge) return;
@@ -238,7 +243,7 @@ export function draw(sheet: Sheet): Drawn {
       pen.stroke();
       pen.setLineDash([]);
     }
-    for (const { x, y } of way) markOf(row, x, y);
+    for (const { x, y } of row.last ? way.slice(-1) : way) markOf(row, x, y);
   });
 
   // The key of the chart
@@ -249,7 +254,7 @@ export function draw(sheet: Sheet): Drawn {
       pen.setLineDash([...(row.dash ?? [])]);
       if (row.type !== "dot") line(x, y, x + 26, y, row.color, row.width ?? 3);
       pen.setLineDash([]);
-      markOf(row, x + 13, y);
+      if (!row.last) markOf(row, x + 13, y);
     }
     pen.fillStyle = ink;
     write(row.name ?? "Series", x + (sheet.legend === "top" ? 36 : 31), y + 4, "left");
@@ -298,6 +303,19 @@ export function draw(sheet: Sheet): Drawn {
       return { x: cx + dx * Math.cos(turn) - dy * Math.sin(turn), y: cy + dx * Math.sin(turn) + dy * Math.cos(turn) };
     };
   }
+  if (sheet.cut) {
+    const { canvas } = pen;
+    const before = move;
+    const widest = sheet.y.marks.map(({ text }) => text).sort((a, b) => widthOf(b) - widthOf(a))[0];
+    // Between two digits, so that what is left looks like a number of its own.
+    const off = Math.round((side - gap - widthOf(widest.slice(sheet.cut)) - 0.6) * dense);
+    done = penOf(canvas.width - off, canvas.height);
+    done.drawImage(canvas, -off, 0);
+    move = (spot) => {
+      const { x, y } = before(spot);
+      return { x: x - off, y };
+    };
+  }
   const scale = sheet.resize ?? 1;
   if (scale !== 1) {
     const { canvas } = done;
@@ -320,7 +338,30 @@ export function draw(sheet: Sheet): Drawn {
     width: canvas.width,
     height: canvas.height,
     long: { x: (box.r - box.l) * dense * scale, y: (box.b - box.t) * dense * scale },
+    frame: [move({ x: box.l, y: box.t }), move({ x: box.r, y: box.b })],
     spots: spots.map((list) => list.map(move)),
     prints: { x: prints.x.map(moved), y: prints.y.map(moved) },
   };
+}
+
+/** Puts two pictures onto one page, beside each other or one below the other. It runs inside a page as well. */
+export async function onePage({ pictures, below }: { pictures: string[]; below: boolean }): Promise<Pick<Drawn, "bytes" | "width" | "height">> {
+  const [one, two] = await Promise.all(
+    pictures.map(async (bytes) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${bytes}`;
+      await image.decode();
+      return image;
+    }),
+  );
+  const canvas = document.createElement("canvas");
+  canvas.width = below ? Math.max(one.width, two.width) : one.width + two.width;
+  canvas.height = below ? one.height + two.height : Math.max(one.height, two.height);
+  const pen = canvas.getContext("2d");
+  if (!pen) throw Error("no canvas");
+  pen.fillStyle = "white";
+  pen.fillRect(0, 0, canvas.width, canvas.height);
+  pen.drawImage(one, 0, 0);
+  pen.drawImage(two, below ? 0 : one.width, below ? one.height : 0);
+  return { bytes: canvas.toDataURL("image/png").split(",")[1], width: canvas.width, height: canvas.height };
 }

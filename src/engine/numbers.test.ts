@@ -60,6 +60,15 @@ test("exports numeric points and quotes dangerous series names for spreadsheets"
   expect(JSON.parse(tableText([second], "json"))).toEqual([{ name: second.name, points: [{ x: 3, y: 4 }] }]);
 });
 
+test("with a comma for the decimals, a CSV file parts its cells by semicolons", () => {
+  const depths: Named = { name: "Depth", rows: [row(0.5, -12.25), row(1000, 3)] };
+  const months: Named = { name: "Rain", rows: [{ x: null, y: 4.5, label: "1.5" }, { x: null, y: 7, label: "2026-01-31" }, { x: null, y: 8, label: "v1.2" }] };
+  expect(tableText([depths], "csv", "rows", true)).toBe('series;x;y\r\n"Depth";0,5;-12,25\r\n"Depth";1000;3');
+  expect(tableText([months], "csv", "columns", true)).toBe('x;"Rain"\r\n1,5;4,5\r\n2026-01-31;7\r\n"v1.2";8');
+  expect(tableText([depths], "tsv", "rows", true)).toBe('series\tx\ty\r\n"Depth"\t0,5\t-12,25\r\n"Depth"\t1000\t3');
+  expect(JSON.parse(tableText([depths], "json", "rows", true))[0].points[0]).toEqual({ x: 0.5, y: -12.25 });
+});
+
 test("a translated default name does not change the columns", () => {
   const sample: Named = { name: "Série 1", unnamed: true, rows: [row(1, 2)] };
   const custom: Named = { name: "Series 1", rows: [row(3, 4)] };

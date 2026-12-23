@@ -75,6 +75,21 @@ function wordsAt(limit: number, { sheet: { area, inkAt, known }, near }: Strip, 
   return { words: groups.filter(({ box }) => heightOf(box) >= height * 0.7).map(({ box, pieces }) => ({ ...box, line: lineOf(pieces, box), guesses: readWord(pieces, inkAt, glyphs, limit, known), spelled: isSpelled(pieces, inkAt, glyphs, known) })), height };
 }
 
+/**
+ * Whether a word beside the axis reaches to the edge of the picture. Where all
+ * of them do, some of their signs may be missing: 1500 is then 500. A part of
+ * the missing sign may still be there.
+ */
+function isCutOff(word: Area, { near, sheet: { area, inkAt } }: Strip, height: number): boolean {
+  if (near === "top" || near === "bottom") return false;
+  const [edge, start, way] = near === "right" ? [area.left, word.left, 1] : [area.right - 1, word.right - 1, -1];
+  const far = way * (start - edge);
+  if (far <= Math.max(1, Math.round(height * 0.2))) return true;
+  if (far > height * 0.8) return false;
+  for (let y = word.top; y < word.bottom; y += 1) if (inkAt(edge, y) > limits[0]) return true;
+  return false;
+}
+
 /** All words on a sheet, with what they may say at any limit. */
 function wordsIn(strip: Strip, size: number, glyphs: readonly Glyph[]): { words: Word[]; height: number } {
   const all = limits.map((limit) => wordsAt(limit, strip, size, glyphs)).filter(({ words }) => words.length);
@@ -92,11 +107,13 @@ function wordsIn(strip: Strip, size: number, glyphs: readonly Glyph[]): { words:
   const { sheet, near } = strip;
   const isCut = (word: Area) => (near === "top" ? word.top <= sheet.area.top : near === "bottom" ? word.bottom >= sheet.area.bottom : near === "left" ? word.left <= sheet.area.left : word.right >= sheet.area.right);
   const inside = groups.filter((group) => !group.some(isCut));
+  // Where the edge cuts through all of them, they have lost some of their signs: 80 is what is left of 80,000.
+  const halved = inside.length < 2 && (near === "left" || near === "right");
   const words = (inside.length > 1 ? inside : groups).map((group): Word => {
     // The widest one that can be read is whole. What the narrower ones say is only a part of the number.
     const legible = group.filter((word) => word.guesses.length).sort((a, b) => widthOf(b) - widthOf(a));
     const widest = Math.max(...group.map(widthOf));
-    if (!legible.length || widthOf(legible[0]) < widest * 0.7 || group.filter((word) => word.spelled).length > 1) return { ...group.reduce((most, one) => (widthOf(one) > widthOf(most) ? one : most)), guesses: [] };
+    if (halved || !legible.length || widthOf(legible[0]) < widest * 0.7 || group.filter((word) => word.spelled).length > 1) return { ...group.reduce((most, one) => (widthOf(one) > widthOf(most) ? one : most)), guesses: [] };
     const whole = legible.filter((word) => widthOf(word) >= widthOf(legible[0]) * 0.85);
     const cheapest = new Map(whole.flatMap((word) => word.guesses).sort((a, b) => b.cost - a.cost).map((guess) => [`${guess.text} ${guess.mark}`, guess]));
     return { ...legible[0], guesses: [...cheapest.values()].sort((a, b) => a.cost - b.cost) };
@@ -300,9 +317,16 @@ function readList(words: readonly Word[], marks: readonly number[], side: Side, 
   const onMarks = marks.length > 2 && marked.length >= 2 && marked.length >= steps.length * 0.6 && !(leaning && between && farOff(middles) < farOff(lineThrough(marked)));
   // Under an area the first word stands at one edge of the chart and the last one at the other. The edges are known better than the middles of the words.
   const toTheEdges = count > 2 && farOff(ends) <= Math.max(1.5, row.step * 0.02);
-  const exact = onMarks ? lineThrough(marked) : between && (leaning || farOff(middles) <= Math.max(2.5, row.step * 0.06)) ? middles : toTheEdges ? ends : row;
+  // One mark in a wrong place must not carry a pin.
+  const drift = onMarks ? ((even) => marked.filter(([order, at]) => Math.abs(at - even.start - even.step * order) <= Math.max(1, median(marked.map(([one, place]) => Math.abs(place - even.start - even.step * one))) * 2.5)))(lineThrough(marked)) : [];
+  const sound = drift.length > 2 ? drift : marked;
+  const exact = onMarks ? lineThrough(sound) : between && (leaning || farOff(middles) <= Math.max(2.5, row.step * 0.06)) ? middles : toTheEdges ? ends : row;
   const wide = !onMarks && (between || beyond) ? exact.step / 2 : 0;
-  const placed = (order: number) => (onMarks ? marked.find(([one]) => one === order)?.[1] : undefined) ?? exact.start + exact.step * order;
+  const placed = (order: number) => {
+    const even = exact.start + exact.step * order;
+    const mark = onMarks ? sound.find(([one]) => one === order)?.[1] : undefined;
+    return mark !== undefined && Math.abs(mark - even) < 1 ? mark : even;
+  };
   const turned = side === "y";
   const result = (first: number, last: number, from: string, to: string, more: Pick<AxisLabels, "log" | "names" | "agree">): Omit<AxisLabels, "far"> => {
     const at: [number, number] = [placed(first), placed(last)];
@@ -425,7 +449,8 @@ export function readLabels(page: Grey, axes: FoundAxes & { marked?: Area }, glyp
     const found = wordsIn(strip, size, glyphs);
     let best: ReturnType<typeof readList> = null;
     const worth = (one: ReturnType<typeof readList>) => (one ? (one.from && !one.names ? 1000 : 0) + one.words : 0);
-    for (const list of candidates(found, strip)) {
+    for (const words of candidates(found, strip)) {
+      const list = !strip.leaning && words.every((word) => isCutOff(word, strip, found.height)) ? words.map((word) => ({ ...word, guesses: [] })) : words;
       const labels = readList(list, marks, side, found.height, box, strip);
       if (worth(labels) > worth(best)) best = labels;
     }

@@ -22,20 +22,97 @@ export type Dots = {
 export type DotsDoubt = "touching" | "hollow" | "key";
 export type DotsProblem = "nothing" | "not-a-dot";
 
-/** The middle of a region, with its half-covered rim weighed in. */
-function centreOf(pixels: Pixels, region: Region, look: Probe): Point {
-  let [sum, x, y] = [0, 0, 0];
-  for (let py = Math.max(0, region.top - 1); py < Math.min(pixels.height, region.bottom + 1); py += 1) {
-    for (let px = Math.max(0, region.left - 1); px < Math.min(pixels.width, region.right + 1); px += 1) {
-      const part = cover(colourAt(pixels, px, py), look.paper, look.ink);
-      if (part < 0.12) continue;
-      sum += part;
-      x += part * (px + 0.5);
-      y += part * (py + 0.5);
+/** How much of each pixel around a region is covered by the ink. The box is one pixel larger on every side. Null where something else is drawn. */
+type Blot = { left: number; top: number; wide: number; tall: number; parts: (number | null)[]; ink: number; middle: Point };
+
+function blotOf(pixels: Pixels, region: Region, look: Probe, other: (x: number, y: number) => boolean): Blot {
+  const [left, top, wide, tall] = [region.left - 1, region.top - 1, widthOf(region) + 2, heightOf(region) + 2];
+  let [ink, x, y] = [0, 0, 0];
+  const parts = Array.from({ length: wide * tall }, (_, at) => {
+    const [px, py] = [left + (at % wide), top + Math.floor(at / wide)];
+    if (px < 0 || py < 0 || px >= pixels.width || py >= pixels.height || other(px, py)) return null;
+    const part = cover(colourAt(pixels, px, py), look.paper, look.ink);
+    if (part < 0.12) return 0;
+    ink += part;
+    x += part * (px + 0.5);
+    y += part * (py + 0.5);
+    return part;
+  });
+  return { left, top, wide, tall, parts, ink, middle: ink ? { x: x / ink, y: y / ink } : { x: (region.left + region.right) / 2, y: (region.top + region.bottom) / 2 } };
+}
+
+/** How much of a pixel a single dot covers, seen from its middle. Between the pixels of the model it is a mixture. */
+function stampedBy({ left, top, wide, tall, parts, middle }: Blot, dx: number, dy: number): number {
+  const [px, py] = [middle.x + dx - left - 0.5, middle.y + dy - top - 0.5];
+  const [x, y] = [Math.floor(px), Math.floor(py)];
+  const [right, below] = [px - x, py - y];
+  const at = (column: number, row: number) => (column < 0 || row < 0 || column >= wide || row >= tall ? 0 : (parts[row * wide + column] ?? 0));
+  return (at(x, y) * (1 - right) + at(x + 1, y) * right) * (1 - below) + (at(x, y + 1) * (1 - right) + at(x + 1, y + 1) * right) * below;
+}
+
+/**
+ * Moves dots until together they explain the ink of a region best, to a
+ * fraction of a pixel. `left` is the ink that none of them explains, counted
+ * in dots, `off` how badly they agree, and `next` where another one could be.
+ */
+function settled(points: readonly Point[], blot: Blot, model: Blot): { points: Point[]; left: number; off: number; next: Point } {
+  const dots = points.map(({ x, y }) => ({ x, y }));
+  const [reachX, reachY] = [model.wide / 2 + 1, model.tall / 2 + 1];
+  const others = new Float32Array(blot.parts.length);
+  /** Every pixel around a place, with its number and its middle. */
+  const around = (dot: Point, visit: (at: number, x: number, y: number) => void) => {
+    const [x0, x1] = [Math.max(0, Math.floor(dot.x - reachX - blot.left)), Math.min(blot.wide, Math.ceil(dot.x + reachX - blot.left))];
+    const [y0, y1] = [Math.max(0, Math.floor(dot.y - reachY - blot.top)), Math.min(blot.tall, Math.ceil(dot.y + reachY - blot.top))];
+    for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) visit(y * blot.wide + x, blot.left + x + 0.5, blot.top + y + 0.5);
+  };
+  const cover = (list: readonly Point[]) => {
+    others.fill(0);
+    for (const dot of list) around(dot, (at, x, y) => {
+      others[at] = Math.max(others[at], stampedBy(model, x - dot.x, y - dot.y));
+    });
+  };
+  for (const step of [0.5, 0.25, 0.1]) {
+    for (let round = 0, moved = true; moved && round < 12; round += 1) {
+      moved = false;
+      dots.forEach((dot, index) => {
+        cover(dots.filter((other, at) => at !== index && Math.abs(other.x - dot.x) < 2 * reachX && Math.abs(other.y - dot.y) < 2 * reachY));
+        const cells: [at: number, x: number, y: number][] = [];
+        around(dot, (at, x, y) => cells.push([at, x, y]));
+        const off = (px: number, py: number) => cells.reduce((sum, [at, x, y]) => {
+          const real = blot.parts[at];
+          return real === null ? sum : sum + (real - Math.max(others[at], stampedBy(model, x - px, y - py))) ** 2;
+        }, 0);
+        let best = off(dot.x, dot.y);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) {
+          const [x, y] = [dot.x + dx * step, dot.y + dy * step];
+          const now = off(x, y);
+          if (now >= best - 0.001) continue;
+          [dot.x, dot.y, best, moved] = [x, y, now, true];
+        }
+      });
     }
   }
-  return sum ? { x: x / sum, y: y / sum } : { x: (region.left + region.right) / 2, y: (region.top + region.bottom) / 2 };
+  cover(dots);
+  let [left, off, sum, x, y] = [0, 0, 0, 0, 0];
+  blot.parts.forEach((real, at) => {
+    if (real === null) return;
+    const more = real - others[at];
+    left += more;
+    off += more ** 2;
+    if (more < 0.1) return;
+    sum += more;
+    x += more * (blot.left + (at % blot.wide) + 0.5);
+    y += more * (blot.top + Math.floor(at / blot.wide) + 0.5);
+  });
+  const rest = sum ? { x: x / sum, y: y / sum } : dots[0];
+  // What sticks out beside a dot is the rim of another one, which lies nearly in the same place.
+  const nearest = dots.reduce((one, other) => (Math.hypot(other.x - rest.x, other.y - rest.y) < Math.hypot(one.x - rest.x, one.y - rest.y) ? other : one));
+  const far = Math.hypot(rest.x - nearest.x, rest.y - nearest.y) || 1;
+  return { points: dots, left: left / model.ink, off, next: { x: nearest.x + (rest.x - nearest.x) / far, y: nearest.y + (rest.y - nearest.y) / far } };
 }
+
+/** With more ink than this, counted in dots, there is something else beside the dots that were found. */
+const leftover = 0.09;
 
 /** What a single dot looks like: its pixels, seen from the top left corner of its box. */
 export type Shape = { cells: [x: number, y: number][]; wide: number; tall: number; solid: boolean };
@@ -285,13 +362,44 @@ function dotsLike(pixels: Pixels, look: Probe, tolerance: number, area: Area, wi
     for (let at = 0; at < runs.length; at += 3) for (let x = runs[at + 1]; x < runs[at + 2]; x += 1) off = Math.min(off, difference(colourAt(pixels, x, runs[at]), look.ink));
     return off;
   };
-  const strange = offBy(sample) + 32;
+  // The darkest pixel of a thin ring is dark in one place and pale in the next.
+  const strange = offBy(sample) + (solid ? 32 : Math.max(32, look.contrast * 0.3));
   // The rim falls into one pixel more or less. That is much for a small dot, and little for a large one.
   const less = Math.min(0.8, 0.95 * (1 - 1 / wide) * (1 - 1 / tall));
   const found: Point[] = [];
   /** Things of the same colour that are no dots, such as words. */
   const rest: Region[] = [];
   let [parted, unsure] = [0, 0];
+  /** Whether a pixel holds another ink. The soft rim of the dots is a mixture of their own and the paper. */
+  const other = (x: number, y: number) => {
+    const colour = colourAt(pixels, x, y);
+    if (difference(colour, look.paper) < 80) return false;
+    // The ink of a thin ring may be darker than any pixel that was clicked.
+    const ways = [0, 1, 2].map((index) => look.ink[index] - look.paper[index]);
+    const share = clamp(ways.reduce((sum, way, index) => sum + way * (colour[index] - look.paper[index]), 0) / look.contrast ** 2, 0, 1.8);
+    return difference(colour, ways.map((way, index) => look.paper[index] + share * way) as unknown as Rgb) > 26;
+  };
+  const blots = same.slice(0, 200).map((region) => blotOf(pixels, region, look, other)).sort((a, b) => a.ink - b.ink);
+  const single = blots[blots.length >> 1] ?? blotOf(pixels, sample, look, other);
+  /** Dots nearly in the same place look like one that is a little too large. What is left over of the ink tells where another one lies. */
+  const settle = (region: Region, points: readonly Point[], sure = true): boolean => {
+    const blot = blotOf(pixels, region, look, other);
+    if (points.length === 1 && blot.ink < (1 + leftover) * single.ink) {
+      found.push(blot.middle);
+      return true;
+    }
+    let best = settled(points, blot, single);
+    while (best.left > leftover && best.points.length < points.length + 3) {
+      const more = settled([...best.points, best.next], blot, single);
+      if (more.off > best.off * 0.6) break;
+      best = more;
+    }
+    if (best.left > leftover && !sure) return false;
+    if (best.left > leftover) unsure += 1;
+    if (best.points.length > 1) parted += best.points.length;
+    found.push(...best.points);
+    return true;
+  };
   /** What is no dot by itself may be a piece of one that is hidden for the most part. */
   const aside = (region: Region) => {
     const { bare, over } = agrees(region, shape, isPaper);
@@ -307,31 +415,26 @@ function dotsLike(pixels: Pixels, look: Probe, tolerance: number, area: Area, wi
       continue;
     }
     const big = region.size > usual * 1.5 || widthOf(region) > wide + 1 || heightOf(region) > tall + 1;
-    const several = big && region.size < usual * 60 ? part(region, shape, isPaper) : null;
+    const several = big && region.size < Math.max(usual * 60, 6000) ? part(region, shape, isPaper) : null;
     if (several && (several.points.length > 1 || (several.points.length === 1 && !several.rest))) {
-      found.push(...several.points);
-      if (several.points.length > 1) parted += several.points.length;
+      // Rings that lie on top of each other are parted only if they leave no ink over.
+      if (!settle(region, several.points, solid || !several.rest)) found.push(...several.points);
       if (several.rest) unsure += 1;
-    } else if (region.size < usual * 1.7) {
+    } else if (!solid && several?.points.length && region.size < usual * 5 && settle(region, several.points, false)) continue;
+    else if (region.size < usual * 1.7) {
       if (!isLike(region, shape, isPaper, 0.12)) {
         aside(region);
         continue;
       }
       // Something else lies over a part of it, or another dot lies nearly in the same place.
       if (usual > 12 && ((solid && region.size < usual * less) || region.size > usual * 1.28)) unsure += 1;
-      found.push(centreOf(pixels, region, look));
+      settle(region, [{ x: (region.left + region.right) / 2, y: (region.top + region.bottom) / 2 }]);
     }
+    // Something large with a dot in it, or too large to look through: dots may be lost in there.
+    else if (several?.points.length || (big && !several)) unsure += 1;
   }
   const dots = found.filter(inside);
   // One dot with a word beside it explains the colour. Several of them have names, and are part of the chart.
-  const other = (x: number, y: number) => {
-    const colour = colourAt(pixels, x, y);
-    if (difference(colour, look.paper) < 80) return false;
-    // The soft rim of the dots is a mixture of their ink and the paper. The ink of a thin ring may be darker than any pixel that was clicked.
-    const ways = [0, 1, 2].map((index) => look.ink[index] - look.paper[index]);
-    const share = clamp(ways.reduce((sum, way, index) => sum + way * (colour[index] - look.paper[index]), 0) / look.contrast ** 2, 0, 1.8);
-    return difference(colour, ways.map((way, index) => look.paper[index] + share * way) as unknown as Rgb) > 26;
-  };
   const others = dots.length > 3 ? [...regionsIn(area, other), ...rest] : [];
   const keys = dots.filter((dot) => hasWord(dot, radius, others, (region) => strongest(pixels, region, look.paper)));
   const points = dots.filter((dot) => keys.length !== 1 || dot !== keys[0]).sort((a, b) => a.x - b.x || a.y - b.y);

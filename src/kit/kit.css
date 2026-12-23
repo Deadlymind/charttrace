@@ -37,6 +37,10 @@
 :where(html[lang="ja"]) :where(h1, h2, h3, h4) {
   word-break: auto-phrase;
 }
+/* Beside long words a drawing keeps its size, and the words take another line. */
+:where(button, a, summary, label, p, li, h2, h3, h4, [role="tab"], [role="menuitem"]) > :where(svg) {
+  flex-shrink: 0;
+}
 /* The words of the visitor's language are on their way, for 800 ms at most: see early.ts. */
 html[data-arriving] body {
   opacity: 0;

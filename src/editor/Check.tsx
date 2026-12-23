@@ -50,7 +50,7 @@ export function Check({ editor, work, scales, tracing, onTracing, onReveal }: Pr
   useLocale();
   const series = activeOf(work);
   const check = useMemo(() => checkOf(series), [series]);
-  const scale = scales[valueSide(series)];
+  const scale = scales[valueSide(series, scales.names)];
   const place = series.points[Math.floor(series.points.length / 2)] ?? { x: work.picture.width / 2, y: work.picture.height / 2 };
   const doubts = doubtsOf(series, work.axes).filter((doubt) => doubt !== "number");
   return (
