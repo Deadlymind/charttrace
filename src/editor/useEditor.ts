@@ -34,6 +34,15 @@ const version = 1;
 /** A page that is tilted by no more than this, in degrees, is read as it is. */
 const readable = 3;
 
+/** The name of a series is written once. So a sample waits until the words of the language are there, for three seconds at most. */
+const wordsThere = (): Promise<void> =>
+  new Promise((go) => {
+    const { wordsEarly: early } = window;
+    if (!early || early.lang === document.documentElement.lang) return go();
+    window.addEventListener("loadout-language", () => go(), { once: true });
+    setTimeout(go, 3000);
+  });
+
 export type Editor = ReturnType<typeof useEditor>;
 
 export function useEditor() {
@@ -281,7 +290,9 @@ export function useEditor() {
       const next = pictureFromPrint(id);
       try {
         const scan = await scanOf(print, 2);
-        const series = (await readPrint(all ? print : { ...print, series: print.series.slice(0, 1) }, scan)).map((one) => ({ ...one, name: t(one.name) }));
+        const read = await readPrint(all ? print : { ...print, series: print.series.slice(0, 1) }, scan);
+        await wordsThere();
+        const series = read.map((one) => ({ ...one, name: t(one.name) }));
         if (!show(newWork(next, axesOf(print, 2), series), { turn, tool: series[0]?.kind ?? "line" })) return;
         const work = latest.current;
         const unsure = work && firstDoubt(work);
