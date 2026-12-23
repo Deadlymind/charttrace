@@ -3,6 +3,7 @@ import type { Bars } from "./bars";
 import { barError } from "./check";
 import type { DotsDoubt } from "./dots";
 import { daysBetween, daysIn, pointSteps, stepNear, writeDay } from "./dates";
+import { rowOf } from "./evenly";
 import { corners, heightAt, type Path, pathEnd, pathStart, pointsAt, pointsEvery, reachOf } from "./path";
 import { type Axes, foundAt, multiples, type Names, readValue, roundStep, type Scale, type NoScale, scaleOf, tidy, tidyOn } from "./scale";
 import { polynomial } from "./squares";
@@ -231,8 +232,63 @@ function pointsAtValues(path: Path, scale: Scale, values: readonly number[], sla
   });
 }
 
-/** A handy distance between points on this line, in units of X: about two dozen of them, on round values, or a step of the calendar. */
+/** How far beyond the ends of a line a value still counts, in pixels. Never as far as another point would be. */
+const roomBeyond = (path: Path, distance: number) => clamp(distance * 0.5, 1.5, reachOf(path));
+
+/** Whether a line runs straight from each of these points to the next one. */
+function isStraight({ left, centres, thickness }: Path, points: readonly Point[]): boolean {
+  if (points.length < 2) return false;
+  let [at, bent] = [1, 0];
+  centres.forEach((y, index) => {
+    const x = left + index + 0.5;
+    while (at < points.length - 1 && points[at].x < x) at += 1;
+    const [a, b] = [points[at - 1], points[at]];
+    const slope = (b.y - a.y) / (b.x - a.x);
+    if (Math.abs(a.y + slope * (x - a.x) - y) / Math.hypot(1, slope) > Math.max(1, thickness / 2)) bent += 1;
+  });
+  // The corners of a thick line are round.
+  return bent <= centres.length * 0.03;
+}
+
+/**
+ * The step that a line was drawn with, such as one point for each year. Its
+ * marks show it, or its corners, or it is the step of the printed numbers.
+ * Without marks the line has to run straight from each of these points to the
+ * next one, and it always has to begin and to end at one of them. Null where
+ * the picture does not tell.
+ */
+function drawnStep(path: Path, scale: Scale): number | null {
+  if (path.steps || scale.log || scale.dates) return null;
+  const ends = [pathStart(path), pathEnd(path)].map((x) => ({ x, y: heightAt(path, x) ?? 0 }));
+  const own = path.marks?.length ? path.marks : [ends[0], ...path.bends, ends[1]];
+  const long = Math.hypot(scale.along.x, scale.along.y);
+  const row = rowOf(own.map((point) => scale.part(point) * long));
+  const pixel = Math.abs(scale.worth(0.5));
+  const off = (value: number, step: number) => Math.abs(value - Math.round(value / step) * step) / pixel;
+  /** The largest round step not above another one. */
+  const roundBelow = (each: number, fits: (step: number) => boolean) => {
+    const power = 10 ** Math.floor(Math.log10(each) + 0.02);
+    return [...(each > 2.6 && each < 100 ? [Math.round(each)] : []), ...[5, 2.5, 2, 1, 0.5].map((times) => times * power)].find((one) => one <= each * 1.03 && fits(one));
+  };
+  const each = row ? row.step * pixel : 0;
+  const steps = [
+    row && roundBelow(each, (one) => off(each, one) * (row.count - 1) <= 4 && [0, row.count - 1].every((order) => off(scale.valueOf((row.start + order * row.step) / long), one) <= 2.5)),
+    !path.marks?.length && scale.every && roundBelow(scale.every, (one) => off(scale.every ?? 0, one) < 0.1),
+  ];
+  const step = steps.find((one) => {
+    if (!one) return false;
+    const room = roomBeyond(path, one / pixel);
+    if (ends.some((end) => off(readValue(scale, end), one) > room)) return false;
+    const [from, to] = ends.map((end) => Math.round(readValue(scale, end) / one) * one);
+    return Boolean(path.marks?.length) || isStraight(path, pointsAtValues(path, scale, multiples(from, to, one), room).sort((a, b) => a.x - b.x));
+  });
+  return step || null;
+}
+
+/** A handy distance between points on this line, in units of X: the one it was drawn with. Where that cannot be seen, about two dozen of them on round values, or a step of the calendar. */
 export function handyStep(path: Path, scale: Scale): number {
+  const drawn = drawnStep(path, scale);
+  if (drawn) return drawn;
   const ends = [pathStart(path), pathEnd(path)].map((x) => readValue(scale, { x, y: heightAt(path, x) ?? 0 }));
   // Three years come out in months, thirty in years.
   if (scale.dates) return daysIn(stepNear(Math.abs(ends[1] - ends[0]) / 45, pointSteps));
@@ -250,8 +306,7 @@ export function handyStep(path: Path, scale: Scale): number {
 export function samplePath(path: Path, spacing: Spacing, x: Scale | NoScale, through: number, slack?: number): Point[] {
   if (spacing.by === "corners") return corners(path);
   if (spacing.by === "units" && x.ok) {
-    /** Never as far as another point would be. */
-    const roomFor = (distance: number) => slack ?? clamp(distance * 0.5, 1.5, reachOf(path));
+    const roomFor = (distance: number) => slack ?? roomBeyond(path, distance);
     const endsAt = (room: number) => [pathStart(path) - room, pathEnd(path) + room].map((at) => readValue(x, { x: at, y: heightAt(path, clamp(at, pathStart(path), pathEnd(path))) ?? 0 }));
     if (x.log) {
       // Equal steps would crowd one end of a logarithmic axis: points at 1, 2, 5, 10, 20, 50 …

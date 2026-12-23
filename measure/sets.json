@@ -1,46 +1,21 @@
 {
-  "known 0": [
-    "found"
-  ],
-  "known 7001": [
-    "found",
-    "clicked"
-  ],
-  "other 7001": [
-    "found"
-  ],
-  "rare 1": [
-    "found"
-  ],
-  "rare 7001": [
-    "found",
-    "clicked"
-  ],
-  "known 9001": [
-    "found",
-    "moved",
-    "words",
-    "clicked"
-  ],
-  "known 9002": [
-    "found"
-  ],
-  "other 9001": [
-    "found",
-    "clicked"
-  ],
-  "other 9002": [
-    "found"
-  ],
-  "rare 9001": [
-    "found",
-    "clicked"
-  ],
-  "rare 9002": [
-    "found",
-    "clicked"
-  ],
-  "rare 9003": [
-    "found"
-  ]
+  "known 0": ["found"],
+  "known 7001": ["found"],
+  "known 9001": ["moved", "words", "clicked"],
+  "known 9002": ["found"],
+  "other 7001": ["found"],
+  "other 9001": ["clicked"],
+  "other 9002": ["found"],
+  "rare 1": ["found"],
+  "rare 7001": ["clicked"],
+  "rare 9001": ["found"],
+  "rare 9002": ["clicked"],
+  "rare 9003": ["found"],
+  "known 4101": ["found", "clicked"],
+  "known 4102": ["found"],
+  "other 4101": ["found", "clicked"],
+  "other 4102": ["found"],
+  "rare 4101": ["found", "clicked"],
+  "rare 4102": ["found"],
+  "rare 4103": ["found"]
 }

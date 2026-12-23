@@ -223,6 +223,10 @@ test("bars are called by what stands below the middle of their group, or they ar
         expect(doubtsOf(bars, typed("1", "7"))).toEqual(["beside"]);
         const [, , low, high] = scales.pins;
         expect(doubtsOf(bars, { ...scales, pins: [{ x: 45, y: 300 }, { x: 535, y: 300 }, low, high] })).toEqual(["beside"]);
+        // Unless every bar has been given a name.
+        const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug"];
+        expect(doubtsOf({ ...bars, labels: months }, typed("1", "7"))).toEqual([]);
+        expect(doubtsOf({ ...bars, labels: [null, ...months.slice(1)] }, typed("1", "7"))).toEqual(["beside"]);
         // Years may well be counted from 0 on, or in fives. Names begin with the first one.
         expect(doubtsOf(bars, typed("0", "7"))).toEqual(scales === axes ? ["beside"] : []);
         expect(called(bars, { ...typed("1980", "2015") })).toEqual(["1980", "1985", "1990", "1995", "2000", "2005", "2010", "2015"]);

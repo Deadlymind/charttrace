@@ -1,6 +1,7 @@
 "use client";
 import { Copy, Download } from "lucide-react";
 import { useMemo, useState } from "react";
+import { once } from "@/app/once";
 import { type Format, tableText } from "@/engine/table";
 import { t } from "@/i18n";
 import { copy, fileName, save, SendMenu } from "@/kit";
@@ -30,7 +31,7 @@ export function TakeAway({ hats, onOpen }: { hats: Hats; onOpen: () => void }) {
           <h2>Take the numbers with you</h2>
           <p className="lead">This is the file of the hats you have just read. Every chart ends like this: plain numbers for a spreadsheet, a script or a new chart.</p>
           <div className="row">
-            <button type="button" className="button" onClick={() => save(file(), name, { next: ["chartsnap"] })}>
+            <button type="button" className="button" onClick={once(() => save(file(), name, { next: ["chartsnap"] }))}>
               <Download size={18} strokeWidth={1.9} aria-hidden="true" />
               {saveWords[format]}
             </button>

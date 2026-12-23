@@ -2,12 +2,12 @@ import { expect, test } from "vitest";
 import { blur, shrink } from "./damage";
 import { dayOf, writeDay } from "./dates";
 import { barPoints, emptyAxes, handyStep, isReady, nameBar, namesOfBars, newSeries, readingsOf, samplePath, scalesOf, type Series } from "./document";
-import { drawBox, drawLine, sheet } from "./drawing";
+import { drawBox, drawDot, drawLine, sheet } from "./drawing";
 import { equation, fitCurve, type Fit, formula, inWords } from "./fit";
 import { followLine } from "./line";
 import type { Axes } from "./scale";
 import { columnsOf, type Named, tableText } from "./table";
-import { wholeArea } from "./types";
+import { type Point, wholeArea } from "./types";
 
 const years = Array.from({ length: 20 }, (_, index) => 1894 + index);
 const fit = (...input: Parameters<typeof fitCurve>): Fit => {
@@ -104,6 +104,36 @@ test("points on round values of X, whatever the pixels are", () => {
     expect(Math.abs((one.y ?? 0) - index * 25)).toBeLessThan(0.4);
   });
   expect(samplePath(path, { by: "units", step: 5 }, scalesOf(emptyAxes).x, 200).length).toBeGreaterThan(30);
+});
+
+test("a line that was drawn from year to year gives one point for each year", () => {
+  const counted = [14, 20, 27, 33, 41, 46, 55, 62, 40, 48, 30];
+  const line = counted.map((value, index) => ({ x: 50 + index * 40, y: 250 - value * 2 }));
+  const read = (points: readonly Point[], marks: readonly Point[] = [], parts = 0) => {
+    const pixels = sheet(500, 300);
+    drawLine(pixels, points, 2.5, [20, 60, 160]);
+    for (const { x, y } of marks) drawDot(pixels, x, y, 4.5, [20, 60, 160]);
+    const path = followLine(pixels, { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 }, { area: wholeArea(pixels) });
+    const scales = scalesOf({ ...axes, parts: [parts, 0] });
+    if (!path || !scales.x.ok) throw Error("no line");
+    return readingsOf({ ...newSeries(), points: samplePath(path, { by: "units", step: 0 }, scales.x, 200) }, scales, "auto");
+  };
+  for (const marks of [[], line]) {
+    const table = read(line, marks);
+    expect(table.map(({ x }) => x)).toEqual(counted.map((_, index) => 1900 + index * 2));
+    table.forEach(({ y }, index) => {
+      expect(Math.abs((y ?? 0) - counted[index])).toBeLessThan(0.4);
+    });
+  }
+  // Something happens between these years, or the line ends between two of them: then the table shows more of it.
+  const waves = line.flatMap((point, index) => (index ? [{ x: point.x - 20, y: (point.y + line[index - 1].y) / 2 - 7 }, point] : [point]));
+  expect(read(waves)).toHaveLength(21);
+  expect(read([...line.slice(0, 10), { x: line[10].x - 14, y: line[10].y }]).length).toBeGreaterThan(18);
+  // Hardly any corners are to be seen here. Then the numbers below the axis tell where the points are.
+  const steady = [14, 20, 27, 33, 41, 46, 55, 62, 68, 75, 81].map((value, index) => ({ x: 50 + index * 40, y: 250 - value * 2 }));
+  expect(read(steady)).toHaveLength(21);
+  expect(read(steady, [], 10)).toHaveLength(11);
+  expect(read(waves, [], 10)).toHaveLength(21);
 });
 
 test("dates in a table: in order, without quotes, and as text in JSON", () => {

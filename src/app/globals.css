@@ -425,6 +425,11 @@ input[type="radio"] {
   text-decoration: none;
   min-height: 44px;
 }
+/* A name is never torn in two, in no language. */
+.top .top-row .brand.brand {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
 .mark {
   flex: none;
 }
@@ -526,6 +531,16 @@ input[type="radio"] {
   }
   .top-tools {
     gap: 0;
+  }
+}
+@media (max-width: 340px) {
+  .top .top-row .brand.brand {
+    font-size: 19px;
+    gap: 6px;
+  }
+  .top .top-row .mark {
+    width: 26px;
+    height: 26px;
   }
 }
 

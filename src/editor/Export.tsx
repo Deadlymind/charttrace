@@ -1,5 +1,6 @@
 "use client";
 import { ChevronDown, Copy, Download } from "lucide-react";
+import { once } from "@/app/once";
 import { scalesOf } from "@/engine/document";
 import type { Format, Layout } from "@/engine/table";
 import { t } from "@/i18n";
@@ -100,7 +101,7 @@ export function Export({ work, look, compact, onLook, onSave, onCopy, onCheck }:
           </div>
         </>
       )}
-      <button type="button" className="button save" disabled={stop !== null} aria-describedby={stop || doubt || meaning ? "export-stop" : undefined} aria-label={compact ? t(saveWords[format]) : undefined} onClick={onSave}>
+      <button type="button" className="button save" disabled={stop !== null} aria-describedby={stop || doubt || meaning ? "export-stop" : undefined} aria-label={compact ? t(saveWords[format]) : undefined} onClick={once(onSave)}>
         <Download size={19} strokeWidth={2} aria-hidden="true" />
         {/* Three symbols and a long word do not fit next to each other on a phone. */}
         {compact ? "Save" : saveWords[format]}

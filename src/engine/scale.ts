@@ -43,6 +43,8 @@ export type Scale = {
   worth: (part: number) => number;
   /** The way from the first pin to the second, in pixels. */
   along: Point;
+  /** From one printed number to the next, where that is known. */
+  every?: number;
 };
 export type NoScale = { ok: false; side: Side; problem: ScaleProblem };
 
@@ -151,7 +153,9 @@ export function scaleOf(axes: Axes, side: Side): Scale | NoScale {
     return log ? 10 ** mixed : mixed;
   };
   if (!Number.isFinite(worthAt(0.5))) return no("range");
+  const parts = log || dates ? 0 : foundAt(axes).parts?.[side === "x" ? 0 : 1];
   return {
+    ...(parts && { every: Math.abs(to - from) / parts }),
     ok: true,
     side,
     log,

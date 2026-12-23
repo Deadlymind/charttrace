@@ -398,6 +398,10 @@ test.describe("editor", () => {
     await page.mouse.click(place.x, place.y);
     await expect(note(page)).toContainText("Read 12 points along the line");
     await expect(page.locator(".series li")).toHaveCount(2);
+    // On a laptop the numbers need the room more than the loupe does.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect.poll(() => rowsInSight(page)).toBeGreaterThanOrEqual(6);
+    await page.setViewportSize(sizes.desktop);
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(page.locator(".series li")).toHaveCount(1);
     await page.keyboard.press("ControlOrMeta+Shift+Z");
@@ -427,6 +431,14 @@ test.describe("editor", () => {
     const wide = (await textOf(await saved(page, "Save CSV"))).split("\r\n");
     expect(wide[0]).toBe('x,"Black","Red"');
     expect(wide).toHaveLength(13);
+    // A double click makes one file, not two.
+    let files = 0;
+    page.on("download", () => {
+      files += 1;
+    });
+    await page.getByRole("button", { name: "Save CSV" }).dblclick();
+    await page.waitForTimeout(600);
+    expect(files).toBe(1);
     await page.getByRole("button", { name: "Copy", exact: true }).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('x\t"Black"\t"Red"');
     expect(problems).toEqual([]);
@@ -450,11 +462,11 @@ test.describe("editor", () => {
     await step.press("ControlOrMeta+a");
     await step.pressSequentially("3");
     await expect(count).toHaveText("4 points");
-    // Left empty, ChartTrace chooses the distance itself, and says which one.
+    // Left empty, ChartTrace chooses the distance itself: the years that the line was drawn from. It says which one.
     await step.press("Backspace");
     await expect(step).toHaveValue("");
-    await expect(step).toHaveAttribute("placeholder", "0.5");
-    await expect(count).toHaveText("23 points");
+    await expect(step).toHaveAttribute("placeholder", "1");
+    await expect(count).toHaveText("12 points");
   });
 
   test("points can be dragged, nudged, typed and removed", async ({ page }) => {
@@ -531,8 +543,9 @@ test.describe("editor", () => {
       await expect(note(page), kind).toContainText("points along the line");
       await page.getByText("JSON", { exact: true }).click();
       const [{ points }] = JSON.parse(await textOf(await saved(page, "Save JSON")));
-      const years = points.filter(({ x }: { x: number }) => Number.isInteger(x));
-      near(years.map(({ y }: { y: number }) => y), shares, 0.35);
+      // One row for each year, as in the table that this chart was drawn from.
+      expect(points.map(({ x }: { x: number }) => x), kind).toEqual(shares.map((_, index) => 2012 + index));
+      near(points.map(({ y }: { y: number }) => y), shares, 0.35);
     }
   });
 
@@ -691,6 +704,8 @@ test.describe("editor", () => {
       await page.getByRole("button", { name: title }).click();
       await expect(page.locator(".title-field")).toHaveAttribute("placeholder", title);
       await expect(note(page)).toContainText("read");
+      // Only among the sermons a dot is hidden. Everywhere else a warning would be for nothing.
+      await expect(page.locator(".series-doubt"), title).toHaveCount(title.startsWith("Length") ? 1 : 0);
       await page.getByRole("radio", { name: "Axes" }).check();
       // Without the values: they have to come from the picture.
       for (const name of ["X₁", "X₂", "Y₁", "Y₂"]) await page.getByRole("textbox", { name: `Value at ${name}` }).fill("");
@@ -848,6 +863,8 @@ test.describe("editor", () => {
     await page.getByRole("button", { name: "Biscuits eaten at council meetings" }).click();
     await expect(page.locator(".points tbody tr")).toHaveCount(12);
     await expect(page.locator(".points tbody tr").first()).toContainText("Jan");
+    // All bars have their names, so it does not matter that they stand beside the numbers below them.
+    await expect(page.locator(".series-doubt")).toHaveCount(0);
     await settle(page);
     await shoot(page, "charttrace-bars");
     await page.getByRole("button", { name: "Samples" }).click();

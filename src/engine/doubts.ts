@@ -29,7 +29,9 @@ export function namesAlong(axes: Axes, side: "x" | "y"): number {
 function isBeside(series: Series, axes: Axes): boolean {
   const side = series.kind === "bars" && series.lying ? "y" : "x";
   const scale = scaleOf(axes, side);
-  if (!scale.ok || scale.log || scale.dates || series.edited) return false;
+  // Bars that all have a name of their own do not take one from the axis.
+  const named = series.kind === "bars" && series.labels?.length === series.points.length && series.labels.every(Boolean);
+  if (named || !scale.ok || scale.log || scale.dates || series.edited) return false;
   // Where the picture shows the groups, every bar has a name of its own right below the middle of them.
   if (series.kind === "bars" && series.aside !== undefined) {
     const pixel = scale.worth(0.5);
