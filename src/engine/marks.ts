@@ -176,6 +176,17 @@ function marksLike(path: Path, stroke: number, own: Inked, inked: Inked, soft: S
       return stroke / 2 / Math.max(0.05, Math.sin(open / 2));
     };
     if (same.filter((mark) => mark.radius > 1.25 * inCorner(mark) + 0.2).length < Math.max(2, same.length * 0.3)) return [];
+    // A line with marks has one at every corner. A poor picture shows a few thick places on any line.
+    const turn = (x: number) => Math.abs(Math.atan(slope(x, 1)) - Math.atan(slope(x, -1)));
+    const corners: number[] = [];
+    for (let x = path.left + 12; x < path.left + path.centres.length - 12; x += 1) {
+      const last = corners[corners.length - 1];
+      if (turn(x) < 0.6) continue;
+      if (last === undefined || x - last > 10) corners.push(x);
+      else if (turn(x) > turn(last)) corners[corners.length - 1] = x;
+    }
+    const bare = corners.filter((x) => !along.some((mark) => Math.abs(mark.x - x) < mark.radius + stroke + 3));
+    if (bare.length > 2 && bare.length > corners.length * 0.5) return [];
   }
   // Where a line turns back sharply, or crosses another one of its colour, two strokes run together and look like a mark, though never one as wide as this.
   if (usual < stroke) {

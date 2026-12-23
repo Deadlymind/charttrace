@@ -514,10 +514,14 @@ function trace(pixels: Pixels, start: Probe, area: Area, allowed: number, tint: 
       if (!joined) return;
       const { at, above, length, runs } = joined;
       const crossing = above === leavesAbove ? runs.length : runs.reduce((best, run, index) => (lengthOf(run) < lengthOf(runs[best]) ? index : best), 0);
+      const heightOf = (index: number) => ((run) => (run.top + run.bottom) / 2)(runs[clamp(index, 0, runs.length - 1)]);
       runs.forEach((run, index) => {
         const half = (length + ((exit - length) * (index + 1)) / (runs.length + 1)) / 2;
         const upper = index < crossing ? above : leavesAbove;
-        centres[at + index] = lengthOf(run) <= 2 * half ? (run.top + run.bottom) / 2 : upper ? run.top + half : run.bottom - half;
+        // Where only one stroke is left, its middle is known better than by its edges. A steep one also climbs within the column.
+        const steep = Math.abs(heightOf(index + 2) - heightOf(index - 2)) / 4;
+        const alone = thick * Math.hypot(1, steep) + steep + 1;
+        if (lengthOf(run) > Math.max(2 * half, alone)) centres[at + index] = upper ? run.top + half : run.bottom - half;
       });
       joined = null;
     };
@@ -748,7 +752,7 @@ function trace(pixels: Pixels, start: Probe, area: Area, allowed: number, tint: 
     const steep = (index: number) => Math.hypot(1, (centres[Math.min(centres.length - 1, index + 3)] - centres[Math.max(0, index - 3)]) / 6);
     // A mark is only so tall. What is taller is the line itself, where it goes up or down in a step.
     const tall = (index: number) => (seen[index] ? lengthOf(seen[index]) : 0);
-    const lumps = lumpsOn(edge, centres, stroke, any, anySoft);
+    const lumps = lumpsOn(edge, centres, stroke, any, anySoft, area);
     known.push(...lumps);
     const clean = (index: number) => ((offs[index] <= most && tall(index) <= 1.6 * usual * steep(index) + 1.5) || tall(index) > 8 * usual + 8) && !lumps.some((one) => Math.abs(edge + index + 0.5 - one.x) <= one.radius + 1);
     const bare = (index: number, height: number) => strength(edge + index, Math.floor(height)) < 0.3 && !any(edge + index, Math.floor(height));
@@ -853,7 +857,7 @@ function trace(pixels: Pixels, start: Probe, area: Area, allowed: number, tint: 
   /** Whether a mark of this line lies half behind something else, so that nobody knows where it is. Those at even distances were looked for in their places. */
   const isLost = () => {
     if (unseen !== undefined || underLids.length) return Boolean(unseen);
-    const blots = (path.marks ? lumpsOn(path.left, path.centres, stroke, any, anySoft) : known).flatMap((mark) => {
+    const blots = (path.marks ? lumpsOn(path.left, path.centres, stroke, any, anySoft, area) : known).flatMap((mark) => {
       const height = path.centres[Math.floor(mark.x) - path.left];
       return height === undefined ? [] : [{ mark, height, ...coverOf(mark, height) }];
     });
@@ -873,7 +877,8 @@ function trace(pixels: Pixels, start: Probe, area: Area, allowed: number, tint: 
       open.tall = Math.max(open.tall, tall);
     } else gaps.push({ wide: 1, tall });
   });
-  return { path, sure, off, mixed, hidden: lostInside || isLost() ? Number.POSITIVE_INFINITY : longest(guessed), veiled: underLids.length ? 0 : Math.max(veiled.left, veiled.right), gaps, seen: [edge, edge + centres.length - 1], piece: holes.length ? (pieceInKey(pixels, area, path, own, path.gap ?? 0) ?? undefined) : undefined };
+  const key = holes.length ? pieceInKey(pixels, area, path, own, path.gap ?? 0) : null;
+  return { path, sure, off, mixed, hidden: lostInside || isLost() || key === "perhaps" ? Number.POSITIVE_INFINITY : longest(guessed), veiled: underLids.length ? 0 : Math.max(veiled.left, veiled.right), gaps, seen: [edge, edge + centres.length - 1], piece: key === "perhaps" || !key ? undefined : key };
 }
 
 /** Hollow marks look like each other. A single gap was closed by something else: another line, or the line itself where it turns back. */
@@ -965,7 +970,9 @@ function followFrom(pixels: Pixels, start: Probe, area: Area, tolerance?: number
   first.cut = cut;
   // Another line of nearly the same colour can lead astray. A stricter look at the colour tells the two apart, as long as the picture is clean.
   const looks = tolerance !== undefined || first.mixed < 3 ? [] : [strictly * 1.6, strictly].filter((one) => one < start.tolerance * 0.8);
-  return { ...looks.reduce((one, allowed) => better(one, look(allowed)), first), cut };
+  const best = looks.reduce((one, allowed) => better(one, look(allowed)), first);
+  // Only the stricter look may have seen that there is a piece of the key in it.
+  return { ...best, cut, hidden: best.piece ? Number.POSITIVE_INFINITY : best.hidden };
 }
 
 const paperOf = (pixels: Pixels): Rgb => paperAround(pixels) ?? commonColour(pixels, wholeArea(pixels), Math.max(1, Math.round(Math.min(pixels.width, pixels.height) / 300)));
@@ -1037,6 +1044,8 @@ function doubtsAbout(pixels: Pixels, { path, hidden, veiled, seen, cut }: Trace,
   /** Whether the line stops at a box that lies over the chart, and may go on behind it. A mark at its end shows that it does not. */
   const atBox = (way: 1 | -1) => {
     const [own, end] = [way > 0 ? path.left + path.centres.length - 1 : path.left, seen[way > 0 ? 1 : 0]];
+    // At the edge of the chart the line has come to its end.
+    if (way > 0 ? own >= area.right - 2 : own <= area.left + 1) return false;
     const mark = path.marks?.find(({ x }) => Math.abs(x - own) < 2);
     if (mark) {
       let [top, bottom] = [Math.floor(mark.y), Math.floor(mark.y)];
@@ -1066,8 +1075,10 @@ function doubtsAbout(pixels: Pixels, { path, hidden, veiled, seen, cut }: Trace,
     }
     return along;
   };
+  /** A click on the place where a line crosses the grid can lead along the grid. */
+  const onRule = () => path.centres.filter((height, index) => ruled(path.left + index, Math.floor(height))).length > path.centres.length * 0.5;
   const early = atBox(-1) || atBox(1) || goesOn(area.left + 2, path.left - 2) || goesOn(path.left + path.centres.length + 2, area.right - 2) || runsOn(-1) || runsOn(1);
-  const doubts: Record<LineDoubt, boolean> = { early, hidden: hidden > Math.max(14, width * 0.03) || veiled > 3, grid: alongGrid() > Math.max(8, width * 0.02), steps: Boolean(path.steps), jagged: !path.steps && isJagged(path.centres, path.thickness) };
+  const doubts: Record<LineDoubt, boolean> = { early, hidden: hidden > Math.max(14, width * 0.03) || veiled > 3, grid: onRule() || alongGrid() > Math.max(8, width * 0.02), steps: Boolean(path.steps), jagged: !path.steps && isJagged(path.centres, path.thickness) };
   return lineDoubts.filter((doubt) => doubts[doubt]);
 }
 

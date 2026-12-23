@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { sharpen } from "./bends";
 import { checkLine, lineError } from "./check";
 import { difference, probe } from "./colour";
 import { addNoise, drawBox, drawDot, drawLine, sheet } from "./drawing";
@@ -242,6 +243,38 @@ test("sets points at given places, every few pixels, and reads single columns", 
   expect(every[1].x - every[0].x).toBe(10);
   expect(strokeAt(pixels, 30, 38, 8, path, wholeArea(pixels))).toBeCloseTo(39.75, 1);
   expect(strokeAt(pixels, 30, 10, 5, path, wholeArea(pixels))).toBeNull();
+});
+
+test("dust on two steep strokes does not hide the corner between them", () => {
+  // From a picture that was sent around: every second column is a little too high.
+  const heights = [172, 168.7, 165.3, 162, 158.7, 155.8, 151.9, 148.6, 145.3, 141.8, 138.2, 134.4, 131.6, 129.8, 130.7, 131.3, 135.9, 137.6, 142, 143.9, 147.9, 149.5, 153, 155.5, 160.2];
+  const [bend, ...more] = sharpen(heights, 2);
+  expect(more).toEqual([]);
+  expect(Math.abs(bend.at - 13.33)).toBeLessThan(0.2);
+  expect(Math.abs(bend.height - 127.1)).toBeLessThan(0.6);
+});
+
+test("a few thick places on a line are no marks", () => {
+  const heights = [77.1, 178.3, 169.4, 272.7, 373.9, 373.9, 373.9, 330.5, 217.2, 252.7, 212.7, 182.7, 289.4, 221.6, 229.4, 239.4];
+  const line = heights.map((y, index) => ({ x: 60.5 + index * 34.667, y }));
+  const pixels = sheet(700, 450);
+  drawLine(pixels, line, 2, [239, 85, 59]);
+  for (const [x, y, radius] of [[117.3, 172.5, 1.7], [297.7, 336.9, 1.7], [337.9, 218.6, 1.8], [441.8, 183.9, 1.8], [476.5, 286.7, 2.2]]) drawDot(pixels, x, y, radius, [239, 85, 59]);
+  const path = follow(pixels, { x: 390, y: 232.5 }, { area: wholeArea(pixels) });
+  expect(path.marks).toBe(undefined);
+  for (const index of [2, 8, 11, 12]) expect(Math.abs((heightAt(path, line[index].x) ?? 0) - line[index].y), String(index)).toBeLessThan(0.6);
+});
+
+test("a corner right beside a crossing with another line keeps its height", () => {
+  const along = (heights: readonly number[]) => heights.map((y, index) => ({ x: 60.5 + index * 34.667, y }));
+  const [line, other] = [along([213.8, 245, 127.1, 230.5, 251.6, 232.7, 252.7]), along([77.1, 178.3, 169.4, 272.7, 373.9, 373.9, 373.9])];
+  for (const [width, x, y] of [[2.2, 216.5, 242.2], [3, 78, 229.5]]) {
+    const pixels = sheet(300, 450, [229, 236, 246]);
+    drawLine(pixels, line, width, [99, 110, 250]);
+    drawLine(pixels, other, width, [239, 85, 59]);
+    const path = follow(pixels, { x, y }, { area: wholeArea(pixels) });
+    for (const index of [1, 2, 3]) expect(Math.abs((heightAt(path, line[index].x) ?? 0) - line[index].y), `${width}, ${index}`).toBeLessThan(0.8);
+  }
 });
 
 test("wide bars of nearly the same colour do not hold it up", () => {

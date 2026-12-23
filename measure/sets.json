@@ -11,12 +11,6 @@
   "rare 9001": ["found"],
   "rare 9002": ["clicked"],
   "rare 9003": ["found"],
-  "known 4101": ["found"],
-  "other 4101": ["clicked"],
-  "other 4102": ["found"],
-  "rare 4101": ["clicked"],
-  "rare 4102": ["found"],
-  "rare 4103": ["found"],
   "known 5201": ["clicked"],
   "other 5201": ["clicked"],
   "other 5202": ["found"],
@@ -31,5 +25,11 @@
   "other 6303": ["found"],
   "rare 6301": ["found", "clicked"],
   "rare 6302": ["found"],
-  "rare 6303": ["found"]
+  "rare 6303": ["found"],
+  "known 7401": ["found", "clicked"],
+  "other 7401": ["clicked"],
+  "other 7402": ["found"],
+  "other 7403": ["found"],
+  "rare 7401": ["clicked"],
+  "rare 7402": ["found"]
 }

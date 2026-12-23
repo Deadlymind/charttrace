@@ -125,6 +125,33 @@ test("a line that is cut off by the box of the key is said to be uncertain", () 
   }
 });
 
+test("a line of the grid that was followed instead of a line does not pass for one", () => {
+  for (const [shade, thick] of [[0, 1], [0, 2], [128, 1], [205, 1]]) {
+    const pixels = sheet(640, 340);
+    for (let y = 40; y < 320; y += 50) drawBox(pixels, 40, y, 600, y + thick, [shade, shade, shade]);
+    const line = places(values);
+    drawLine(pixels, line, 2, blue);
+    expect(follow(pixels, { x: 300, y: 140 + thick / 2 }).doubts).toContain("grid");
+    expect(follow(pixels, between(line, 1)).doubts ?? []).toEqual([]);
+  }
+});
+
+test("a line that runs right into its piece in the key is said to be uncertain", () => {
+  const line = [401.5, 362.7, 361.4, 364.1, 390.8, 410.9, 266.3, 219.5, 228.8, 88.3, 74.9, 140.5].map((y, index) => ({ x: 103.05 + index * 40.99, y }));
+  const pixels = sheet(640, 480);
+  drawLine(pixels, line, 2, orange);
+  // The steep stroke enters the box at its corner, and there the piece in the key begins.
+  drawBox(pixels, 464, 66, 567.2, 108.9, [204, 204, 204]);
+  drawBox(pixels, 465, 67.2, 566.2, 108, [255, 255, 255]);
+  drawBox(pixels, 469.2, 95, 496.8, 97.2, orange);
+  for (const [index, height] of [9, 7, 7, 9, 7].entries()) {
+    const x = 502.5 + index * 8;
+    drawLine(pixels, [{ x, y: 101 }, { x, y: 101 - height }], 1.5, [20, 20, 20]);
+    drawLine(pixels, [{ x, y: 101 - height / 2 }, { x: x + 5, y: 101 - height / 2 }], 1.5, [20, 20, 20]);
+  }
+  expect(follow(pixels, between(line, 4)).doubts).toContain("hidden");
+});
+
 test("two dots in nearly one place are two, or a warning", () => {
   const random = chance(5);
   const truth = Array.from({ length: 22 }, (_, index) => ({ x: 70.3 + index * 24.37, y: 60 + random() * 220 }));
@@ -196,6 +223,34 @@ test("the box around a key does not hide the field either, though it has the sam
   drawBox(pixels, 601, 185, 683, 221, white);
   expect(panelOf(pixels)).toMatchObject({ left: 60, top: 60, right: 580, bottom: 390 });
   expect(findAxes(pixels)?.marks.y.map(({ y }) => Math.round(y * 10) / 10)).toEqual([314.5, 231.5, 148.5, 65.5]);
+});
+
+test("wide bars that leave little of the field do not hide it", () => {
+  const pixels = sheet(700, 450);
+  const field: Rgb = [229, 236, 246];
+  drawBox(pixels, 60, 60, 580, 390, field);
+  for (let y = 65; y < 390; y += 65.3) drawBox(pixels, 60, y, 580, y + 1, white);
+  for (const [group, pair] of [[242, 313], [313, 150], [104, 202], [104, 124]].entries()) {
+    // The gaps between the groups leave less than a tenth of the lowest rows.
+    for (const [side, tall] of pair.entries()) drawBox(pixels, 66.5 + group * 130 + side * 58.5, 390 - tall, 125 + group * 130 + side * 58.5, 390, side ? orange : blue);
+  }
+  expect(panelOf(pixels)).toMatchObject({ left: 60, top: 60, right: 580, bottom: 390 });
+});
+
+test("a line from one edge of the field to the other goes nowhere else", () => {
+  const pixels = sheet(700, 450);
+  drawBox(pixels, 60.5, 60.5, 580.5, 390.5, [229, 236, 246]);
+  for (const x of [60, 146.7, 233.3, 320, 406.7, 493.3, 580]) drawBox(pixels, x, 60.5, x + 1, 390.5, white);
+  for (const y of [65, 133.2, 201.5, 269.7, 337.9]) drawBox(pixels, 60.5, y, 580.5, y + 1, white);
+  const along = (heights: number[]): Point[] => heights.map((y, index) => ({ x: 60.5 + index * 34.667, y }));
+  // Both begin a little to the left of the field, and the white between them looks like a stroke.
+  const other = along([296.8, 347.3, 283.8, 276.3, 268.8, 213.6, 204.7, 215.6, 149.4, 121.5, 177.4, 161.7, 169.2, 131, 140.6, 77.1]);
+  const line = along([305, 324.1, 373.9, 311.8, 267.5, 302.9, 315.9, 282.5, 272.9, 253.1, 281.8, 231.3, 202.6, 145.3, 213.6, 251.8]);
+  drawLine(pixels, other, 2, [99, 110, 250]);
+  drawLine(pixels, line, 2, [239, 85, 59]);
+  const path = followLine(pixels, between(line, 6), { area: { left: 61, top: 60, right: 580, bottom: 391 } });
+  expect(path && misses(path, line.slice(1, -1)).every((miss) => miss < 1)).toBe(true);
+  expect(path?.doubts ?? []).toEqual([]);
 });
 
 const [red, grey, white, black]: Rgb[] = [[200, 40, 40], [165, 165, 165], [255, 255, 255], [20, 20, 20]];

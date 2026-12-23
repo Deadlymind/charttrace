@@ -176,9 +176,16 @@ export function sharpen(heights: number[], thickness: number, kind: Kind = {}): 
     const fresh = span(from, Math.min(heights.length - 1, Math.floor(at + margin)) - from + 1).map((one) => ({ column: one, height: (one < at ? before : after).at(one) }));
     // The middle of the ink lies inside of the corner, and no further than the thickness of the stroke allows.
     const steep = Math.hypot(1, Math.max(Math.abs(before.slope), Math.abs(after.slope)));
-    const most = play + 0.32 * thickness * (steep - 1 / steep);
+    const most = 0.32 * thickness * (steep - 1 / steep);
     const outward = before.slope < after.slope ? -1 : 1;
-    if (fresh.some((one) => outward * (one.height - heights[one.column]) > most || outward * (one.height - heights[one.column]) < -play)) continue;
+    const wrong = ({ column: one, height }: { column: number; height: number }) => {
+      // Dust moves a stroke to its side. A steep one is then further off, measured upwards.
+      const { slope, rest } = one < at ? before : after;
+      const dust = Math.max(play, 2.5 * rest) * Math.hypot(1, slope);
+      const off = outward * (height - heights[one]);
+      return off > most + dust || off < -dust;
+    };
+    if (fresh.some(wrong)) continue;
     for (const one of fresh) heights[one.column] = one.height;
     bends.push({ at, height: before.at(at) });
   }

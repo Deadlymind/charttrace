@@ -57,9 +57,9 @@ function fieldOf(pixels: Pixels, page: Rgb, shade: Rgb): Panel | null {
     const least = list.reduce((most, count) => Math.max(most, count), 0) * 0.1;
     return [list.findIndex((count) => count > least), list.findLastIndex((count) => count > least) + 1];
   };
-  /** The same without the thin lines that stand alone beside it: the box around the key often has the colour of the field. */
+  /** The same without the thin lines that stand alone beside it: the box around the key often has the colour of the field. Wide bars leave very little of the lowest rows. */
   const body = (list: Uint32Array): [number, number] => {
-    const least = list.reduce((most, count) => Math.max(most, count), 0) * 0.1;
+    const least = list.reduce((most, count) => Math.max(most, count), 0) * 0.05;
     const runs: [number, number][] = [];
     list.forEach((count, at) => {
       const last = runs.at(-1);
@@ -101,7 +101,7 @@ function sidesOf(pixels: Pixels, page: Rgb, shade: Rgb, total: number, [left, ri
     const inner = way < 0 ? edge : edge - 1;
     const bare = places.filter((along) => like(...at(along, inner)));
     // On a page that lies askew only a part of the outermost row belongs to it. Bars leave only the gaps between them.
-    if (bare.length < places.length * 0.1 || bare.length < places.filter((along) => like(...at(along, inner - 3 * way))).length * 0.85) return null;
+    if (bare.length < places.length * 0.05 || bare.length < places.filter((along) => like(...at(along, inner - 3 * way))).length * 0.85) return null;
     const beyond = [3, 4, 5, 6, 8].map((far) => places.filter((along) => {
       const [x, y] = at(along, inner + way * far);
       return x >= 0 && y >= 0 && x < width && y < height && paper(x, y);

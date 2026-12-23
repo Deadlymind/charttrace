@@ -3,7 +3,7 @@
 // the middle of such a mark, wherever its own ink was last seen.
 import { straight } from "./bends";
 import { colourAt, cover, difference, matcher } from "./colour";
-import { type Inked, insides, remembered } from "./hollows";
+import { type Inked, insides, measured, remembered } from "./hollows";
 import { depthAt, girth, type Mark, type Soft, summit } from "./marks";
 import type { Path } from "./path";
 import { type Area, inArea, median, type Pixels, type Point, type Rgb } from "./types";
@@ -102,7 +102,8 @@ export function lidOn(pixels: Pixels, left: number, heights: readonly number[], 
   const times = ways.reduce((sum, [one, other]) => sum + one * other, 0) / ways.reduce((sum, [one]) => sum + one * one, 0);
   const akin = times > 1 && Math.hypot(...ways.map(([one, other]) => other - times * one)) < 0.15 * away + 10;
   // A thin ring between the pixels is paler than one that falls right on them, so the search starts wherever a mark is, and not only at its full shade.
-  return { own, inked: own, akin, soft: (x, y) => (!inArea(area, x, y) ? 0 : own(x, y) ? 1 : part(x, y)) };
+  const inked: Inked = (x, y) => inArea(area, x, y) && (like(x, y) || ((rim(x, y) || rim(x, y - 1)) && inside(x, y)));
+  return { own, inked, akin, soft: (x, y) => (!inArea(area, x, y) ? 0 : own(x, y) ? 1 : part(x, y)) };
 }
 
 /** A path that ends in the middle of a mark at one of its sides. */
@@ -145,8 +146,8 @@ function inField(any: Inked, x: number, y: number, limit: number): boolean {
 }
 
 /** Something small and round, or square, that stands alone on a line: only strokes touch it, and those lie in the directions `arms`. */
-function lumpAt(from: { x: number; y: number }, stroke: number, most: number, any: Inked, soft: Soft): (Mark & { arms: number[] }) | "field" | null {
-  const { depth, ...middle } = summit(any, from, most);
+function lumpAt(from: { x: number; y: number }, stroke: number, most: number, any: Inked, soft: Soft, deep?: Soft): (Mark & { arms: number[] }) | "field" | null {
+  const { depth, ...middle } = summit(any, from, most, deep);
   if (depth >= most) return "field";
   const radius = girth(soft, middle, most);
   if (radius < Math.max(stroke * 0.8, stroke / 2 + 0.9) || radius >= most) return null;
@@ -159,10 +160,11 @@ function lumpAt(from: { x: number; y: number }, stroke: number, most: number, an
  * The marks that lie on a line, of whatever colour and wherever they are. What
  * was followed there may be their rim. `any` tells whether there is ink at all.
  */
-export function lumpsOn(left: number, heights: readonly number[], stroke: number, any: Inked, soft: Soft): Mark[] {
+export function lumpsOn(left: number, heights: readonly number[], stroke: number, any: Inked, soft: Soft, area: Area): Mark[] {
   const most = Math.max(14, Math.ceil(stroke * 6));
   const least = Math.max(stroke * 0.9, stroke / 2 + 1.2);
   const found: Mark[] = [];
+  const deep = measured(area, (x, y) => depthAt(any, x, y, most));
   // In a large field every place is thick. There is nothing to be found, and it would take long.
   let [tries, fields] = [120, 0];
   for (let index = 0; index < heights.length && tries > 0 && fields < 6; index += 1) {
@@ -171,10 +173,10 @@ export function lumpsOn(left: number, heights: readonly number[], stroke: number
     for (const step of [0, -2, 2, -4, 4]) {
       const y = Math.floor(heights[index]) + step;
       if (!any(x, y) || inField(any, x, y, 3 * most)) continue;
-      const depth = depthAt(any, x, y, most);
+      const depth = deep(x, y);
       if (depth < least || depth >= most) continue;
       tries -= 1;
-      const lump = lumpAt({ x, y }, stroke, most, any, soft);
+      const lump = lumpAt({ x, y }, stroke, most, any, soft, deep);
       if (lump === "field") fields += 1;
       if (!lump || lump === "field" || lump.arms.length > 10 || Math.abs(lump.x - x) > lump.radius + 2 || Math.abs(lump.y - heights[index]) > lump.radius + stroke + 2) continue;
       found.push({ x: lump.x, y: lump.y, radius: lump.radius });

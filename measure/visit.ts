@@ -58,8 +58,8 @@ export async function openDesk(page: Page): Promise<void> {
   });
 }
 
-/** Does something and waits until the editor has dealt with it. */
-async function settled(page: Page, act: () => Promise<unknown>, patience = 30_000): Promise<void> {
+/** Does something and waits until the editor has dealt with it. A chart that takes longer counts as a fault. */
+async function settled(page: Page, act: () => Promise<unknown>, patience = 60_000): Promise<void> {
   const state = () => [window.measured, document.querySelector(".note")?.textContent, [...document.querySelectorAll(".series li")].findIndex((one) => one.hasAttribute("data-active"))].join();
   const before = await page.evaluate(state);
   await act();
@@ -73,6 +73,7 @@ async function settled(page: Page, act: () => Promise<unknown>, patience = 30_00
       { timeout: patience, polling: 30 },
     )
     .catch(() => undefined);
+  if (await page.locator(".desk[data-busy]").count()) throw Error("still busy after a minute");
 }
 
 /** The pins in pixels of the picture. */
@@ -209,9 +210,9 @@ export async function visit(page: Page, name: string, sheet: Sheet, drawn: Drawn
       return list.find(({ x, y }) => !document.elementFromPoint(x, y)?.closest(".pin")) ?? list[0];
     }, seedsOf(sheet, drawn, index).map(place));
     const said = async () => (await page.locator(".note").innerText()).trim();
-    await settled(page, () => page.mouse.click(at.x, at.y), 12_000);
+    await settled(page, () => page.mouse.click(at.x, at.y));
     // Taken for a line of the grid: the visitor knows better, and clicks once more as he is told.
-    if (/^That looks like an axis/.test(await said())) await settled(page, () => page.mouse.click(at.x, at.y), 12_000);
+    if (/^That looks like an axis/.test(await said())) await settled(page, () => page.mouse.click(at.x, at.y));
     const note = await said();
     const now = await active();
     // A click that only chose another series has read nothing.

@@ -567,9 +567,10 @@ test.describe("editor", () => {
     await countSeries(page, 1);
     for (let time = 0; time < 2; time += 1) {
       await clickSheet(page, 200, 120);
-      await expect(note(page)).toContainText(time ? "points along the line" : "That looks like an axis or a line of the grid.");
+      await expect(note(page)).toContainText(time ? "a part of the line runs along it" : "That looks like an axis or a line of the grid.");
     }
     await countSeries(page, 2);
+    await expect(page.locator(".series-doubt")).toHaveCount(1);
     await page.getByRole("button", { name: "Undo" }).click();
     await page.getByRole("radio", { name: "Bars" }).check();
     await clickSheet(page, 200, 62);

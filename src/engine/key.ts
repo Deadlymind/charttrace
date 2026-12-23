@@ -23,9 +23,12 @@ function hasWord(pixels: Pixels, area: Area, path: Path, x: number, y: number, w
  * The piece in the key that a line was followed into at one of its ends. It is
  * short and flat, stands all alone beside a word, and does not lie where the
  * line was heading. The line may even have been followed on into the word.
- * `gap` is how wide the gaps of a dashed line are.
+ * `gap` is how wide the gaps of a dashed line are. The answer is "perhaps"
+ * where the line would hit the piece, but then has to turn sharply just where
+ * nobody can see it.
  */
-export function pieceInKey(pixels: Pixels, area: Area, path: Path, own: Inked, gap: number): Area | null {
+export function pieceInKey(pixels: Pixels, area: Area, path: Path, own: Inked, gap: number): Area | "perhaps" | null {
+  let perhaps = false;
   const last = path.left + path.centres.length - 1;
   const heightAt = (x: number) => path.centres[x - path.left];
   const width = area.right - area.left;
@@ -66,7 +69,7 @@ export function pieceInKey(pixels: Pixels, area: Area, path: Path, own: Inked, g
       while (inside(from) && inkAt(from, heightAt(from))) from -= way;
     }
   }
-  return null;
+  return perhaps ? "perhaps" : null;
 
   function lies(start: number, from: number, level: number, seen: { x: number; top: number; bottom: number }[], way: 1 | -1): Area | null {
     const long = way * (from - start) + 1;
@@ -84,10 +87,16 @@ export function pieceInKey(pixels: Pixels, area: Area, path: Path, own: Inked, g
     if (other - one < 4) return null;
     // Unless it stopped at the side of a box: what is seen inside of it is not what the box hides.
     const boxed = stopsAtBox(pixels, path, before, way, ruled);
-    if (!boxed && Math.abs(straight(path.centres, one - path.left, other - path.left).at(start - path.left) - level) <= 1.5 + 0.15 * Math.abs(before - start)) return null;
+    const heading = straight(path.centres, one - path.left, other - path.left);
+    const goesOn = !boxed && Math.abs(heading.at(start - path.left) - level) <= 1.5 + 0.15 * Math.abs(before - start);
+    if (goesOn && Math.abs(heading.slope) < 0.5) return null;
     const [low, high] = [Math.min(start, from), Math.max(start, from)];
     const reach = Math.max(30, Math.round(1.5 * long));
     if (!hasWord(pixels, area, path, high, level, 1, reach) && !hasWord(pixels, area, path, low, level, -1, reach)) return null;
+    if (goesOn) {
+      perhaps = true;
+      return null;
+    }
     const box = { left: low - 2, right: high + 3, top: Math.min(...seen.map(({ top }) => top)) - 2, bottom: Math.max(...seen.map(({ bottom }) => bottom)) + 2 };
     return way > 0 ? { ...box, right: Math.max(box.right, last + 3) } : { ...box, left: Math.min(box.left, path.left - 2) };
   }
