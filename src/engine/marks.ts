@@ -148,13 +148,23 @@ function shareOver({ x, y, radius }: Mark, over: Inked): number {
 /** The marks of the kind that sits on this line, wherever they are in the area. `another` says that they have another colour than the line. */
 function marksLike(path: Path, stroke: number, own: Inked, inked: Inked, soft: Soft, area: Area, onGrid: Inked, over: Inked, another: boolean): Mark[] {
   // Where the line crosses a grid of its own colour is no mark.
-  const marks = thickPlaces(stroke, own, inked, soft, area).filter((mark) => mark.radius > 1.8 * stroke || !onGrid(mark.x, mark.y));
-  // What is left of a mark behind another one looks like many things, and says nothing about the others.
-  const along = marks.filter((mark) => mark.x > path.left - mark.radius && mark.x < path.left + path.centres.length + mark.radius && Math.abs(heightOn(path, mark.x) - mark.y) <= mark.radius + stroke && shareOver({ ...mark, radius: mark.radius + 1.5 }, over) < 0.2);
-  // Where the line leaves a mark at a slant, the ink is a little thicker once more. That is still the same mark.
-  const near = along.filter((mark) => !along.some((other) => other.radius > mark.radius && Math.hypot(other.x - mark.x, other.y - mark.y) < other.radius + mark.radius + 1));
-  // Marks stand apart. Where two lines run together, one thick place touches the next.
-  const apart = near.filter((mark) => near.every((other) => other === mark || Math.hypot(other.x - mark.x, other.y - mark.y) >= 2 * mark.radius));
+  const places = thickPlaces(stroke, own, inked, soft, area).filter((mark) => mark.radius > 1.8 * stroke || !onGrid(mark.x, mark.y));
+  const sorted = (marks: Mark[]) => {
+    // What is left of a mark behind another one looks like many things, and says nothing about the others.
+    const along = marks.filter((mark) => mark.x > path.left - mark.radius && mark.x < path.left + path.centres.length + mark.radius && Math.abs(heightOn(path, mark.x) - mark.y) <= mark.radius + stroke && shareOver({ ...mark, radius: mark.radius + 1.5 }, over) < 0.2);
+    // Where the line leaves a mark at a slant, the ink is a little thicker once more. That is still the same mark.
+    const near = along.filter((mark) => !along.some((other) => other.radius > mark.radius && Math.hypot(other.x - mark.x, other.y - mark.y) < other.radius + mark.radius + 1));
+    // Marks stand apart. Where two lines run together, one thick place touches the next.
+    return { marks, along, near, apart: near.filter((mark) => near.every((other) => other === mark || Math.hypot(other.x - mark.x, other.y - mark.y) >= 2 * mark.radius)) };
+  };
+  const all = sorted(places);
+  // Nobody draws marks that are hardly wider than their line. The dust of a poor picture is, and so are the crossings with other lines.
+  const least = 0.85 * stroke + 0.5;
+  // Marks half behind others look small as well. But where all the larger ones have one size, they are the marks, and nothing else is.
+  const large = all.apart.filter(({ radius }) => radius >= least);
+  const size = large.length && median(large.map(({ radius }) => radius));
+  const clear = !another && large.length > Math.max(2, all.apart.length * 0.4) && large.every(({ radius }) => Math.abs(radius - size) <= Math.max(0.6, size * 0.25));
+  const { marks, along, near, apart } = clear ? sorted(places.filter(({ radius }) => radius >= least)) : all;
   if (apart.length < 3 || apart.length < near.length * 0.5) return [];
   const usual = median(apart.map((mark) => mark.radius));
   // Two lines that run together for a while are thick for longer than a mark is wide.
@@ -167,8 +177,7 @@ function marksLike(path: Path, stroke: number, own: Inked, inked: Inked, soft: S
   if (same.length < 3 || same.length < near.length * 0.5) return [];
   // Marks of another colour cannot be mistaken for a corner of the line.
   if (another) return marks.filter(alike).sort((a, b) => a.x - b.x);
-  // Nobody draws marks that are hardly wider than their line. The dust of a poor picture is.
-  if (usual < 0.85 * stroke + 0.5) return [];
+  if (usual < least) return [];
   const slope = (x: number, way: 1 | -1) => (heightOn(path, x + way * (usual * 1.4 + 7)) - heightOn(path, x + way * usual * 1.4)) / (7 * way);
   // The inside of a sharp corner is thick as well, and the sharper it is the thicker. A mark is as large at a gentle one.
   if (usual < 2.4 * stroke) {

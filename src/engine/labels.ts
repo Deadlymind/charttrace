@@ -450,10 +450,9 @@ export function readLabels(page: Grey, axes: FoundAxes & { marked?: Area }, glyp
     }
     upright("bottom", { ...all, top: head - high, bottom: head }, true);
   } else {
-    // In a small picture the numbers end three pixels from the marks. What reaches the edge of the strip counts as cut.
-    const [left, right] = [Math.floor(outer.left) - 2, Math.ceil(outer.right) + 2];
-    upright("right", { ...all, left: left - wide, right: left }, false);
-    upright("left", { ...all, left: right, right: right + wide }, true);
+    // What reaches the edge of a strip counts as cut. In a small picture the numbers end three pixels from the marks: where none could be read, a second look begins closer to them.
+    for (const gap of [3, 2]) upright("right", { ...all, left: Math.floor(outer.left) - gap - wide, right: Math.floor(outer.left) - gap }, false);
+    for (const gap of [3, 2]) upright("left", { ...all, left: Math.ceil(outer.right) + gap, right: Math.ceil(outer.right) + gap + wide }, true);
   }
   const besideBox = (place: number, room: number) => (side === "x" ? place > box.left - room && place < box.right + room : place > box.top - room && place < box.bottom + room);
   let spare: AxisLabels | null = null;
@@ -465,9 +464,13 @@ export function readLabels(page: Grey, axes: FoundAxes & { marked?: Area }, glyp
   for (const make of strips) {
     const strip = make();
     if (!strip || (straight && strip.leaning)) continue;
+    // Numbers in front of the axis count, even if nobody can read them. Those on the other side belong to another one.
+    if (side === "y" && strip.far && spare && !spare.far) break;
     const found = wordsIn(strip, size, glyphs);
     let best: ReturnType<typeof readList> = null;
-    const worth = (one: ReturnType<typeof readList>) => (one ? (one.from && !one.names ? 1000 : 0) + one.words : 0);
+    const [start, end] = side === "x" ? [box.left, box.right] : [box.top, box.bottom];
+    // Of two rows of numbers the one beside this chart counts, however long the one beside another chart is.
+    const worth = (one: ReturnType<typeof readList>) => (one ? (one.from && !one.names ? (one.span[1] < start || one.span[0] > end ? 1000 : 2000) : 0) + one.words : 0);
     const lists = candidates(found, strip);
     // Names that lean leave high blots on a straight strip, and those that stand leave one sign above the other.
     const [row = []] = lists;
@@ -485,6 +488,10 @@ export function readLabels(page: Grey, axes: FoundAxes & { marked?: Area }, glyp
     const labels: AxisLabels = { ...best, far: strip.far };
     if (labels.words === 2 && !labels.from) {
       pair ??= labels;
+      continue;
+    }
+    if (side === "y" && !labels.from) {
+      spare ??= labels;
       continue;
     }
     if ((!labels.names && labels.from) || straight || side === "y") return labels;

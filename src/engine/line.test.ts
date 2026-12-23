@@ -277,6 +277,25 @@ test("thick places that are hardly wider than the line are no marks either, howe
   for (const [index, { x, y }] of line.entries()) expect(Math.abs((heightAt(path, x) ?? 0) - y), String(index)).toBeLessThan(0.4);
 });
 
+test("crossings with a line of a similar colour are no marks beside larger ones", () => {
+  const pixels = sheet(640, 400);
+  drawBox(pixels, 56, 56, 531, 352, [192, 192, 192]);
+  for (let y = 56; y < 353; y += 59) drawBox(pixels, 56, y, 531, y + 1, [0, 0, 0]);
+  const points = (heights: number[]) => heights.map((y, index) => ({ x: 96 + index * 79, y }));
+  const [other, line] = [points([227.6, 221.7, 198.1, 245.3, 209.9, 156.8]), points([209.9, 233.5, 180.4, 115.5, 139.1, 198.1])];
+  drawLine(pixels, other, 1.25, [0, 0, 128]);
+  for (const { x, y } of other) drawDot(pixels, x, y, 2.5, [0, 0, 128]);
+  drawLine(pixels, line, 1.25, [128, 0, 128]);
+  // Triangles, as an old spreadsheet draws them.
+  for (const { x, y } of line) for (let step = 0; step < 8; step += 0.25) drawBox(pixels, x - (step + 0.25) / 2, y - 4 + step, x + (step + 0.25) / 2, y - 3.75 + step, [128, 0, 128]);
+  // Wherever the click hits it, it is the same line.
+  for (const index of [1, 3, 4, 5]) {
+    const [a, b] = [line[index - 1], line[index]];
+    const path = follow(pixels, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, { area: { left: 57, top: 57, right: 530, bottom: 351 } });
+    for (const { x, y } of line) expect(Math.abs((heightAt(path, x) ?? 0) - y), `clicked before ${index}, at ${x}`).toBeLessThan(0.5);
+  }
+});
+
 test("of two ways to follow a line, the one with the marks of that line counts", () => {
   /** A level line from `left` to `right`. Around its marks the ink has another colour. */
   const way = (left: number, right: number, marks: number[]): Parameters<typeof better>[0] => ({

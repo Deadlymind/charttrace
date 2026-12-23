@@ -260,6 +260,32 @@ test("numbers right beside the marks count, and not the title behind them", () =
   expect(read(pixels).y).toMatchObject({ from: "10", to: "40", agree: 4, words: 4 });
 });
 
+test("of two charts on one page, both axes get their pins from the same one", () => {
+  const pixels = sheet(700, 800);
+  const [pale, dark]: Rgb[] = [[179, 179, 179], [0, 0, 0]];
+  // Columns in the manner of a spreadsheet above, without marks beside the axis.
+  for (let index = 0; index < 7; index += 1) {
+    drawBox(pixels, 60, 48 + index * 43, 636, 49 + index * 43, pale);
+    write(pixels, String(300 - index * 50), 52, 41 + index * 43, { side: -1 });
+  }
+  drawBox(pixels, 60, 48, 61, 307, pale);
+  for (const [index, top] of [97, 92, 268, 228, 262, 271].entries()) drawBox(pixels, 85 + index * 96, top, 133 + index * 96, 307, [0, 69, 134]);
+  // Below it a chart whose marks reach out to the left.
+  drawBox(pixels, 60, 408, 61, 705, dark);
+  drawBox(pixels, 60, 704, 555, 705, dark);
+  for (let index = 0; index < 5; index += 1) {
+    drawBox(pixels, 55, 408 + index * 74, 60, 409 + index * 74, dark);
+    write(pixels, String(20 - index * 5), 52, 401 + index * 74, { side: -1 });
+  }
+  for (let index = 0; index < 6; index += 1) {
+    drawBox(pixels, 60 + index * 99, 705, 61 + index * 99, 710, dark);
+    write(pixels, String(index), 60.5 + index * 99, 714);
+  }
+  const { pins, values } = suggestAxes(pixels, glyphs) ?? { pins: [], values: [] };
+  expect(values).toEqual(["0", "5", "0", "20"]);
+  expect(pins.map((pin) => Math.round(pin?.y ?? 0))).toEqual([705, 705, 705, 409]);
+});
+
 test("numbers that cannot be read still show where the pins belong", () => {
   const pixels = sheet(700, 450);
   // The upper edge of the field stands in a row with the lines of the grid, but has no number.
