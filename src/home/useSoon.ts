@@ -13,8 +13,9 @@ export function useSoon<T extends Element>(patience: number): [RefObject<T | nul
     if (!element.current) return;
     let idle = 0;
     const eye = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) setSoon(true);
+      (entries) => {
+        // While a page starts, several reports can arrive at once: any of them counts.
+        if (entries.some((entry) => entry.isIntersecting)) setSoon(true);
       },
       { rootMargin: "300px" },
     );
